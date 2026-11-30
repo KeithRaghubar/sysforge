@@ -1,6 +1,6 @@
 ---
 name: release-notes
-description: Reconcile and lint the running release-notes accumulator (docs/release-notes/unreleased.md) before a release. Entries are authored per-task as items ship; tools/release.sh renames unreleased.md to vX.Y.Z.md at release and hard-fails if it has no authored sections, so run this before `make release-{major,minor,patch}`. Use whenever a release is about to be cut or the user asks for release notes.
+description: Reconcile and lint the running release-notes accumulator (docs/release-notes/unreleased.md) before a release, then cut the release/vX.Y.Z branch with the reconciled notes as its first commit. Entries are authored per-task as items ship; tools/release.sh renames unreleased.md to vX.Y.Z.md at release and hard-fails if it has no authored sections, so run this before `make release-{major,minor,patch}`, which continues on that branch. Use whenever a release is about to be cut or the user asks for release notes.
 ---
 
 # release-notes
@@ -14,8 +14,11 @@ reconstructs the whole file at release time. It curates what's already there.
 At release, Phase 1 of `tools/release.sh` renames `unreleased.md` → `v$NEW.md`,
 stamps the `# ` title with the version + ISO date, and reseeds a fresh
 accumulator. The renamed file is committed in the `release: vX.Y.Z` commit and fed
-to `gh release create --notes-file` in Phase 4. **This skill does not rename,
-date-stamp, or commit** — the release script owns those steps.
+to `gh release create --notes-file` in Phase 4. **This skill does not rename or
+date-stamp** — the release script owns those steps. It does **start the release
+branch**: the reconciled accumulator is the first commit on `release/vX.Y.Z`, and
+`make release-*` then continues on that branch (its preflight accepts it only
+when the branch contains `main` and changes nothing but `unreleased.md`).
 
 ## What to do when invoked
 
@@ -75,6 +78,22 @@ date-stamp, or commit** — the release script owns those steps.
    pure-noise lines, and never reference competing projects by name. Retain the
    roadmap IDs, including cross-references cited in an entry's body.
 
-5. **Do not rename, date-stamp, or commit.** Leave the curated content in
-   `unreleased.md`; `tools/release.sh` Phase 1 renames + stamps + reseeds + commits.
-   Confirm to the user the accumulator is clean and the release command can now run.
+5. **Lint, then start the release branch with the notes commit.** Run `make
+   check-standards` (it lints the accumulator) and fix anything it reports. Then,
+   from an up-to-date `main` (`git fetch origin && git status -sb` shows no
+   divergence) with the reconciliation as the only change:
+
+   ```bash
+   git switch -c release/vX.Y.Z          # X.Y.Z from step 1's confirmed bump
+   git add docs/release-notes/unreleased.md
+   git commit -m "Reconcile release notes for X.Y.Z"
+   ```
+
+   If reconciliation needed no edits, still cut the branch (it starts with no
+   commit of its own). Don't push it: Phase 2 of the release prompts for `git push
+   -u origin release/vX.Y.Z` together with the tag. Commit only
+   `unreleased.md`: the release preflight refuses a release branch that changes any
+   other file, since that edit would reach `main` through the release PR without a
+   review of its own. **Do not rename or date-stamp**: Phase 1 renames, stamps,
+   reseeds and makes the `release:` commit on top of this one. Tell the user the
+   branch is ready and that `make release-<bump>` runs from it.

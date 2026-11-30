@@ -94,8 +94,8 @@ release-gate columns in agreement, so a gate added to one cannot silently be mis
 
 ## Stage 1: Repo hygiene
 
-- [ ] On `main`, working tree clean (`git status --short` empty). The release script refuses
-      otherwise.
+- [ ] On an up-to-date `main`, working tree clean (`git status --short` empty), until Stage 5 cuts
+      the release branch. The release script refuses a dirty tree.
 - [ ] Every shipped ROADMAP item removed from `ROADMAP.md` in its own landing commit (git history is
       the record; no "done" markers).
 - [ ] `docs/release-notes/unreleased.md` has authored `## ` sections. The release script refuses an
@@ -233,12 +233,15 @@ If the VM does not exist yet, first-time setup (ISO, disk image, install, clean 
 ## Stage 5: Release notes
 
 ```bash
-# /release-notes skill: reconciles and lints the accumulator
+# /release-notes skill: reconciles and lints the accumulator, then cuts release/vX.Y.Z
+# from main with the reconciled notes as its first commit
 ```
 
 - [ ] Entries reconciled against `docs/design/17-release-plan.md` §Release notes framing
 - [ ] Keep a Changelog categories only (`Added`/`Changed`/`Deprecated`/`Removed`/`Fixed`/`Security`)
 - [ ] Roadmap IDs inline, entries in ascending order
+- [ ] On `release/vX.Y.Z`, whose only commit changes `docs/release-notes/unreleased.md`. The release
+      script refuses the branch if it changes any other file or does not contain `main`.
 
 ## Stage 6: Cut the release
 
@@ -250,8 +253,9 @@ make check-bump BUMP=minor      # confirm the intended level is not weaker
 make release-minor              # or release-major / release-patch
 ```
 
-Start on an up-to-date `main`. The script first runs its release gates (see "Which command does
-what"), then switches to a new `release/vX.Y.Z` branch, bumps versions,
+Start on the `release/vX.Y.Z` branch Stage 5 cut. The script first runs its release gates (see
+"Which command does what"), then continues on that branch (started from `main` instead, it cuts
+the branch itself), bumps versions,
 regenerates `uv.lock` and the man page, renames the accumulator to `vX.Y.Z.md`, signs the commit and
 tag, pauses for the manual push, publishes the signed GitHub release, and validates both PKGBUILDs
 in a clean chroot.

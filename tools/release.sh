@@ -7,8 +7,9 @@
 #
 # Driven by `make release-major | release-minor | release-patch`.
 #
-# Phase 1: switch to release/vNEW, bump versions across files, regen uv.lock +
-#          man, single commit, tag.
+# Phase 1: switch to release/vNEW (or stay on it, when the release-notes skill
+#          cut it from main with the reconciled notes as its first commit),
+#          bump versions across files, regen uv.lock + man, single commit, tag.
 # Phase 2: pause for `git push -u origin release/vNEW && git push origin vNEW`.
 # Phase 3: fetch sha256, update PKGBUILD, chroot validate, regen .SRCINFOs,
 #          second commit (PKGBUILD only — .SRCINFOs are gitignored).
@@ -192,6 +193,9 @@ fi
 # Every release is cut on its own branch: the main ruleset requires a PR, so
 # main is never pushed directly. Phase 1 creates it; a resume must be on it.
 RELEASE_BRANCH="release/$TAG"
+# 1 = Phase 1 cuts RELEASE_BRANCH from main; 0 = the release-notes skill
+# already cut it (preflight_fresh decides).
+CUT_BRANCH=1
 
 # ---------------------------------------------------------------------------
 # In-flight failure advisory
@@ -292,13 +296,40 @@ preflight_common() {
 }
 
 preflight_fresh() {
-    preflight_common main
-    if git rev-parse --quiet --verify "$TAG" >/dev/null 2>&1; then
-        echo "ERROR: tag $TAG already exists locally" >&2
+    # A fresh release starts either on main (Phase 1 cuts the release branch)
+    # or on the release branch the release-notes skill cut, whose only commits
+    # reconcile the notes accumulator (4.0.0-DEV12). Anything else on that
+    # branch would ship in the release PR without its own review.
+    local branch notes="docs/release-notes/unreleased.md"
+    local -a stray
+    branch="$(git rev-parse --abbrev-ref HEAD)"
+    if [[ "$branch" == "$RELEASE_BRANCH" ]]; then
+        preflight_common "$RELEASE_BRANCH"
+        if ! git merge-base --is-ancestor main HEAD; then
+            echo "ERROR: $RELEASE_BRANCH does not contain main. Re-cut it from an up-to-date main." >&2
+            exit 1
+        fi
+        mapfile -t stray < <(git diff --name-only main...HEAD -- . ":(exclude)$notes")
+        if [[ "${#stray[@]}" -gt 0 ]]; then
+            echo "ERROR: $RELEASE_BRANCH changes files other than $notes:" >&2
+            printf '         %s\n' "${stray[@]}" >&2
+            echo "       Land those through their own PR; the release branch carries only the notes." >&2
+            exit 1
+        fi
+        CUT_BRANCH=0
+    elif [[ "$branch" == "main" ]]; then
+        preflight_common main
+        if git rev-parse --quiet --verify "refs/heads/$RELEASE_BRANCH" >/dev/null 2>&1; then
+            echo "ERROR: branch $RELEASE_BRANCH already exists locally" >&2
+            exit 1
+        fi
+        CUT_BRANCH=1
+    else
+        echo "ERROR: not on main or $RELEASE_BRANCH (currently on '$branch')" >&2
         exit 1
     fi
-    if git rev-parse --quiet --verify "refs/heads/$RELEASE_BRANCH" >/dev/null 2>&1; then
-        echo "ERROR: branch $RELEASE_BRANCH already exists locally" >&2
+    if git rev-parse --quiet --verify "$TAG" >/dev/null 2>&1; then
+        echo "ERROR: tag $TAG already exists locally" >&2
         exit 1
     fi
     # Fetch latest tags from origin so the duplicate-on-remote check is honest.
@@ -446,11 +477,16 @@ This run will:
            push $RELEASE_BRANCH, open the release PR, merge it with a merge commit)
 EOF
 else
+    if [[ "$CUT_BRANCH" -eq 1 ]]; then
+        BRANCH_STEP="git switch -c $RELEASE_BRANCH"
+    else
+        BRANCH_STEP="continue $RELEASE_BRANCH (its release-notes commit is already there)"
+    fi
     cat <<EOF
 ==> sysforge release: $CUR -> $NEW ($BUMP bump, tag $TAG)
 
 Phase 1 — bump, commit, tag:
-  - git switch -c $RELEASE_BRANCH
+  - $BRANCH_STEP
   - rewrite pyproject.toml         version $CUR -> $NEW
   - rewrite PKGBUILD               pkgver $CUR -> $NEW
   - rewrite PKGBUILD-git           pkgver $CUR.r0.g0000000 -> $NEW.r0.g0000000
@@ -499,7 +535,9 @@ if [[ "$RESUME" -eq 0 ]]; then
     echo
     echo "==> Phase 1: bump, commit, tag"
 
-    if [[ "$DRY_RUN" -eq 0 ]]; then
+    if [[ "$CUT_BRANCH" -eq 0 ]]; then
+        echo "    on $RELEASE_BRANCH (cut by the release-notes skill)"
+    elif [[ "$DRY_RUN" -eq 0 ]]; then
         git switch -c "$RELEASE_BRANCH"
     else
         echo "    [dry-run] git switch -c $RELEASE_BRANCH"
