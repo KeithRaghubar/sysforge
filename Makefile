@@ -5,6 +5,9 @@
         roadmap-table check-roadmap-table roadmap-view \
         sync-config \
         preflight release-major release-minor release-patch release-resume \
+        release-hygiene release-regen release-static release-coverage-restamp release-container \
+        release-vm-stable release-vm-git release-pr release-merge release-aur release-aur-stable release-aur-git \
+        release-setup \
         vm-deps vm-image vm-boot vm-boot-gui vm-snapshot vm-loadvm vm-iso vm-monitor vm-console vm-savevm vm-snapshots vm-ssh vm-ssh-builder vm-stop vm-clean \
         vm-pkg-stable vm-pkg-git vm-pkg-all vm-install-stable vm-install-git vm-smoke vm-test \
         container-build container-smoke container-smoke-cachyos container-shell container-clean e2e e2e-coverage \
@@ -98,6 +101,7 @@ help: ## List every target, grouped (this list)
 	@echo "           TESTS= (coverage-ratchet-update)  NAME= (vm-loadvm/vm-savevm)  GUI= (vm-loadvm)"
 	@echo "           DISTRO= (container-*)  VM_USER= (vm-ssh, default root)"
 	@echo "           RUN_COVERAGE=0 RUN_VM_SMOKE=0 RUN_DISTRO_SMOKE=0 (preflight skips)"
+	@echo "           KEYID= (release-setup)"
 
 # ---------------------------------------------------------------------------
 # Python dev
@@ -410,6 +414,50 @@ release-patch: ## Cut a signed patch release
 # top of the release commit (tag no longer at HEAD): no bump, re-enters Phase 3.
 release-resume: ## Finish an in-flight release after a post-tag fix
 	bash tools/release.sh --resume
+
+# One target per multi-line code block of docs/RELEASE-CHECKLIST.md (4.0.1-DEV1),
+# in stage order. Each runs its block as a unit and stops at the first failure,
+# so a paste broken mid-line cannot half-run it. tools/release_steps.sh holds
+# the recipes; MAKE is passed so its sub-makes honour this invocation's make.
+RELEASE_STEP = MAKE="$(MAKE)" bash tools/release_steps.sh
+
+release-hygiene: ## Stage 1: require a clean tree, print the bump the notes need
+	@$(RELEASE_STEP) hygiene
+
+release-regen: ## Stage 2: regenerate design + roadmap table, fail if either moved
+	@$(RELEASE_STEP) regen
+
+release-static: ## Stage 3: ci-local, coverage-ratchet and audit, each reported
+	@$(RELEASE_STEP) static
+
+release-coverage-restamp: ## Stage 3: re-stamp the coverage floor at the current suite size
+	@$(RELEASE_STEP) coverage-restamp
+
+release-container: ## Stage 4a: build the package, then both container smokes
+	@$(RELEASE_STEP) container
+
+release-vm-stable: ## Stage 4b: boot the VM, vm-test, stop it
+	@$(RELEASE_STEP) vm-stable
+
+release-vm-git: ## Stage 4b: both flavors and the stable->git swap in the VM
+	@$(RELEASE_STEP) vm-git
+
+release-pr: ## Stage 7: push release/vX.Y.Z and open the release PR
+	@$(RELEASE_STEP) pr
+
+release-merge: ## Stage 7: merge the release PR (merge commit), check the tag is on main
+	@$(RELEASE_STEP) merge
+
+release-aur-stable: ## Stage 7: publish the sysforge AUR package
+	@$(RELEASE_STEP) aur-stable
+
+release-aur-git: ## Stage 7: publish the sysforge-git AUR package
+	@$(RELEASE_STEP) aur-git
+
+release-aur: release-aur-stable release-aur-git ## Stage 7: publish both AUR packages
+
+release-setup: ## One-time: dev deps, release chroot, signing config (KEYID=)
+	@$(RELEASE_STEP) setup $(KEYID)
 
 # scdoc hybrid: hand-written prose in man/sysforge.1.scd.in, COMMANDS
 # sections generated from the argparse tree by tools/gen_options.py.

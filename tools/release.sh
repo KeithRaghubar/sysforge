@@ -852,11 +852,10 @@ cat <<EOF
 ==> Phase 4: done. The signed GitHub release $TAG is already published
     (tag, commits, and release tarball are GPG-signed).
 
-    Manual steps remain: push $RELEASE_BRANCH (it carries the sha256
-    commit), open the release PR and merge it with a MERGE COMMIT (never
-    squash: the signed tagged commit must stay in main's history), then push
-    both AUR repos. The commands live in docs/RELEASE-CHECKLIST.md "Stage 7:
-    Post-release manual steps" (version to substitute: $NEW):
+    Manual steps remain (docs/RELEASE-CHECKLIST.md "Stage 7"):
 
-    sed -n '/^## Stage 7/,/^---$/p' docs/RELEASE-CHECKLIST.md
+    make release-pr      # push $RELEASE_BRANCH (it carries the sha256 commit), open the PR
+    make release-merge   # once gates is green: MERGE COMMIT, never squash
+                         # (the signed tagged commit must stay in main's history)
+    make release-aur     # from main: both AUR repos at $NEW
 EOF

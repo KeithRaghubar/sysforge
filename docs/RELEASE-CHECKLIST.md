@@ -11,17 +11,19 @@ anything from stages 1 to 5 unchecked.
 ## At a glance
 
 ```bash
-make next-bump                  # 1. what level the release notes require
-make design roadmap-table       # 2. regenerate, then commit anything that moved
-make ci-local                   # 3. every static gate + full suite, clean container
-make coverage-ratchet audit     # 3. the two checks no gate runs
-make e2e                                                                     # 4a
-make test-live                                                               # 4a
-make vm-pkg-stable && make container-smoke && make container-smoke-cachyos   # 4a
-make vm-snapshot && make vm-test && make vm-stop                             # 4b (+ git flavor)
-# 5. /release-notes skill
+make release-hygiene            # 1. clean tree + the level the release notes require
+make release-regen              # 2. regenerate; fails listing anything that moved
+make release-static             # 3. ci-local + coverage-ratchet + audit
+make e2e                        # 4a
+make test-live                  # 4a
+make release-container          # 4a. package build + both container smokes
+make release-vm-stable          # 4b
+make release-vm-git             # 4b. git flavor + the stable->git swap
+# 5. /release-notes skill (cuts release/vX.Y.Z)
 make release-minor              # 6. or release-major / release-patch
-# 7. release PR (merge commit, never squash) + both AUR repos (commands below)
+make release-pr                 # 7. then, once gates is green:
+make release-merge              # 7. merge commit, never squash
+make release-aur                # 7. both AUR repos
 ```
 
 `make preflight` is not in that list on purpose. It is an optional status report you can run at any
@@ -30,6 +32,10 @@ point to see where stages 1 to 4 stand (next section).
 ---
 
 ## Which command does what
+
+Each multi-line block below is one `make release-<step>` target (`tools/release_steps.sh`), so a
+step runs as a unit and stops at its first failure instead of half-running a broken paste. The
+comment beside each target says what it runs.
 
 Four commands check release readiness. Their names overlap, so here is what each one is for.
 
@@ -103,8 +109,8 @@ release-gate columns in agreement, so a gate added to one cannot silently be mis
 - [ ] Entries in ascending roadmap-ID order.
 
 ```bash
-git status --short
-make next-bump          # the level the accumulated notes require (a `## Removed` can force major)
+make release-hygiene    # refuses a dirty tree, then `make next-bump`: the level the accumulated
+                        # notes require (a `## Removed` can force major)
 ```
 
 ## Stage 2: Regenerate, then commit
@@ -112,16 +118,16 @@ make next-bump          # the level the accumulated notes require (a `## Removed
 The gates only *detect* stale generated files; they never fix them.
 
 ```bash
-make design roadmap-table
-git status --short      # commit anything that moved
+make release-regen      # make design roadmap-table; fails listing whatever moved: commit it
 ```
 
 ## Stage 3: Static gates
 
 ```bash
-make ci-local           # every pre-release gate + the full suite, in a clean container
-make coverage-ratchet   # coverage floor (no gate runs it)
-make audit              # dependency CVEs (no gate runs it)
+make release-static     # runs all three, then prints ok/FAIL for each:
+                        #   ci-local          every pre-release gate + the full suite, clean container
+                        #   coverage-ratchet  coverage floor (no gate runs it)
+                        #   audit             dependency CVEs (no gate runs it)
 ```
 
 - [ ] `make ci-local` exits 0 (no podman or network: run `make pre-release` instead, and note that
@@ -133,7 +139,7 @@ A coverage drop below the floor in `tests/COVERAGE_BASELINE.md` is advisory, nev
 the drop is intended, or coverage improved, re-stamp the floor and commit it before releasing:
 
 ```bash
-make coverage-ratchet-update TESTS=$(make test 2>/dev/null | grep -oE '[0-9]+ passed' | grep -oE '[0-9]+')
+make release-coverage-restamp   # make test, then coverage-ratchet-update TESTS=<passed count>
 ```
 
 ## Stage 4: Runtime tiers (container + VM)
@@ -143,7 +149,8 @@ No gate touches these. Both tiers install a *real built package*, so both start 
 
 **Exit codes** (both container smokes): `0` is a pass, `1` is a real break, `3` means the harness
 is unavailable (no podman, no network, base image unpullable). `3` is an infrastructure gap, not a
-pass: fix it or record the tier as unrun.
+pass: fix it or record the tier as unrun. `make` reports any failure as its own exit `2`, so
+`release-container` prints each smoke's result (`ok`, `FAIL`, or `SKIP` for a `3`) at the end.
 
 ### 4a. Container tier: fast, run first
 
@@ -175,9 +182,9 @@ Seconds rather than a boot. The CachyOS arm is the one that actually exercises p
 shadowing, a different `makepkg.conf` baseline, bumped pkgrels on core packages).
 
 ```bash
-make vm-pkg-stable              # build the package (prerequisite for both smokes)
-make container-smoke            # Arch base
-make container-smoke-cachyos    # derivative: the portability arm
+make release-container  # vm-pkg-stable (stops here if the package does not build), then
+                        #   container-smoke          Arch base
+                        #   container-smoke-cachyos  derivative: the portability arm
 ```
 
 - [ ] `container-smoke` exits 0
@@ -200,20 +207,17 @@ Boot ephemerally so the run cannot contaminate the snapshot. All boot targets ba
 would make the two flavors test different code.
 
 ```bash
-make vm-snapshot                # boot ephemeral (writes discarded on exit)
-make vm-test                    # = vm-pkg-stable + vm-install-stable + vm-smoke
-make vm-stop
+make release-vm-stable  # vm-snapshot (ephemeral boot, writes discarded), vm-test
+                        # (= vm-pkg-stable + vm-install-stable + vm-smoke), then vm-stop,
+                        # which runs even when the test fails
 ```
 
 Also validate the VCS flavor. It uses a different PKGBUILD and source basis, and the two carry a
 `conflicts=()` pair that this install exercises:
 
 ```bash
-make vm-snapshot
-make vm-pkg-all                 # both flavors
-make vm-install-stable && make vm-smoke
-make vm-install-git  && make vm-smoke    # replaces stable via conflicts=()
-make vm-stop
+make release-vm-git     # vm-snapshot, vm-pkg-all (both flavors), vm-install-stable, vm-smoke,
+                        # vm-install-git (replaces stable via conflicts=()), vm-smoke, vm-stop
 ```
 
 - [ ] `vm-smoke` passes on the `stable` flavor
@@ -276,14 +280,13 @@ make release-resume
 
 The script stops here: the signed GitHub release exists, but the sha256 commit is unpushed, `main`
 does not have the release yet, and neither AUR repo knows about the new version. Substitute the
-released version for `X.Y.Z`.
+released version for `X.Y.Z` in the prose; the targets read it from `pyproject.toml`.
 
 Push the release branch (it now carries the sha256 commit) and open the release PR:
 
 ```bash
-git push origin release/vX.Y.Z
-gh pr create --base main --head release/vX.Y.Z --title "release: vX.Y.Z" \
-    --body "Release vX.Y.Z. Notes: docs/release-notes/vX.Y.Z.md"
+make release-pr         # on release/vX.Y.Z, clean: git push -u origin release/vX.Y.Z, then
+                        # gh pr create --title "release: vX.Y.Z" --body "... Notes: docs/release-notes/vX.Y.Z.md"
 ```
 
 The body links the notes rather than inlining them: a PR description is capped at 65,536
@@ -295,28 +298,22 @@ one rewrites the signed `release:` commit, so the `vX.Y.Z` tag would sit outside
 branch out of date, `git merge origin/main` into it; never rebase it.
 
 ```bash
-gh pr merge release/vX.Y.Z --merge --delete-branch
-git switch main && git pull --ff-only
-git merge-base --is-ancestor vX.Y.Z main && echo "tag on main"
+make release-merge      # gh pr merge --merge --delete-branch, git switch main, git pull --ff-only,
+                        # then fails unless vX.Y.Z is an ancestor of main
 ```
 
-Push to AUR (`sysforge`, stable):
+Push to both AUR repos, from `main` once the release PR has merged:
 
 ```bash
-git clone ssh://aur@aur.archlinux.org/sysforge.git /tmp/aur-sysforge
-cp PKGBUILD .SRCINFO sysforge.install /tmp/aur-sysforge/
-cd /tmp/aur-sysforge && git add -A && git commit -m "Update to X.Y.Z" && git push
+make release-aur        # = release-aur-stable + release-aur-git
 ```
 
-Push to AUR (`sysforge-git`, VCS; note the `-git` suffixed sources land as plain names):
-
-```bash
-git clone ssh://aur@aur.archlinux.org/sysforge-git.git /tmp/aur-sysforge-git
-cp PKGBUILD-git /tmp/aur-sysforge-git/PKGBUILD
-cp .SRCINFO-git /tmp/aur-sysforge-git/.SRCINFO
-cp sysforge.install /tmp/aur-sysforge-git/
-cd /tmp/aur-sysforge-git && git add -A && git commit -m "Update to X.Y.Z" && git push
-```
+Each clones its AUR repo into a fresh temp dir (removed afterwards), copies the files in, and
+commits and pushes `Update to X.Y.Z`. `release-aur-stable` publishes `PKGBUILD`, `.SRCINFO` and
+`sysforge.install` to `sysforge`; `release-aur-git` publishes `PKGBUILD-git` and `.SRCINFO-git` to
+`sysforge-git` under the plain names the AUR expects. Both refuse when the `PKGBUILD` or the
+gitignored `.SRCINFO` is not at the `pyproject.toml` version (a `.SRCINFO` left from the previous
+release; `make release-resume` regenerates it), and a second run finds nothing to push.
 
 - [ ] Release PR merged into `main` with a merge commit; `vX.Y.Z` is an ancestor of `main`
 - [ ] `sysforge` AUR repo updated
@@ -327,11 +324,9 @@ cd /tmp/aur-sysforge-git && git add -A && git commit -m "Update to X.Y.Z" && git
 ## Prerequisites (one-time, per machine)
 
 ```bash
-make dev-deps                   # all tiers (podman for ci-local and the container tier included)
-make dev-deps-list              # per-tier state
-sudo mkarchroot /var/lib/archbuild/extra-x86_64/root base-devel   # release chroot
-git config --global user.signingkey <KEYID>
-git config --global commit.gpgsign true
+make release-setup KEYID=<KEYID>   # dev-deps (all tiers, podman included) + dev-deps-list,
+                                   # the release chroot (sudo mkarchroot, if missing), then
+                                   # git config --global user.signingkey/commit.gpgsign
 ```
 
 The release script's signing check refuses before touching any file if the key is unusable, so an
