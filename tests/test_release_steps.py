@@ -103,6 +103,10 @@ def _run(
         "GIT_CONFIG_COUNT": "1",
         "GIT_CONFIG_KEY_0": "commit.gpgsign",
         "GIT_CONFIG_VALUE_0": "false",
+        # The aur-* steps commit in a fresh clone that has no user.* config;
+        # CI has no global identity either, so pin one here.
+        "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid",
         **env,
     }
     return subprocess.run(
