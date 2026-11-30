@@ -78,6 +78,10 @@ https://keepachangelog.com/en/1.1.0/
 
 - **`4.0.0-DEV10` — the surface snapshot records every spelling of a flag.** `tools/surface.py` kept only the longest spelling, so `run kernel --headers`, `--docs` and `--keep-hotplug-drivers` sat behind their `--no-` forms, and dropping one would not have changed `tests/data/surface.json`. Each long spelling is now its own entry.
 
+---
+
+- **`4.0.0-DEV11` — a `quick-pr` skill for small changes on `main`.** The `main` ruleset rejects direct pushes, so a notes triage or a one-line doc fix still needs a branch and a PR. `.claude/skills/quick-pr` does the whole round: it checks that the change is in scope (nothing under `sysforge/` or shipped files), runs the gates the touched files need, commits to a `chore/<slug>` branch, pushes and opens the PR, then switches back to `main`. Merging stays manual.
+
 ## Fixed
 
 - **`4.0.0-B1` — `build --failed` no longer rebuilds a package you removed.** Replacing a failed `ethtool-git` with `pacman -S ethtool` left its failure recorded, so `build --failed` queued `ethtool-git` again. A removal cleared the failure only when sysforge read the pacman hook's record of that transaction, and that record can be gone by then. A failed package that sysforge tracks but that is no longer installed now counts as removed too, in `update`, `state failed`, `doctor --state` and `build --failed`; `update` checks it before pruning the entry. A package whose first build failed was never installed and is still retried. A failure left over from before this fix is cleared with `sysforge state failed --clear PKGBASE`.
