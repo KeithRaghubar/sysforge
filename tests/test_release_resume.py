@@ -167,6 +167,53 @@ def test_fresh_release_refuses_an_existing_release_branch(scaffold):
     assert "release/v0.1.1 already exists" in res.stderr
 
 
+def _notes_commit_on(repo: Path, branch: str) -> None:
+    # What the release-notes skill leaves behind (4.0.0-DEV12): the release
+    # branch, cut from main, with the reconciled accumulator as its one commit.
+    _git(repo, "switch", "-q", "-c", branch)
+    (repo / "docs" / "release-notes" / "unreleased.md").write_text(
+        "# scaffold (unreleased)\n\nSummary.\n\n## Fixed\n\n- something\n"
+    )
+    _git(repo, "commit", "-q", "-am", "Reconcile release notes for 0.1.1")
+
+
+def test_fresh_release_continues_the_notes_branch(scaffold):
+    _notes_commit_on(scaffold, "release/v0.1.1")
+    res = _run(scaffold, "--bump=patch")
+    assert res.returncode == 0, res.stderr
+    assert "git switch -c" not in res.stdout
+    assert "continue release/v0.1.1" in res.stdout
+
+
+def test_fresh_release_refuses_a_notes_branch_with_other_edits(scaffold):
+    _notes_commit_on(scaffold, "release/v0.1.1")
+    (scaffold / "fix.txt").write_text("slipped in\n")
+    _git(scaffold, "add", "fix.txt")
+    _git(scaffold, "commit", "-q", "-m", "fix")
+    res = _run(scaffold, "--bump=patch")
+    assert res.returncode != 0
+    assert "fix.txt" in res.stderr
+
+
+def test_fresh_release_refuses_a_notes_branch_behind_main(scaffold):
+    _notes_commit_on(scaffold, "release/v0.1.1")
+    _git(scaffold, "switch", "-q", "main")
+    (scaffold / "later.txt").write_text("landed after the branch\n")
+    _git(scaffold, "add", "later.txt")
+    _git(scaffold, "commit", "-q", "-m", "later")
+    _git(scaffold, "switch", "-q", "release/v0.1.1")
+    res = _run(scaffold, "--bump=patch")
+    assert res.returncode != 0
+    assert "does not contain main" in res.stderr
+
+
+def test_fresh_release_refuses_a_release_branch_for_another_version(scaffold):
+    _notes_commit_on(scaffold, "release/v0.2.0")
+    res = _run(scaffold, "--bump=patch")
+    assert res.returncode != 0
+    assert "not on main or release/v0.1.1" in res.stderr
+
+
 def test_resume_tolerates_the_sha256sums_rewrite_of_a_failed_phase3(scaffold):
     # 4.0.0-DEV2: Phase 3 rewrites sha256sums before publishing the release, so
     # a failure there left PKGBUILD modified and the resume refused to start.

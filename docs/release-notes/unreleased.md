@@ -82,6 +82,10 @@ https://keepachangelog.com/en/1.1.0/
 
 - **`4.0.0-DEV11` — a `quick-pr` skill for small changes on `main`.** The `main` ruleset rejects direct pushes, so a notes triage or a one-line doc fix still needs a branch and a PR. `.claude/skills/quick-pr` does the whole round: it checks that the change is in scope (nothing under `sysforge/` or shipped files), runs the gates the touched files need, commits to a `chore/<slug>` branch, pushes and opens the PR, then switches back to `main`. Merging stays manual.
 
+---
+
+- **`4.0.0-DEV12` — the release branch starts with the reconciled release notes.** The `release-notes` skill left its reconciliation uncommitted on `main`, but `tools/release.sh` refused to start from a dirty tree, and the release branch it cut never got the notes as a commit of their own. The skill now cuts `release/vX.Y.Z` from `main` and commits the reconciled `unreleased.md` as its first commit. `make release-*` continues on that branch when it contains `main` and changes no other file, and still cuts the branch itself when started from `main`. A release branch carrying any other edit is refused, with the files listed, since that edit would reach `main` through the release PR without a review of its own.
+
 ## Fixed
 
 - **`4.0.0-B1` — `build --failed` no longer rebuilds a package you removed.** Replacing a failed `ethtool-git` with `pacman -S ethtool` left its failure recorded, so `build --failed` queued `ethtool-git` again. A removal cleared the failure only when sysforge read the pacman hook's record of that transaction, and that record can be gone by then. A failed package that sysforge tracks but that is no longer installed now counts as removed too, in `update`, `state failed`, `doctor --state` and `build --failed`; `update` checks it before pruning the entry. A package whose first build failed was never installed and is still retried. A failure left over from before this fix is cleared with `sysforge state failed --clear PKGBASE`.
