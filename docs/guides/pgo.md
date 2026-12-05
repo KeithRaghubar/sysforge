@@ -230,7 +230,8 @@ Best practices:
   bump it is incompatible and gets regenerated. Force a fresh one any time with
   `--rebuild-profdata`.
 - **If a late package fails**, rerun with `--reuse-built` to skip re-optimizing the packages
-  that already succeeded.
+  that already succeeded. If you set `reuse_unchanged = true` to make that the default,
+  `--no-reuse-built` rebuilds everything for one run.
 - **Other LLVM packages are replaced too.** The repos build clang, lld, lldb, libclc and the
   rest from one `llvm` package, so the toolchain build produces all of them. SysForge
   installs the ones you configured plus any of the others you already have (lldb, for

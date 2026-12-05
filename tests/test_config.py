@@ -812,3 +812,14 @@ def test_skew_warn_ratio_reads_value():
 @pytest.mark.parametrize("bad", [0, -0.1, 1.5, "half", True])
 def test_skew_warn_ratio_falls_back_on_invalid(bad):
     assert cfgmod.resolve_pgo_skew_warn_ratio({"pgo": {"skew_warn_ratio": bad}}) == 0.5
+
+
+@pytest.mark.parametrize(("value", "default", "want"), [
+    (None, True, True), (None, False, False),
+    (False, True, False), (True, False, True),
+])
+def test_resolve_tristate_flag_explicit_wins_either_way(value, default, want):
+    """4.0.1-B6: --no-X must beat a config default of on, which the
+    store_true resolve_flag_default cannot express."""
+    from sysforge.primitives.config import resolve_tristate_flag
+    assert resolve_tristate_flag(value, default) is want

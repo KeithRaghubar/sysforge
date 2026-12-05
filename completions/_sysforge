@@ -678,7 +678,8 @@ _sysforge_run_toolchain() {
     '--abi-check[post-build ABI check on built shared libraries]' \
     '--state-dir[override state directory]:directory:_files -/' \
     '--rebuild-profdata[force a full 4-pass PGO build]' \
-    '--reuse-built[reuse unchanged Pass-3 packages; opt-in]' \
+    '(--no-reuse-built)--reuse-built[reuse unchanged Pass-4 packages]' \
+    '(--reuse-built)--no-reuse-built[rebuild every Pass-4 package this run]' \
     '--bolt-only[BOLT the last build tree and install; no build]' \
     '--install-only[install the last built toolchain; no build]' \
     '--yes[bypass PGO confirmation prompts]' \

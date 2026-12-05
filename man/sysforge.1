@@ -1342,14 +1342,14 @@ Additional makepkg flags appended to each build.\& Example: \-m '\&\-f'\& to for
 Force a full 4\-pass PGO build even if compatible profdata already exists.\&
 .PP
 .RE
-\fB\-\-reuse\-built\fR
+\fB\-\-reuse\-built\fR, \fB\-\-no\-reuse\-built\fR
 .RS 4
-Skip rebuilding a Pass\-3 PGO package whose inputs are unchanged (PKGBUILD, source commit, profdata, flags, compiler, dep versions) and whose built artifact is still on disk.\& Lets a rerun after a late\-package failure reuse the already\-optimized llvm/llvm\-libs instead of rebuilding them.\& Opt\-in; overrides toolchain.\&toml reuse_unchanged.\& Any input change or missing artifact rebuilds.\&
+Skip rebuilding a final\-pass (Pass 4) PGO package whose inputs are unchanged (PKGBUILD, source commit, profdata, flags, compiler, dep versions) and whose built artifact is still on disk, e.\&g.\& to rerun after a late\-package failure without rebuilding llvm.\& Default: toolchain.\&toml reuse_unchanged.\& \-\-no\-reuse\-built rebuilds everything this run even when reuse_unchanged = true.\&
 .PP
 .RE
 \fB\-\-bolt\-only\fR
 .RS 4
-Build nothing: BOLT the llvm build tree the last run left, repackage llvm, then audit, install and verify as usual.\& Refuses unless that tree is the last Pass\-4a build of the PKGBUILD'\&s version.\& Runs even with [bolt] enabled = false; the other [bolt] keys apply.\& Implies \-\-no\-update.\&
+Build nothing: BOLT the llvm build tree the last run left, repackage llvm, then audit, install and verify as usual.\& Refuses unless that tree is the last Pass\-4a build of the PKGBUILD'\&s version and the compiler it was built with is still there, which a finished run keeps only with [bolt] enabled.\& The other [bolt] keys apply.\& Implies \-\-no\-update.\&
 .PP
 .RE
 \fB\-\-install\-only\fR

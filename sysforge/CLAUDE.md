@@ -89,7 +89,9 @@ Mechanism lives in the cited §DESIGN section.
   on **both** sides (`_record_build_state` and the drift sub-axis): a new input is added there,
   never recorded from what a patcher reported applying (`3.2.0-F18`). §Drift detection.
 - **Config→flag precedence**: `config.resolve_flag_default(args, attr, cfg, key)` is the sole seam
-  for `store_true` CLI flags falling back to a config default (CLI wins). §primitives / §`update.py`.
+  for `store_true` CLI flags falling back to a config default (CLI wins); a `--X`/`--no-X` pair
+  (`BooleanOptionalAction`, `default=None`) resolves via `config.resolve_tristate_flag`.
+  §primitives / §`update.py`.
 - **`toolchain` profile-field expansion**: `profile._expand_toolchain`; `[defaults] toolchain` sync
   via `config.set_default_toolchain`. Distinct from `toolchain.toml compiler`/`toolchain_variant`.
 - **packages.toml `[group.*]` expansion**: `config.expand_package_groups` — never iterate

@@ -133,6 +133,7 @@ drift_detect = "fingerprint"
 #   Any input change, config edit, or missing artifact forces a rebuild — it
 #   never reuses a stale build. Off by default (a fresh 4-pass build always
 #   rebuilds everything; --rebuild-profdata also bypasses the cache).
+#   --no-reuse-built rebuilds everything for one run when this is true.
 #reuse_unchanged = false
 
 # build_docs — build the man pages (Sphinx) in the PGO build's final pass.

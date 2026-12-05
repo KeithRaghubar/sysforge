@@ -452,7 +452,7 @@ _sysforge_run() {
         toolchain)
             [[ $cur == -* ]] && COMPREPLY=( $(compgen -W "\
                 --dry-run --no-update -m --makepkg --persist-log --cache-report \
-                --abi-check --state-dir --rebuild-profdata --reuse-built --bolt-only --install-only --yes \
+                --abi-check --state-dir --rebuild-profdata --reuse-built --no-reuse-built --bolt-only --install-only --yes \
                 --allow-dirty-llvm --allow-version-skew --allow-low-build-space \
                 --rebuild-soname-consumers --cleansrc --cleansrc-force" -- "$cur") )
             ;;

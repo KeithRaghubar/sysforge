@@ -432,6 +432,7 @@
     "--dry-run": null,
     "--install-only": null,
     "--makepkg": null,
+    "--no-reuse-built": null,
     "--no-update": null,
     "--persist-log": null,
     "--rebuild-profdata": null,

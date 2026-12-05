@@ -70,8 +70,9 @@ class RunOptions:
     # PGO profdata
     rebuild_profdata: bool = False   # force full 4-pass PGO even if compatible profdata exists
     yes: bool = False                # answer yes to PGO prompts (required for non-TTY PGO)
-    # toolchain: consult the Pass-3 build cache to skip unchanged rebuilds
-    reuse_built: bool = False
+    # toolchain: reuse unchanged Pass-4 builds. None defers to toolchain.toml
+    # reuse_unchanged; True/False is --reuse-built/--no-reuse-built (4.0.1-B6)
+    reuse_built: bool | None = None
     # toolchain: BOLT the last Pass-4a tree and install, building nothing (3.5.0-F7)
     bolt_only: bool = False
     # toolchain: install the last run's built packages, building nothing (3.5.0-F8)

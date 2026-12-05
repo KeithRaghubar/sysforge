@@ -408,15 +408,14 @@ class ToolchainStage(Stage):
             # after Gate 3 builds ordinary packages and keeps sandbox_builds.
             with build_sandbox.suppressed():
                 if pgo_enabled:
-                    # Opt-in input-fingerprint reuse (Pass 4): CLI --reuse-built >
-                    # toolchain.toml reuse_unchanged > off. config_digest folds the
-                    # flag-relevant config (profiles/rules) + the toolchain settings
-                    # (e.g. [llvm] targets, which drive the LLVM_TARGETS_TO_BUILD
-                    # cmake patch the upstream-PKGBUILD hash can't see) so a config
-                    # edit between runs invalidates the cache.
-                    reuse_built = bool(getattr(options, "reuse_built", False)) or bool(
-                        tcfg.reuse_unchanged
-                    )
+                    # Opt-in input-fingerprint reuse (Pass 4): CLI --reuse-built /
+                    # --no-reuse-built > toolchain.toml reuse_unchanged > off.
+                    # config_digest folds the flag-relevant config (profiles/rules)
+                    # + the toolchain settings (e.g. [llvm] targets, which drive the
+                    # LLVM_TARGETS_TO_BUILD cmake patch the upstream-PKGBUILD hash
+                    # can't see) so a config edit between runs invalidates the cache.
+                    reuse_built = prim_config.resolve_tristate_flag(
+                        getattr(options, "reuse_built", None), tcfg.reuse_unchanged)
                     config_digest = build_fingerprint.hash_obj({
                         "profiles": sysforge_config.get("profiles"),
                         "rules": sysforge_config.get("rules"),
