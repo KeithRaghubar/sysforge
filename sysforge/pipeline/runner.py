@@ -33,7 +33,7 @@ _INVOCATION = " ".join(sys.argv)
 from sysforge.pipeline.state import PipelineState, resolve_state_dir
 from sysforge.pipeline.stages import STAGES
 from sysforge.pipeline.stages.base import BootstrapRebootRequired
-from sysforge.primitives import change_report
+from sysforge.primitives import change_report, sleep_inhibit
 from sysforge.primitives.init_notice import maybe_emit_stage_config_notice
 from sysforge.primitives.cache_probe import (
     emit_session_report,
@@ -211,6 +211,8 @@ def run_stage_standalone(stage, config, options):
             )
 
     _log.info(f"Invocation: {_INVOCATION}")
+    for line in sleep_inhibit.describe_held():
+        _log.info(line)
     success = False
     try:
         if options.dry_run:
@@ -340,6 +342,8 @@ def run_pipeline(config, options, stages=None):
         _log.info(f"Unified log: {unified_log_path}")
 
     _log.info(f"Invocation: {_INVOCATION}")
+    for line in sleep_inhibit.describe_held():
+        _log.info(line)
 
     _emit(welcome_lines(stage_names))
     _emit(stage_list_lines(

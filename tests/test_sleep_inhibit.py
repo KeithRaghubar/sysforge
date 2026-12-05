@@ -99,6 +99,30 @@ def test_a_refused_lock_is_a_debug_line_not_an_error(tmp_path, monkeypatch, caps
     assert "Access denied" not in err  # debug only: hidden at default verbosity
 
 
+def test_describe_held_names_the_lock_while_it_is_held(tmp_path, monkeypatch):
+    argv_log = _fake_inhibit(tmp_path, monkeypatch)
+    assert sleep_inhibit.describe_held() == []
+    with sleep_inhibit.hold(sleep_inhibit.WHAT_SLEEP, "sysforge run-toolchain"):
+        assert _wait_for(argv_log)
+        assert sleep_inhibit.describe_held() == [
+            "Sleep inhibitor: holding a logind sleep:idle block lock "
+            "(sysforge run-toolchain)"]
+    assert sleep_inhibit.describe_held() == []
+
+
+def test_describe_held_reports_a_refused_lock(tmp_path, monkeypatch):
+    """polkit refused: systemd-inhibit has exited, so the header says so."""
+    _fake_inhibit(tmp_path, monkeypatch, body="exit 1")
+    with sleep_inhibit.hold(sleep_inhibit.WHAT_SLEEP, "sysforge run-toolchain"):
+        deadline = time.monotonic() + 5
+        while (sleep_inhibit._held[0][2].poll() is None
+               and time.monotonic() < deadline):
+            time.sleep(0.01)
+        (line,) = sleep_inhibit.describe_held()
+    assert line.startswith("Sleep inhibitor: not held, systemd-inhibit exited 1")
+    assert "the machine may suspend during sysforge run-toolchain" in line
+
+
 @pytest.mark.parametrize(("flag", "cfg", "want"), [
     (False, {}, True),
     (False, {"build": {"inhibit_sleep": True}}, True),

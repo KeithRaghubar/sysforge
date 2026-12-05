@@ -45,6 +45,9 @@ WHAT_IDLE = "idle"
 # How long to wait for ``systemd-inhibit`` to exit once its stdin closes.
 _RELEASE_TIMEOUT_S = 5
 
+# The lock :func:`hold` has open, for :func:`describe_held`: (what, why, proc).
+_held: list[tuple[str, str, subprocess.Popen]] = []  # noqa: TID251 — a type, not a spawn
+
 
 def enabled(args, cfg: dict | None = None) -> bool:
     """Whether this run may take the lock: ``--no-inhibit-sleep`` >
@@ -91,10 +94,33 @@ def hold(what: str, why: str) -> Generator[bool]:
         yield False
         return
     _log.debug(f"holding a logind {what} inhibitor: {why}")
+    _held.append((what, why, proc))
     try:
         yield True
     finally:
+        _held.remove((what, why, proc))
         _release(proc, what)
+
+
+def describe_held() -> list[str]:
+    """One line per inhibitor :func:`hold` has open, for a run log's header.
+
+    A ``run`` verb's stage opens its log after the runner took the lock, so
+    the ``debug()`` line :func:`hold` writes never reaches that log; the
+    stage's header calls this instead. A ``systemd-inhibit`` that has already
+    exited non-zero was refused (polkit), so the line says so rather than
+    claiming a lock that is not there.
+    """
+    lines = []
+    for what, why, proc in _held:
+        rc = proc.poll()
+        if rc is None:
+            lines.append(f"Sleep inhibitor: holding a logind {what} block lock ({why})")
+        else:
+            lines.append(f"Sleep inhibitor: not held, systemd-inhibit exited {rc} "
+                         f"(polkit refuses the lock outside the active session); "
+                         f"the machine may suspend during {why}")
+    return lines
 
 
 def _release(proc, what: str) -> None:

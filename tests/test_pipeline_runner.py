@@ -302,6 +302,23 @@ def test_standalone_stage_writes_per_stage_log(tmp_path, monkeypatch):
     assert not (tmp_path / "sysforge.log").exists()
 
 
+def test_standalone_stage_log_records_the_sleep_inhibitor(tmp_path, monkeypatch):
+    """4.0.0-F1: the runner takes the lock before the stage opens its log, so
+    the stage's header is where the log learns about it."""
+    from sysforge.pipeline import runner as _runner
+    from sysforge.primitives import sleep_inhibit
+    monkeypatch.setattr(_runner, "emit_system_probes", lambda: None)
+    monkeypatch.setattr(_runner, "reset_session", lambda: None)
+    monkeypatch.setattr(sleep_inhibit, "describe_held",
+                        lambda: ["Sleep inhibitor: holding a logind sleep:idle block lock (x)"])
+    stage = OkStage("kernel")
+    stage.stateless = True
+    _runner.run_stage_standalone(
+        stage, {}, make_options(state_dir=tmp_path, log_dir=tmp_path))
+    body = (tmp_path / "sysforge-run-kernel.log").read_text()
+    assert "holding a logind sleep:idle block lock" in body
+
+
 def test_standalone_stage_log_persisted_on_success(tmp_path, monkeypatch):
     """Kept on success even with the default persist_log=False."""
     from sysforge.pipeline import runner as _runner
