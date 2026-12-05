@@ -526,6 +526,8 @@ def build_llvm_pgo_inner(
                 # with Pass 2/3/4 so the whole sequence uses one linker.
                 toolchain_variant="pgo_llvm",
                 record_variant=constants.INTERMEDIATE_VARIANT,
+                # Only stage1 is kept: no docs, unittests or check() (4.0.0-F3).
+                intermediate=True,
             )
             profdata.pgo_stage_instrumented(pgo_map, staging1, options.dry_run)
             _log.info("[PGO] 1/4 complete (staged to "
@@ -603,6 +605,7 @@ def build_llvm_pgo_inner(
                 cmake_llvm_dir=f"{staging1}/usr/lib/cmake/llvm",
                 toolchain_variant="pgo_llvm",
                 record_variant=constants.INTERMEDIATE_VARIANT,
+                intermediate=True,
             )
             profdata.extract_built_to_staging(non_pgo_map, staging1, options.dry_run)
             _log.info(f"[PGO] 2/4 complete (stage1 self-sufficient at {staging1})")
@@ -704,6 +707,9 @@ def build_llvm_pgo_inner(
                         toolchain_variant="pgo_llvm",
                         record_variant=constants.INTERMEDIATE_VARIANT,
                         tick=tick3,
+                        # The profile comes from compiling LLVM, not from its
+                        # docs, unittests or lit run (4.0.0-F3).
+                        intermediate=True,
                     )
                     # Training-corpus enrichment (mesa, …). Compiled by the SAME
                     # instrumented stage1 clang and SAME LLVM_PROFILE_FILE so their
@@ -745,6 +751,7 @@ def build_llvm_pgo_inner(
                                 toolchain_variant="pgo_llvm",
                                 pgo_reuse=False,
                                 tick=tick3,
+                                intermediate=True,
                             )
                         except Exception as e:
                             _log.warn(
@@ -928,6 +935,9 @@ def build_llvm_pgo_inner(
                 reuse_ctx=_mk_reuse_ctx("build-pgo", []),
                 tick=tick4,
                 build_roots=roots_4a,
+                # Man pages only with [toolchain] build_docs (4.0.0-F3); the
+                # tests stay, since check() builds them when BUILDENV runs it.
+                llvm_skip=() if tcfg is not None and tcfg.build_docs else ("docs",),
             )
 
             # BOLT the 4a build tree, then repackage it, before anything is

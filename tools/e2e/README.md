@@ -47,6 +47,7 @@ running `make e2e`.
 | `35-update-devel` | `update --devel` on a `-git` package: nothing rebuilt with no new commit, the new `pkgver()` built after one, the built commit recorded |
 | `40-pre-install-failure` | a build failing before any install leaves no sentinel |
 | `45-interactive` | `update --interactive` and `build --interactive` put pacman's conflict question to the user; without the flag the install stops and nothing changes |
+| `46-dropin-batch` | a drop-in replacement installed beside an unrelated conflict stops instead of removing the unrelated package; alone, it replaces its target without a question |
 | `50-maintain` | `state list`, `resolve`, `log`, `packages add`/`list`/`remove`/`add-group`, `state forget` and `uninstall` on a source-built package |
 | `60-revert-to-stock` | a source-built repo package replaced by the stock one, its record dropped |
 | `70-config` | `config check`, `clean` and `reset`, and `setup --preset` undone by `config reset` |
@@ -68,7 +69,8 @@ clone).
 without fetching Arch's packaging repo. `pkgs/e2e-hello-git` is a VCS package whose source is a git
 repository its scenario creates, so `update --devel` runs `git ls-remote` and `pkgver()` offline.
 `pkgs/e2e-hello-alt` conflicts with `e2e-hello` without providing it, so installing either over
-the other raises pacman's conflict question.
+the other raises pacman's conflict question. `pkgs/e2e-hello-dropin` conflicts with and provides `e2e-hello` (a drop-in)
+and also conflicts with `e2e-hello-alt`, so one install raises both kinds of question.
 
 A scenario can't catch a change in what the live repos contain, because `pkgs/` stands in for
 them. That is the live-mirror tier's job (`make test-live`, `tests/test_live_stock_toolchain.py`).

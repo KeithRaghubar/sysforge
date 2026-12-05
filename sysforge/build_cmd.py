@@ -15,6 +15,7 @@ framework; the argparse surface is ``BuildVerb.add_parser``.
 import sys
 from pathlib import Path
 
+from sysforge.primitives.sleep_inhibit import WHAT_SLEEP
 from sysforge import build_core, log
 from sysforge.primitives import journal
 from sysforge.primitives.aur import is_repo_package
@@ -239,6 +240,7 @@ class BuildVerb(Verb):
     """Build one or more packages using their matched profiles."""
 
     name = "build"
+    inhibit = WHAT_SLEEP  # a stack build can run for hours (4.0.0-F1)
     wants_run_log = True
     requires_sentinel = True
 

@@ -89,6 +89,10 @@ class Verb(ABC):
       • ``requires_sentinel``  — ``True`` for verbs that mutate the live
         system. When set, the runner wraps execute+post_validate in
         :func:`~sysforge.primitives.stage_sentinel.sentinel_scope`.
+      • ``inhibit``            — the logind ``--what=`` a long-running verb
+        blocks for the length of execute+post_validate
+        (:func:`~sysforge.primitives.sleep_inhibit.hold`, 4.0.0-F1), or
+        ``None`` (the default: a quick verb gains nothing from it).
 
     and implement the three phase methods, plus :meth:`add_parser` for the
     argparse surface.
@@ -96,6 +100,10 @@ class Verb(ABC):
 
     name: str = ""
     requires_sentinel: bool = False
+    #: The logind inhibitor a long-running verb holds while it executes
+    #: (``sleep_inhibit.WHAT_SLEEP`` / ``WHAT_IDLE``), or None. Opt-in, not
+    #: tied to ``requires_sentinel``: a quick ``state`` edit gains nothing.
+    inhibit: str | None = None
     #: Opt in to a consolidated run log at ``sysforge-<name>.log`` (opened and
     #: closed by ``verbs.runner._consolidated_log``: purged before ``execute``,
     #: kept ``persist=True`` after, skipped on dry-run). Substantial verbs set

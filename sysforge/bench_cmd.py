@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 
+from sysforge.primitives.sleep_inhibit import WHAT_IDLE
 from sysforge import bench_core
 from sysforge.verbs.base import ExecResult, PreCheckResult, Verb, VerbGroup
 
@@ -44,6 +45,9 @@ class BenchToolchainVerb(Verb):
     """Time the installed clang against the stock repo clang (3.4.0-F6)."""
 
     name = "bench-toolchain"
+    # Idle only (4.0.0-F1): a suspend mid-bench costs one round, not hours,
+    # so a deliberate one stays the user's call.
+    inhibit = WHAT_IDLE
     requires_sentinel = False
 
     @classmethod

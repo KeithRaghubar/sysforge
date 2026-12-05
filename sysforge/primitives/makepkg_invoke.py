@@ -111,9 +111,11 @@ class AlreadyBuilt(Exception):
 
 # Markers that open a real failure block, in the vocabulary the build tools
 # actually use: ninja's ``FAILED:``, compiler ``error:``/``error[E0605]:``,
-# ``fatal error:``, and makepkg's own verdict.
+# ``fatal error:``, cmake's ``CMake Error at …`` (a failed configure, 4.0.0-B13),
+# and makepkg's own verdict.
 _FAILURE_MARKERS = (
     "FAILED:",
+    "CMake Error",
     "error:",
     "error[",
     "fatal error:",
@@ -158,6 +160,27 @@ def _log_interactive_failure_tail(tail: list, returncode: int) -> None:
     _build_tail_log.debug("--- end interactive makepkg output ---")
 
 
+def _collapse_repeats(lines: list) -> list:
+    """Fold each run of an identical line into one line plus its count.
+
+    An instrumented clang prints the same ``LLVM Profile Warning`` once per
+    compile, so a configure's probes can emit it hundreds of times; folded,
+    the flood costs one line per run and cannot fill the tail window ahead of
+    the error it buries (4.0.0-B13).
+    """
+    out: list = []
+    i = 0
+    while i < len(lines):
+        j = i + 1
+        while j < len(lines) and lines[j] == lines[i]:
+            j += 1
+        run = j - i
+        out.append(lines[i] if run == 1
+                   else f"{lines[i].rstrip()}  [repeated {run} times]")
+        i = j
+    return out
+
+
 def select_failure_tail(lines: list, limit: int) -> list:
     """Choose the slice of captured output most likely to explain the failure.
 
@@ -179,7 +202,11 @@ def select_failure_tail(lines: list, limit: int) -> list:
     ``==> ERROR: A failure occurred in build()`` is always last and names the
     failing phase; the join carries an explicit ``omitted`` marker so the two
     segments are never mistaken for contiguous output.
+
+    Runs of an identical line are folded first (:func:`_collapse_repeats`), so
+    a repeated warning flood spends one line of the window, not *limit*.
     """
+    lines = _collapse_repeats(lines)
     if not lines or limit <= 0:
         return list(lines[-limit:]) if limit > 0 else []
     if len(lines) <= limit:
@@ -1068,7 +1095,8 @@ def _this_builds_artifacts(pkgbuild_path) -> list:
 
 def _invoke_with_retry(pkgbuild_path, conf_path, resolved_profile,
                        extra_env=None, extra_flags=None, interactive=False,
-                       strip_flags=None, *, reemit_conf=None, pkgbase=None):
+                       strip_flags=None, *, reemit_conf=None, pkgbase=None,
+                       repair=None):
     """
     Invoke makepkg, retrying after manual correction if not in batch mode.
 
@@ -1076,20 +1104,32 @@ def _invoke_with_retry(pkgbuild_path, conf_path, resolved_profile,
     build itself likely succeeded and only the install step failed (e.g. due
     to a sudo timeout). In that case the user is offered a sudo re-auth +
     direct pacman -U path instead of a full rebuild.
+
+    ``repair`` (``CalledProcessError -> bool``) is the build-failure
+    auto-repair walk (§Build-failure auto-repair). It runs on every failure
+    *before* the batch wrap and the recovery menu, since both replace the
+    ``CalledProcessError`` and nothing above here could see one (4.0.0-B14);
+    a ``True`` (the on-disk state was repaired) re-runs makepkg unchanged.
+    The caller owns the once-per-scenario guard, so this cannot loop.
     """
     label = pkgbase or Path(pkgbuild_path).name
     if resolved_profile.get("batch", False):
-        try:
-            invoke_makepkg(pkgbuild_path, conf_path, resolved_profile,
-                           extra_env, extra_flags, interactive, strip_flags)
-        except ToolchainMismatchError:
-            # Propagate so _run_build can auto-retry with the GCC flag guard
-            # before falling back to normal batch-mode failure handling.
-            raise
-        except subprocess.CalledProcessError as e:
-            _makepkg_log.error(
-                f"Build failed in batch mode, aborting ({label}): {e}")
-            raise _build_failed_error(e) from e
+        while True:
+            try:
+                invoke_makepkg(pkgbuild_path, conf_path, resolved_profile,
+                               extra_env, extra_flags, interactive, strip_flags)
+                break
+            except ToolchainMismatchError:
+                # Propagate so _run_build can auto-retry with the GCC flag
+                # guard before falling back to normal batch-mode failure
+                # handling.
+                raise
+            except subprocess.CalledProcessError as e:
+                if repair is not None and repair(e):
+                    continue
+                _makepkg_log.error(
+                    f"Build failed in batch mode, aborting ({label}): {e}")
+                raise _build_failed_error(e) from e
     else:
         while True:
             try:
@@ -1101,6 +1141,8 @@ def _invoke_with_retry(pkgbuild_path, conf_path, resolved_profile,
                 # guard instead of prompting the user for manual correction.
                 raise
             except subprocess.CalledProcessError as e:
+                if repair is not None and repair(e):
+                    continue
                 _makepkg_log.error(f"Build failed ({label}): {e}")
                 _makepkg_log.info(f"PKGBUILD location: {pkgbuild_path}")
 

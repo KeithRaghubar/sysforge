@@ -235,6 +235,13 @@ Best practices:
   rest from one `llvm` package, so the toolchain build produces all of them. SysForge
   installs the ones you configured plus any of the others you already have (lldb, for
   example), so they all match the new libLLVM. Ones you never installed are left out.
+- **No man pages by default.** The first three passes build only what the next one needs, so
+  they skip LLVM's documentation, its unit-test programs and its test suite. The final pass
+  skips the documentation too unless you ask for it, so the installed clang, llvm, lld, lldb
+  and polly come without man pages (`clang --help` still works). To keep them:
+  ```toml
+  build_docs = true
+  ```
 
 ### Did it help?
 

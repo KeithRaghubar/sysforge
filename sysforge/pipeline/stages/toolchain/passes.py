@@ -33,6 +33,11 @@ from sysforge import log
 
 _log = log.get_logger("TOOLCHAIN")
 
+# What an intermediate pass (``build_pass(intermediate=True)``) leaves out of
+# the llvm build: nothing it builds is installed, so neither the man pages nor
+# the unittest binaries are of use (4.0.0-F3).
+INTERMEDIATE_SKIP: tuple[str, ...] = ("docs", "tests")
+
 
 def build_pkg(
     name: str,
@@ -53,6 +58,7 @@ def build_pkg(
     pgo_reuse: bool = True,
     record_variant: str | None = None,
     llvm_pgo: tuple[str, str] | None = None,
+    llvm_skip: tuple[str, ...] = (),
 ) -> Path | None:
     """Build one package via makepkg_wrapper.run().
 
@@ -73,6 +79,9 @@ def build_pkg(
     one the build uses: PGO passes 1 to 3 pass ``constants.INTERMEDIATE_VARIANT``
     so a run that stops before Pass 4 cannot pass for a finished one
     (3.5.0-B39).
+
+    ``llvm_skip`` names the parts of the llvm build to turn off
+    (``pkgbuild_patcher.LLVM_SKIP_KEYS``, 4.0.0-F3).
     """
     if options.dry_run:
         cc_label = f" CC={cc}" if cc else ""
@@ -110,6 +119,7 @@ def build_pkg(
             cmake_llvm_dir=cmake_llvm_dir,
             pgo_reuse=pgo_reuse,
             llvm_pgo=llvm_pgo,
+            llvm_skip=tuple(llvm_skip),
         ))
     except AlreadyBuilt:
         # 2.5.1-F2: previously uncaught — a stale same-version artifact in
@@ -162,6 +172,8 @@ def build_pass(
     tick: "progress.Tick | None" = None,
     build_roots: dict[Path, Path] | None = None,
     record_variant: str | None = None,
+    intermediate: bool = False,
+    llvm_skip: tuple[str, ...] = (),
 ) -> dict[str, str]:
     """Build all packages in pkgbuild_map for one pass.
 
@@ -206,6 +218,12 @@ def build_pass(
     can find the tree the build left (BOLT, 3.5.0-B22).
 
     ``record_variant`` is passed to each :func:`build_pkg` (3.5.0-B39).
+
+    ``intermediate=True`` marks a pass whose output only feeds the next one
+    (PGO Passes 1 to 3, the training corpus): it adds ``--nocheck``, so no
+    lit suite runs on a stock ``BUILDENV``, and turns the llvm build's docs and
+    unittest binaries off, which nothing installs (4.0.0-F3). ``llvm_skip``
+    turns off parts of an installing pass (Pass 4a's docs).
     """
     # makepkg never escalates (3.4.0-F1): no --install, and --syncdeps is
     # always stripped. A sudo inside the build's forwarded output could not
@@ -215,6 +233,9 @@ def build_pass(
     # PKGDEST (a PGO pass, other [llvm] targets) makes makepkg exit 13 and is
     # installed as this build, unfingerprinted (3.5.0-B49).
     extra = ["--cleanbuild", "--force"] if pgo_build else ["--force"]
+    if intermediate:
+        extra = extra + ["--nocheck"]
+        llvm_skip = tuple(sorted(set(llvm_skip) | set(INTERMEDIATE_SKIP)))
     strip_flags = SYNC_FLAGS
     if staged_deps:
         extra = extra + ["--nodeps"]
@@ -281,6 +302,7 @@ def build_pass(
                 pgo_reuse=pgo_reuse,
                 record_variant=record_variant,
                 llvm_pgo=llvm_pgo,
+                llvm_skip=llvm_skip,
             )
             first = False
             if build_roots is not None and root is not None:

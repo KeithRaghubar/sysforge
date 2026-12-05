@@ -153,6 +153,16 @@ clone_timeout = 60
 # prompt, never blocks the build.
 #pre_build_snapshot = false
 
+# inhibit_sleep — hold a logind sleep inhibitor while a long verb works, so
+# idle-suspend cannot cut a multi-hour build short. build, update and the
+# build stages of `run` (packages, toolchain, kernel, pipeline) block both
+# idle-suspend and an explicit suspend; `bench` blocks idle-suspend only, since
+# a suspend there costs one round, not hours. The lock is released when the
+# command ends, however it ends. Without systemd-inhibit, or when polkit refuses
+# the lock (a session that is not the active one, such as SSH), the command runs
+# unprotected. --no-inhibit-sleep turns it off for one run.
+#inhibit_sleep = true
+
 [failure_handling]
 # What a build does when it meets each named problem. Every key is shown at its
 # default; a value a key does not accept takes that default, with a warning.

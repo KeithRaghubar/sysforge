@@ -65,6 +65,10 @@ drift_detect = "fingerprint"
 #   override: --reuse-built.
 # reuse_unchanged = false
 
+# build_docs — default false. Man pages in the PGO build's final pass; off, the
+# installed clang/llvm/lld/lldb/polly carry none. See etc/sysforge/toolchain.toml.
+# build_docs = false
+
 # BOLT post-link optimization (Pass 5, LLVM/PGO path) — EXPERIMENTAL; no official
 # Arch package, so sysforge builds llvm-bolt itself. See etc/sysforge for docs.
 # `enabled` is the live BOLT-inclusion gate (default off).

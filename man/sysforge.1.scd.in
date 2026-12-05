@@ -92,6 +92,15 @@ recovery command.
 	*--no-throttle*. Lowering niceness may require privilege; when the kernel
 	refuses, the build runs at the current priority (best-effort, never fatal).
 
+*--no-inhibit-sleep*
+	Do not hold a logind sleep inhibitor for this run. *build*, *update*,
+	*run packages*, *run toolchain*, *run kernel* and *run pipeline* block
+	idle-suspend and suspend while they work (a *systemd-inhibit* block
+	lock on _sleep:idle_), and *bench* blocks idle-suspend only.
+	Without *systemd-inhibit*, or when polkit refuses the lock (a session
+	that is not the active one, such as SSH), the run goes on unprotected.
+	Overrides *[build] inhibit_sleep* in _sysforge.toml_.
+
 *--frozen*
 	Source freeze: refuse all new source downloads (AUR clones, git fetches,
 	VCS version probes) for this run. Existing checkouts still build.

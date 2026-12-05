@@ -203,6 +203,16 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--no-inhibit-sleep",
+        action="store_true",
+        dest="no_inhibit_sleep",
+        help=(
+            "Do not hold a logind sleep inhibitor for this run. build, update, "
+            "bench and the build stages of run block idle-suspend while they "
+            "work; overrides [build] inhibit_sleep."
+        ),
+    )
+    parser.add_argument(
         "--turbo",
         action="store_true",
         dest="turbo",

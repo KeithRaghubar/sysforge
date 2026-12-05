@@ -632,6 +632,8 @@ class TestBatchInstallPkgsConflictRename:
         p.write_bytes(b"")
         return p
 
+    @patch("sysforge.primitives.pacman.batch_conflict_questions",
+           return_value={"mesa"})
     @patch("sysforge.primitives.pacman.get_all_installed_packages",
            return_value={"mesa": "1:26.1.3-2"})
     @patch("sysforge.primitives.pacman.pkg_supersedes_installed",
@@ -641,7 +643,7 @@ class TestBatchInstallPkgsConflictRename:
     @patch("sysforge.primitives.install_reconcile.record_self_install")
     @patch("sysforge.primitives.pacman.subprocess.run")
     def test_replaces_installed_auto_confirms_conflict(
-        self, mock_run, _rec, _name, _repl, _inst, tmp_path
+        self, mock_run, _rec, _name, _repl, _inst, _q, tmp_path
     ):
         mock_run.return_value = MagicMock(returncode=0, stderr="")
         assert batch_install_pkgs([self._make_pkg(tmp_path)]) is True
@@ -682,6 +684,96 @@ class TestBatchInstallPkgsConflictRename:
         argv = pacman_tx.calls[0]
         assert not any(str(a).startswith("--ask") for a in argv)
         mock_inst.assert_not_called()
+
+
+    @patch("sysforge.primitives.pacman.batch_conflict_questions",
+           return_value={"wayland", "libfoo"})
+    @patch("sysforge.primitives.pacman.get_all_installed_packages",
+           return_value={"wayland": "1.24-1", "libfoo": "1-1"})
+    @patch("sysforge.primitives.pacman.pkg_supersedes_installed",
+           side_effect=lambda p, _i: {"wayland"} if "wayland-git" in str(p) else set())
+    @patch("sysforge.primitives.install_reconcile.record_self_install")
+    @patch("sysforge.primitives.pacman.subprocess.run")
+    def test_drop_in_beside_an_unrelated_conflict_withholds_ask(
+        self, mock_run, _rec, _sup, _inst, _q, tmp_path
+    ):
+        """4.0.0-B5: pacman applies --ask=4 to every conflict question, so a
+        drop-in in the same batch as an unrelated conflict would remove the
+        unrelated package unasked. The flag is withheld; pacman answers N."""
+        mock_run.return_value = MagicMock(returncode=0, stderr="")
+        batch_install_pkgs([self._make_pkg(tmp_path, "wayland-git"),
+                            self._make_pkg(tmp_path, "bar")])
+        argv = mock_run.call_args_list[0].args[0]
+        assert "--noconfirm" in argv
+        assert not any(str(a).startswith("--ask") for a in argv)
+
+    @patch("sysforge.primitives.pacman.batch_conflict_questions",
+           return_value={"wayland"})
+    @patch("sysforge.primitives.pacman.get_all_installed_packages",
+           return_value={"wayland": "1.24-1"})
+    @patch("sysforge.primitives.pacman.pkg_supersedes_installed",
+           return_value={"wayland"})
+    @patch("sysforge.primitives.install_reconcile.record_self_install")
+    @patch("sysforge.primitives.pacman.subprocess.run")
+    def test_drop_in_whose_only_conflict_is_its_own_keeps_ask(
+        self, mock_run, _rec, _sup, _inst, _q, tmp_path
+    ):
+        mock_run.return_value = MagicMock(returncode=0, stderr="")
+        batch_install_pkgs([self._make_pkg(tmp_path, "wayland-git")])
+        assert "--ask=4" in mock_run.call_args_list[0].args[0]
+
+    @patch("sysforge.primitives.pacman.batch_conflict_questions")
+    @patch("sysforge.primitives.pacman.get_all_installed_packages",
+           return_value={"foo": "1-1"})
+    @patch("sysforge.primitives.pacman.pkg_supersedes_installed",
+           return_value=set())
+    @patch("sysforge.primitives.install_reconcile.record_self_install")
+    @patch("sysforge.primitives.pacman.subprocess.run")
+    def test_no_drop_in_skips_the_conflict_prediction(
+        self, mock_run, _rec, _sup, _inst, mock_q, tmp_path
+    ):
+        mock_run.return_value = MagicMock(returncode=0, stderr="")
+        batch_install_pkgs([self._make_pkg(tmp_path, "foo")])
+        mock_q.assert_not_called()
+
+
+class TestConflictQuestions:
+    """4.0.0-B5: which installed packages a -U would ask to remove."""
+
+    def test_built_conflict_naming_an_installed_package(self):
+        from sysforge.primitives.pacman import conflict_questions
+        batch = [("wayland-git", ["wayland"], ["wayland=1.25"])]
+        installed = [("wayland", [], []), ("htop", [], [])]
+        assert conflict_questions(batch, installed) == {"wayland"}
+
+    def test_built_conflict_matching_an_installed_provide(self):
+        from sysforge.primitives.pacman import conflict_questions
+        batch = [("bar", ["libfoo<2"], [])]
+        installed = [("libfoo-git", [], ["libfoo=1.9"])]
+        assert conflict_questions(batch, installed) == {"libfoo-git"}
+
+    def test_installed_conflict_naming_a_built_package_or_provide(self):
+        from sysforge.primitives.pacman import conflict_questions
+        batch = [("mesa-git", [], ["mesa"])]
+        installed = [("old-mesa-fork", ["mesa"], []), ("htop", [], [])]
+        assert conflict_questions(batch, installed) == {"old-mesa-fork"}
+
+    def test_a_package_the_batch_reinstalls_is_not_asked_about(self):
+        from sysforge.primitives.pacman import conflict_questions
+        batch = [("a", ["b"], []), ("b", [], [])]
+        installed = [("b", [], []), ("a", ["c"], [])]
+        assert conflict_questions(batch, installed) == set()
+
+    def test_self_conflict_is_not_a_question(self):
+        from sysforge.primitives.pacman import conflict_questions
+        batch = [("cbonsai", ["cbonsai"], ["cbonsai"])]
+        assert conflict_questions(batch, [("cbonsai", [], [])]) == set()
+
+    def test_mixed_batch_names_both(self):
+        from sysforge.primitives.pacman import conflict_questions
+        batch = [("wayland-git", ["wayland"], ["wayland"]), ("bar", ["libfoo"], [])]
+        installed = [("wayland", [], []), ("libfoo", [], []), ("htop", [], [])]
+        assert conflict_questions(batch, installed) == {"wayland", "libfoo"}
 
 
 # ---------------------------------------------------------------------------
@@ -1359,13 +1451,14 @@ class TestNodepsProbeAnswersLikeTheInstall:
 
     @patch("sysforge.primitives.pacman.deps_broken_by_install",
            return_value={"lib32-x-git": {"x-git=1"}})
+    @patch("sysforge.primitives.pacman.batch_conflict_questions", return_value={"x"})
     @patch("sysforge.primitives.pacman.pkg_supersedes_installed", return_value={"x"})
     @patch("sysforge.primitives.pacman.get_all_installed_packages", return_value={"x": "1"})
     @patch("sysforge.primitives.pacman.read_pkgname_from_file", return_value="x-git")
     @patch("sysforge.primitives.install_reconcile.record_self_install")
     @patch("sysforge.primitives.pacman.subprocess.run")
     def test_superseding_batch_probe_gets_ask4_and_nodeps(
-        self, mock_run, _rec, _rd, _inst, _sup, mock_broken, tmp_path
+        self, mock_run, _rec, _rd, _inst, _sup, _q, mock_broken, tmp_path
     ):
         pkg = tmp_path / "x-git-1-1-x86_64.pkg.tar.zst"
         pkg.write_bytes(b"")

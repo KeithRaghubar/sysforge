@@ -19,6 +19,7 @@ import argparse
 import os
 from pathlib import Path
 
+from sysforge.primitives.sleep_inhibit import WHAT_SLEEP
 from sysforge.primitives.config import load_config
 from sysforge.primitives.profile import TOOLCHAIN_CHOICES
 from sysforge.build.makepkg_wrapper import expand_makepkg_flags
@@ -65,6 +66,7 @@ class _RunVerbBase(Verb):
 
 class RunPipelineVerb(_RunVerbBase):
     name = "run-pipeline"
+    inhibit = WHAT_SLEEP  # hours of build: no idle-suspend (4.0.0-F1)
 
     @classmethod
     def run_log_name(cls) -> str | None:
@@ -200,6 +202,7 @@ class RunReconfigureVerb(_RunVerbBase):
 
 class RunToolchainVerb(_RunVerbBase):
     name = "run-toolchain"
+    inhibit = WHAT_SLEEP  # hours of build: no idle-suspend (4.0.0-F1)
     makepkg_bearing = True
 
     @classmethod
@@ -352,6 +355,7 @@ class RunToolchainVerb(_RunVerbBase):
 
 class RunPackagesVerb(_RunVerbBase):
     name = "run-packages"
+    inhibit = WHAT_SLEEP  # hours of build: no idle-suspend (4.0.0-F1)
     makepkg_bearing = True
 
     @classmethod
@@ -406,6 +410,7 @@ class RunPackagesVerb(_RunVerbBase):
 
 class RunKernelVerb(_RunVerbBase):
     name = "run-kernel"
+    inhibit = WHAT_SLEEP  # hours of build: no idle-suspend (4.0.0-F1)
     makepkg_bearing = True
 
     @classmethod

@@ -248,6 +248,11 @@ class ToolchainConfig:
     skip_build: bool = False
     reuse_unchanged: bool = False
     drift_detect: str = "fingerprint"
+    # Build the Sphinx man pages into the PGO toolchain's Pass-4a packages
+    # (4.0.0-F3). Off: clang, llvm, lld, lldb and polly install without them.
+    # Package contents, not codegen: no flag-drift input, though it enters the
+    # Pass-4 config_digest through the raw table like any key.
+    build_docs: bool = False
 
     # Gate 1
     require_multilib: bool = True
@@ -313,6 +318,7 @@ class ToolchainConfig:
             skip_build=bool(data.get("skip_build", False)),
             reuse_unchanged=bool(data.get("reuse_unchanged", False)),
             drift_detect=str(data.get("drift_detect", "fingerprint")),
+            build_docs=bool(data.get("build_docs", False)),
             require_multilib=bool(data.get("require_multilib", True)),
             min_build_free_gb=float(data.get("min_build_free_gb", 40)),
             rebuild_soname_consumers=_soname_mode(data.get("rebuild_soname_consumers")),

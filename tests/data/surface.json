@@ -9,6 +9,7 @@
     ],
     "--frozen": null,
     "--no-frozen": null,
+    "--no-inhibit-sleep": null,
     "--no-throttle": null,
     "--py-profile": null,
     "--py-profile-out": null,
@@ -609,6 +610,7 @@
     ],
     "build": [
      "cpu_quota",
+     "inhibit_sleep",
      "ionice",
      "jobs",
      "mem_limit",
@@ -748,6 +750,7 @@
   },
   "toolchain.toml": {
    "top_level": [
+    "build_docs",
     "compiler",
     "drift_detect",
     "enabled",
