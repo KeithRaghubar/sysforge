@@ -84,21 +84,21 @@ def test_resolve_unattended_defaults_off(monkeypatch):
     import sysforge.cli as cli
     monkeypatch.delenv("SYSFORGE_UNATTENDED", raising=False)
     _config(monkeypatch, None)
-    assert cli._resolve_unattended(False) is False
+    assert cli._resolve_unattended(None) is False
 
 
 def test_resolve_unattended_reads_the_config(monkeypatch):
     import sysforge.cli as cli
     monkeypatch.delenv("SYSFORGE_UNATTENDED", raising=False)
     _config(monkeypatch, True)
-    assert cli._resolve_unattended(False) is True
+    assert cli._resolve_unattended(None) is True
 
 
 def test_resolve_unattended_ignores_a_non_bool_config_value(monkeypatch):
     import sysforge.cli as cli
     monkeypatch.delenv("SYSFORGE_UNATTENDED", raising=False)
     _config(monkeypatch, "yes")
-    assert cli._resolve_unattended(False) is False
+    assert cli._resolve_unattended(None) is False
 
 
 @pytest.mark.parametrize("value", ["1", "true", "yes", "on", "TRUE"])
@@ -106,7 +106,7 @@ def test_resolve_unattended_env_turns_it_on(monkeypatch, value):
     import sysforge.cli as cli
     monkeypatch.setenv("SYSFORGE_UNATTENDED", value)
     _config(monkeypatch, False)
-    assert cli._resolve_unattended(False) is True
+    assert cli._resolve_unattended(None) is True
 
 
 @pytest.mark.parametrize("value", ["0", "false", "no", "off", ""])
@@ -115,7 +115,7 @@ def test_resolve_unattended_env_turns_a_configured_on_off(monkeypatch, value):
     import sysforge.cli as cli
     monkeypatch.setenv("SYSFORGE_UNATTENDED", value)
     _config(monkeypatch, True)
-    assert cli._resolve_unattended(False) is False
+    assert cli._resolve_unattended(None) is False
 
 
 def test_resolve_unattended_flag_wins_over_env_and_config(monkeypatch):
@@ -129,7 +129,7 @@ def test_unattended_is_a_hoisted_global_flag():
     from sysforge.cli import _build_parser, _hoist_global_flags
     assert _hoist_global_flags(["update", "--unattended"]) == ["--unattended", "update"]
     assert _build_parser().parse_args(["--unattended", "doctor"]).unattended is True
-    assert _build_parser().parse_args(["doctor"]).unattended is False
+    assert _build_parser().parse_args(["doctor"]).unattended is None
 
 
 # ---------------------------------------------------------------------------
@@ -148,3 +148,18 @@ def test_no_stdin_isatty_outside_prompt():
         if pattern.search(line) and not line.lstrip().startswith("#")
     ]
     assert offenders == [], f"use prompt.is_interactive(): {offenders}"
+
+
+def test_no_unattended_wins_over_env_and_config(monkeypatch):
+    """4.0.1-B7: --no-unattended prompts again for one run."""
+    import sysforge.cli as cli
+    monkeypatch.setenv("SYSFORGE_UNATTENDED", "1")
+    _config(monkeypatch, True)
+    assert cli._resolve_unattended(False) is False
+
+
+def test_no_unattended_parses_anywhere_on_the_line():
+    from sysforge.cli import _build_parser, _hoist_global_flags
+    args = _build_parser().parse_args(_hoist_global_flags(["state", "list", "--no-unattended"]))
+    assert args.unattended is False
+    assert _build_parser().parse_args(["state", "list"]).unattended is None

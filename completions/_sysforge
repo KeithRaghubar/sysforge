@@ -15,7 +15,8 @@ _sysforge() {
     '--py-profile-out[write raw cProfile stats to FILE]:file:_files' \
     '--timings[print phase wall-clock timing report after build/update]' \
     '--color[colorize output]:when:(auto always never)' \
-    '--unattended[never prompt, even at a terminal]' \
+    '(--no-unattended)--unattended[never prompt, even at a terminal]' \
+    '(--unattended)--no-unattended[prompt as usual, despite the config]' \
     '--no-throttle[ignore the configured build throttle for this run]' \
     '--turbo[raise build priority (stronger than --no-throttle)]' \
     '--no-inhibit-sleep[do not block idle-suspend during a long build]' \
@@ -172,9 +173,12 @@ _sysforge_build() {
     '--ld[override linker for this build]:linker:(lld mold ld bfd)' \
     '--no-pkg-log[disable per-package log file]' \
     '--log-dir[directory for per-package log]:directory:_files -/' \
-    '--persist-log[keep log after a successful build]' \
-    '--cache-report[print ccache/sccache summary after build]' \
-    '--abi-check[post-build ABI check on built shared libraries]' \
+    '(--no-persist-log)--persist-log[keep log after a successful build]' \
+    '(--persist-log)--no-persist-log[drop the log, despite the config]' \
+    '(--no-cache-report)--cache-report[print ccache/sccache summary after build]' \
+    '(--cache-report)--no-cache-report[no cache summary, despite the config]' \
+    '(--no-abi-check)--abi-check[post-build ABI check on built shared libraries]' \
+    '(--abi-check)--no-abi-check[no ABI check, despite the config]' \
     '--no-update[skip the source sync, build as checked out]' \
     '--cleansrc[purge src dir and re-clone (refuses if dirty)]' \
     '--cleansrc-force[purge + re-clone, bypassing the dirty guard]' \
@@ -211,7 +215,7 @@ _sysforge_update() {
     '--offline[no network: no source sync, clone or AUR RPC]' \
     '--install-only[install pre-built PKGDEST artifacts only]' \
     '--yes[confirm the plan (not review prompts)]' \
-    '--interactive[pause on build failures; let pacman -Syu prompt]' \
+    '--interactive[pause on build failures; pacman -Syu prompts]' \
     '--no-cleanbuild[skip automatic --cleanbuild]' \
     '--cleansrc[purge src dirs and re-clone (rebuilds only)]' \
     '--cleansrc-force[purge + re-clone, bypassing the dirty guard]' \
@@ -225,15 +229,20 @@ _sysforge_update() {
     '--include-stage-owned[include stage-owned packages]' \
     '--versions[list available package versions, then exit]' \
     '--explain-drift[list drifted packages, then exit]' \
-    '--rebuild-on-toolchain-drift[rebuild on toolchain drift]' \
-    '--rebuild-on-flag-drift[rebuild on flag drift]' \
-    '--rebuild-on-drift[rebuild on toolchain or flag drift]' \
+    '(--no-rebuild-on-toolchain-drift)--rebuild-on-toolchain-drift[rebuild on toolchain drift]' \
+    '(--rebuild-on-toolchain-drift)--no-rebuild-on-toolchain-drift[no rebuild on toolchain drift]' \
+    '(--no-rebuild-on-flag-drift)--rebuild-on-flag-drift[rebuild on flag drift]' \
+    '(--rebuild-on-flag-drift)--no-rebuild-on-flag-drift[no rebuild on flag drift]' \
+    '(--no-rebuild-on-drift)--rebuild-on-drift[rebuild on toolchain or flag drift]' \
+    '(--rebuild-on-drift)--no-rebuild-on-drift[no rebuild on toolchain or flag drift]' \
     '(-m --makepkg)'{-m,--makepkg}'[extra makepkg flags]:flags' \
     '--state-dir[override state directory]:directory:_files -/' \
     '--profile-conf[alternate profiles.toml]:file:_files' \
-    '--cache-report[print ccache/sccache summary after run]' \
+    '(--no-cache-report)--cache-report[print ccache/sccache summary after run]' \
+    '(--cache-report)--no-cache-report[no cache summary, despite the config]' \
     '--no-pkg-log[disable per-package log files]' \
-    '--persist-log[keep log files after successful completion]' \
+    '(--no-persist-log)--persist-log[keep log files after successful completion]' \
+    '(--persist-log)--no-persist-log[drop the logs, despite the config]' \
     '--log-dir[directory for per-package log files]:directory:_files -/' \
     '*: :_sysforge_state_names' \
   && return

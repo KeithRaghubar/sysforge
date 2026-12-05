@@ -58,7 +58,7 @@ _sysforge() {
 
     if [[ -z $verb ]]; then
         if [[ $cur == -* ]]; then
-            COMPREPLY=( $(compgen -W "-h --help -v --verbose --quiet --py-profile --py-profile-out --timings --color --unattended --no-throttle --turbo --no-inhibit-sleep --frozen --no-frozen --thaw" -- "$cur") )
+            COMPREPLY=( $(compgen -W "-h --help -v --verbose --quiet --py-profile --py-profile-out --timings --color --unattended --no-unattended --no-throttle --turbo --no-inhibit-sleep --frozen --no-frozen --thaw" -- "$cur") )
         else
             COMPREPLY=( $(compgen -W "$commands" -- "$cur") )
         fi
@@ -208,7 +208,7 @@ _sysforge_build() {
     _sysforge_flag_arg && return
     local flags="-m --makepkg --interactive --failed --profile-conf \
         --toolchain --save-toolchain --reset-toolchain --cc --cxx --ld \
-        --no-pkg-log --log-dir --persist-log --cache-report --abi-check \
+        --no-pkg-log --log-dir --persist-log --no-persist-log --cache-report --no-cache-report --abi-check --no-abi-check \
         --no-update --cleansrc --cleansrc-force --no-llvm-preflight \
         --review --no-review --force --rebuild --pgo --state-dir"
     if [[ $cur == -* ]]; then
@@ -235,9 +235,9 @@ _sysforge_update() {
         --review --no-review --yes --sysupgrade --no-sysupgrade \
         --no-sysupgrade-report \
         --no-toolchain-preflight --include-stage-owned \
-        --versions --explain-drift --rebuild-on-toolchain-drift --rebuild-on-flag-drift --rebuild-on-drift \
-        -m --makepkg --state-dir --profile-conf --cache-report \
-        --no-pkg-log --persist-log --log-dir"
+        --versions --explain-drift --rebuild-on-toolchain-drift --no-rebuild-on-toolchain-drift --rebuild-on-flag-drift --no-rebuild-on-flag-drift --rebuild-on-drift --no-rebuild-on-drift \
+        -m --makepkg --state-dir --profile-conf --cache-report --no-cache-report \
+        --no-pkg-log --persist-log --no-persist-log --log-dir"
     if [[ $cur == -* ]]; then
         COMPREPLY=( $(compgen -W "$flags" -- "$cur") )
     else

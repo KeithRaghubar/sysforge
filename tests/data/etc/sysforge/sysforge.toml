@@ -13,7 +13,7 @@ color = "auto"
 #                      # adoption). Resolution: SYSFORGE_MERGE > this > $DIFFPROG
 #                      # > vimdiff. Accepts args, e.g. "nvim -d" or "meld".
 # unattended = false   # Never prompt, even at a terminal; take the no-terminal
-#                      # answer. --unattended > SYSFORGE_UNATTENDED > this.
+#                      # answer. --[no-]unattended > SYSFORGE_UNATTENDED > this.
 
 [log]
 # Default stderr verbosity when no -v/--quiet flag is passed (0–3). Shipped
@@ -114,7 +114,8 @@ skew_warn_ratio = 0.5
 [update]
 # Standing defaults for `sysforge update` drift auto-rebuild. The matching
 # CLI flags (--rebuild-on-drift / --rebuild-on-toolchain-drift /
-# --rebuild-on-flag-drift) still win when passed.
+# --rebuild-on-flag-drift) still win when passed, and each --no- form turns
+# its kind off for one run.
 # rebuild_on_drift — umbrella: opts into both axes below
 rebuild_on_drift = false
 

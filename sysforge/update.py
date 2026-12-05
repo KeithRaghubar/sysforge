@@ -77,6 +77,7 @@ from sysforge.primitives.config import (
     load_sysforge_toml,
     parse_system_makepkg_conf,
     resolve_flag_default,
+    resolve_tristate_flag,
 )
 from sysforge.primitives.flag_drift import (
     STATUS_PARSE_ERROR,
@@ -170,9 +171,9 @@ def _resolve_drift_axes(args, update_cfg=None) -> tuple[bool, bool, bool]:
     """Resolve (all, toolchain, flag) rebuild-on-drift from CLI + [update].
 
     ``--rebuild-on-drift`` (or ``[update] rebuild_on_drift``) is the umbrella
-    that opts into both axes; the per-axis CLI flags / config keys still win
-    independently. One home for this precedence — see
-    ``resolve_flag_default``.
+    that opts into both axes. A flag beats the config, a per-axis flag beats
+    the umbrella flag, and ``--no-…`` turns a kind off for one run even when the
+    config has it on (``config.resolve_tristate_flag``, 4.0.1-B7).
 
     ``[update]`` lives in sysforge.toml (alongside ``[build]``/``[safety]``),
     not profiles.toml — loaded via ``load_sysforge_toml()`` unless a config
@@ -181,12 +182,21 @@ def _resolve_drift_axes(args, update_cfg=None) -> tuple[bool, bool, bool]:
     if update_cfg is None:
         update_cfg = load_sysforge_toml().get("update", {})
     ucfg = dict(update_cfg or {})
-    rebuild_all = resolve_flag_default(args, "rebuild_on_drift", ucfg, "rebuild_on_drift")
-    rebuild_tc = resolve_flag_default(
-        args, "rebuild_on_toolchain_drift", ucfg, "rebuild_on_toolchain_drift") or rebuild_all
-    rebuild_fl = resolve_flag_default(
-        args, "rebuild_on_flag_drift", ucfg, "rebuild_on_flag_drift") or rebuild_all
-    return rebuild_all, rebuild_tc, rebuild_fl
+    # A flag beats the config, and a specific flag beats the umbrella
+    # (--no-rebuild-on-drift turns off both kinds unless one is asked for by
+    # name); with no flag, either config key turns a kind on (4.0.1-B7).
+    flag_all = getattr(args, "rebuild_on_drift", None)
+    rebuild_all = resolve_tristate_flag(flag_all, ucfg.get("rebuild_on_drift"))
+
+    def _kind(flag, key):
+        default = (flag_all if flag_all is not None
+                   else bool(ucfg.get(key)) or bool(ucfg.get("rebuild_on_drift")))
+        return resolve_tristate_flag(flag, default)
+
+    return (rebuild_all,
+            _kind(getattr(args, "rebuild_on_toolchain_drift", None),
+                  "rebuild_on_toolchain_drift"),
+            _kind(getattr(args, "rebuild_on_flag_drift", None), "rebuild_on_flag_drift"))
 
 
 def _suppress_pagers_in_env(interactive: bool) -> None:
@@ -1707,11 +1717,11 @@ def _phase_build(run: UpdateRun) -> int | None:
                 profile_conf=getattr(run.args, "profile_conf", None),
                 state_dir=run.state_dir,
                 pkg_log=not getattr(run.args, "no_pkg_log", False),
-                persist_log=resolve_flag_default(
-                    run.args, "persist_log", run.build_cfg, "persist_log"),
+                persist_log=resolve_tristate_flag(
+                    getattr(run.args, "persist_log", None), run.build_cfg.get("persist_log")),
                 log_dir=Path(run.args.log_dir) if getattr(run.args, "log_dir", None) else None,
-                cache_report=resolve_flag_default(
-                    run.args, "cache_report", run.build_cfg, "cache_report"),
+                cache_report=resolve_tristate_flag(
+                    getattr(run.args, "cache_report", None), run.build_cfg.get("cache_report")),
                 extra_flags=(
                     expand_makepkg_flags(run.args.makepkg)
                     if getattr(run.args, "makepkg", None) else None
@@ -2056,13 +2066,19 @@ class UpdateVerb(Verb):
             help="Override state directory.")
         p.add_argument("--profile-conf", metavar="FILE", dest="profile_conf",
             help="Path to a profiles.toml to use instead of the default.")
-        p.add_argument("--cache-report", action="store_true", dest="cache_report",
-            help="Print a structured cache summary after the run. Builds run in the "
-                 "build sandbox show n/a: they never use the host caches.")
+        p.add_argument("--cache-report", action=argparse.BooleanOptionalAction,
+            default=None, dest="cache_report",
+            help="Print a structured cache summary after the run. Default: [build] "
+                 "cache_report in packages.toml; --no-cache-report turns it off for "
+                 "this run. Builds run in the build sandbox show n/a: they never use "
+                 "the host caches.")
         p.add_argument("--no-pkg-log", action="store_true", dest="no_pkg_log",
             help="Disable per-package log files.")
-        p.add_argument("--persist-log", action="store_true", dest="persist_log",
-            help="Keep log files after successful completion.")
+        p.add_argument("--persist-log", action=argparse.BooleanOptionalAction,
+            default=None, dest="persist_log",
+            help="Keep log files after successful completion. Default: [build] "
+                 "persist_log in packages.toml; --no-persist-log turns it off for "
+                 "this run.")
         p.add_argument("--log-dir", metavar="DIR", dest="log_dir",
             help="Directory for per-package log files.")
         p.add_argument("--makepkg", "-m", metavar="FLAGS",
@@ -2148,7 +2164,8 @@ class UpdateVerb(Verb):
                  "gcc / stock_llvm / pgo_llvm) and flag drift (profiled packages "
                  "whose flags now resolve differently than when built, with a "
                  "per-key diff). Informational; no source sync, no rebuild.")
-        p.add_argument("--rebuild-on-toolchain-drift", action="store_true",
+        p.add_argument("--rebuild-on-toolchain-drift", action=argparse.BooleanOptionalAction,
+            default=None,
             dest="rebuild_on_toolchain_drift",
             help="Treat toolchain-variant drift as an upgrade trigger: packages "
                  "built under a different toolchain than is active now are added "
@@ -2156,7 +2173,8 @@ class UpdateVerb(Verb):
                  "not acted on, since most C/C++ packages don't measurably "
                  "benefit from a re-stamp. Also settable via "
                  "[update] rebuild_on_toolchain_drift = true in sysforge.toml.")
-        p.add_argument("--rebuild-on-flag-drift", action="store_true",
+        p.add_argument("--rebuild-on-flag-drift", action=argparse.BooleanOptionalAction,
+            default=None,
             dest="rebuild_on_flag_drift",
             help="Treat flag drift as an upgrade trigger: profiled packages whose "
                  "flags now resolve differently than when built are added to the "
@@ -2164,7 +2182,8 @@ class UpdateVerb(Verb):
                  "acted on, since one profile edit can drift every profiled "
                  "package. Also settable via [update] rebuild_on_flag_drift = true "
                  "in sysforge.toml.")
-        p.add_argument("--rebuild-on-drift", action="store_true",
+        p.add_argument("--rebuild-on-drift", action=argparse.BooleanOptionalAction,
+            default=None,
             dest="rebuild_on_drift",
             help="Umbrella for both --rebuild-on-toolchain-drift and "
                  "--rebuild-on-flag-drift: rebuild anything that has drifted. "

@@ -53,7 +53,8 @@ repo_mode = "build_from_source"  # "pacman" (default) | "build_from_source" — 
 #                       # Runs with no terminal never ask.
 #
 # Standing defaults for build-run flags. The matching CLI flags
-# (--abi-check / --cache-report / --persist-log) still win when passed.
+# (--abi-check / --cache-report / --persist-log) still win when passed,
+# and each --no- form turns its setting off for one run.
 # Note: --force ignores these (explicit this-run-only override).
 # abi_check = false      # run post-build ABI check (build verb)
 # cache_report = false   # print ccache/sccache summary after each build

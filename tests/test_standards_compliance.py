@@ -1530,3 +1530,51 @@ def test_design_flags_a_docstring_does_not_make_a_flag_real(tmp_path):
 def test_design_flags_skips_other_commands_and_fences(tmp_path):
     repo = _flags_repo(tmp_path, "`git merge-base --is-ancestor a b`\n\n```\nfoo --bar\n```\n")
     assert _flag_findings(repo) == []
+
+
+# ---------------------------------------------------------------------------
+# flag_negation (4.0.1-B7): a flag resolved against a config default by the
+# store_true resolve_flag_default has its opposite, so a run can undo the config.
+# ---------------------------------------------------------------------------
+
+def _negation_repo(tmp_path, flags, code):
+    (tmp_path / "tests/data").mkdir(parents=True)
+    import json
+    (tmp_path / "tests/data/surface.json").write_text(json.dumps({"commands": {
+        "": {"flags": {"--frozen": None, "--no-frozen": None}},
+        "build": {"flags": dict.fromkeys(flags)}}}))
+    (tmp_path / "sysforge").mkdir()
+    (tmp_path / "sysforge/m.py").write_text(code)
+    return tmp_path
+
+
+def _negation_findings(repo):
+    return _load_check_standards().check_flag_negation(repo)
+
+
+def test_flag_negation_group_is_clean_on_the_real_repo():
+    findings = _negation_findings(_REPO)
+    assert findings == [], "\n".join(f"{f.location}: {f.message}" for f in findings)
+
+
+def test_flag_negation_flags_an_on_only_flag(tmp_path):
+    """The --reuse-built shape: config can turn it on, no run can turn it off."""
+    repo = _negation_repo(tmp_path, ["--abi-check"],
+                          'x = resolve_flag_default(args, "abi_check", cfg, "abi_check")\n')
+    [f] = _negation_findings(repo)
+    assert "(`sysforge build`)" in f.message and "no --no-abi-check" in f.message
+
+
+def test_flag_negation_accepts_a_pair_and_a_global_opposite(tmp_path):
+    repo = _negation_repo(
+        tmp_path, ["--abi-check", "--no-abi-check"],
+        'a = resolve_flag_default(args, "abi_check", cfg, "abi_check")\n'
+        'b = config.resolve_flag_default(args, "frozen", cfg, "freeze_sources")\n')
+    assert _negation_findings(repo) == []
+
+
+def test_flag_negation_flags_a_dest_no_command_has(tmp_path):
+    repo = _negation_repo(tmp_path, [],
+                          'x = resolve_flag_default(args, "keep_log", cfg, "persist_log")\n')
+    [f] = _negation_findings(repo)
+    assert "no command has --keep-log" in f.message

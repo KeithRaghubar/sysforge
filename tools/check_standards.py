@@ -2640,6 +2640,73 @@ def check_design_flags(repo: Path) -> list[Finding]:
     return findings
 
 
+# Flags resolved through config.resolve_flag_default (the store_true form) that
+# may stay on-only, each with the reason. A default-on setting whose config can
+# turn it off has no per-run way back on; 4.0.1-F2 decides those.
+_ON_ONLY_FLAGS = {
+    "--no-llvm-preflight": "config can turn the preflight off; a per-run "
+                           "--llvm-preflight is 4.0.1-F2",
+}
+
+
+def _negation(flag: str) -> str:
+    return "--" + flag[5:] if flag.startswith("--no-") else "--no-" + flag[2:]
+
+
+def check_flag_negation(repo: Path) -> list[Finding]:
+    """A flag resolved against a config default by
+    ``config.resolve_flag_default`` (``store_true``, so it can only say yes)
+    has its opposite on the same command, or a global one, so a run can undo
+    what the config sets (4.0.1-B7: ``--reuse-built`` and five others could
+    not). A ``--X``/``--no-X`` pair resolved by ``resolve_tristate_flag``
+    satisfies this by construction. Exceptions live in ``_ON_ONLY_FLAGS``."""
+    import json
+    path = repo / "tests/data/surface.json"
+    if not path.is_file():
+        return []
+    commands = {name: set(c.get("flags", {})) for name, c in
+                json.loads(path.read_text(encoding="utf-8")).get("commands", {}).items()}
+    global_flags = commands.get("", set())
+    findings: list[Finding] = []
+    for py in sorted((repo / "sysforge").rglob("*.py")):
+        rel = py.relative_to(repo).as_posix()
+        try:
+            tree = ast.parse(py.read_text(encoding="utf-8"))
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call) and len(node.args) >= 2):
+                continue
+            fn = node.func
+            name = fn.id if isinstance(fn, ast.Name) else getattr(fn, "attr", None)
+            attr = node.args[1]
+            if name != "resolve_flag_default" or not (
+                    isinstance(attr, ast.Constant) and isinstance(attr.value, str)):
+                continue
+            flag = "--" + attr.value.replace("_", "-")
+            if flag in _ON_ONLY_FLAGS:
+                continue
+            owners = [c for c, flags in commands.items() if flag in flags]
+            if not owners:
+                findings.append(Finding(
+                    "flag_negation", "error", f"{rel}:{node.lineno}",
+                    f"resolve_flag_default reads {attr.value!r}, but no command has "
+                    f"{flag}; name the dest after its flag"))
+                continue
+            opposite = _negation(flag)
+            missing = [f"`sysforge {c}`" if c else "global" for c in owners
+                       if opposite not in commands[c] | global_flags]
+            if missing:
+                findings.append(Finding(
+                    "flag_negation", "error", f"{rel}:{node.lineno}",
+                    f"{flag} falls back to a config default but has no {opposite} "
+                    f"({', '.join(missing)}), so a run cannot undo the config; make "
+                    f"it argparse.BooleanOptionalAction (default=None) resolved by "
+                    f"config.resolve_tristate_flag, or list it in _ON_ONLY_FLAGS "
+                    f"with the reason"))
+    return findings
+
+
 GROUPS = {
     "paths":          check_paths,
     "spdx":           check_spdx,
@@ -2662,6 +2729,7 @@ GROUPS = {
     "design_examples": check_design_examples,
     "design_tree":    check_design_tree,
     "design_flags":   check_design_flags,
+    "flag_negation":  check_flag_negation,
 }
 
 

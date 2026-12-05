@@ -88,10 +88,10 @@ def _make_args(**kwargs):
         # behaviour has its own tests that call it directly.
         no_toolchain_preflight=True,
         no_pkg_log=True,
-        persist_log=False,
+        persist_log=None,
         log_dir=None,
         profile_conf=None,
-        cache_report=False,
+        cache_report=None,
         packages=None,
     )
     defaults.update(kwargs)
@@ -1121,8 +1121,7 @@ def test_rebuild_on_drift_umbrella_covers_flag_drift(update_scenario):
 
 def test_update_config_rebuild_on_drift_triggers_both_axes():
     """[update] rebuild_on_drift = true, no CLI flag -> both axes rebuild."""
-    args = _make_args(rebuild_on_drift=False, rebuild_on_toolchain_drift=False,
-                       rebuild_on_flag_drift=False)
+    args = _make_args()
     assert _resolve_drift_axes(args, update_cfg={"rebuild_on_drift": True}) == (True, True, True)
 
 
@@ -1138,13 +1137,28 @@ def test_update_both_off_no_rebuild():
     assert _resolve_drift_axes(args, update_cfg={}) == (False, False, False)
 
 
+@pytest.mark.parametrize(("flags", "cfg", "want"), [
+    # --no-rebuild-on-drift turns off both kinds the config turns on
+    ({"rebuild_on_drift": False}, {"rebuild_on_drift": True}, (False, False, False)),
+    ({"rebuild_on_drift": False}, {"rebuild_on_toolchain_drift": True}, (False, False, False)),
+    # a per-kind --no- beats the umbrella, flag or config
+    ({"rebuild_on_flag_drift": False}, {"rebuild_on_drift": True}, (True, True, False)),
+    ({"rebuild_on_drift": True, "rebuild_on_toolchain_drift": False}, {}, (True, False, True)),
+    # a per-kind flag beats a --no- umbrella
+    ({"rebuild_on_drift": False, "rebuild_on_flag_drift": True}, {"rebuild_on_drift": True},
+     (False, False, True)),
+])
+def test_update_no_rebuild_on_drift_flags_beat_the_config(flags, cfg, want):
+    """4.0.1-B7: with the [update] keys on, a run had no way to turn them off."""
+    assert _resolve_drift_axes(_make_args(**flags), update_cfg=cfg) == want
+
+
 def test_update_config_loaded_from_sysforge_toml_not_profiles(monkeypatch):
     """Real load path: [update] section must come from sysforge.toml
     (load_sysforge_toml), not profiles.toml -- this is the bug the F30
     final-review Critical caught (config source was wired to the wrong
     loader, making the feature completely inert)."""
-    args = _make_args(rebuild_on_drift=False, rebuild_on_toolchain_drift=False,
-                       rebuild_on_flag_drift=False)
+    args = _make_args()
     monkeypatch.setattr(
         sysforge.update, "load_sysforge_toml",
         lambda: {"update": {"rebuild_on_drift": True}},

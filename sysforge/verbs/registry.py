@@ -235,12 +235,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--unattended",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=None,
         help=(
             "Never prompt, even at a terminal: every question takes the answer "
             "it gets when there is no terminal (a safe default, or a refusal "
             "that names the flag to pass). Overrides SYSFORGE_UNATTENDED and "
-            "the [ui] unattended config key."
+            "the [ui] unattended config key; --no-unattended prompts again "
+            "for this run when either turns it on."
         ),
     )
     parser.add_argument(

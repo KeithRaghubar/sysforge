@@ -66,10 +66,11 @@ documented inline in the shipped configs and in [DESIGN.md](../../DESIGN.md).
 
 `packages.toml [build]` also carries per-flag defaults for `sysforge build` (`abi_check`,
 `cache_report`, `persist_log`), so you don't have to pass `--abi-check`/`--cache-report`/
-`--persist-log` every run; the CLI flag still wins if given. Similarly, `sysforge.toml [update]`
+`--persist-log` every run; the CLI flag still wins if given, and `--no-abi-check`,
+`--no-cache-report` or `--no-persist-log` turns a default off for one run. Similarly, `sysforge.toml [update]`
 carries `rebuild_on_drift` (+ the per-axis `rebuild_on_toolchain_drift`/`rebuild_on_flag_drift`)
 so `sysforge update` can default to rebuilding drifted packages without passing
-`--rebuild-on-drift` each time. `packages.toml [build] system_upgrade = true` does the same for
+`--rebuild-on-drift` each time (`--no-rebuild-on-drift` skips the rebuilds for one run). `packages.toml [build] system_upgrade = true` does the same for
 `--sysupgrade`, the trailing `pacman -Syu` that refreshes your repo packages after the source
 builds are installed (`--no-sysupgrade` opts out for one run). It runs unattended with
 `--noconfirm` (a package conflict still cancels it rather than removing anything unasked); add
