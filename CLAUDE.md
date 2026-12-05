@@ -63,7 +63,14 @@ Shipped-file edits must pass `make check-shipped`; doc/design edits `make check-
   item **removes it from ROADMAP in the same commit** (git history is the record — drop the whole
   entry, no "done" marker) and **appends its release-note entry to `docs/release-notes/unreleased.md`**
   (Keep a Changelog section; entry leads with its roadmap ID in ROADMAP's own shape —
-  ``- **`<ID>` — <title>.** <body>`` — and is `---`-separated from its neighbour). Keep
+  ``- **`<ID>` — <title>.** **Before:** … **Now:** …`` — and is `---`-separated from its neighbour).
+  **Never leave a reader to guess from tense which behaviour a sentence describes**: the title
+  states the behaviour *after* the change (so a bug's ROADMAP title, which names the defect, is
+  rewritten), and the body labels its parts `**Before:**` (what it did; required for a `B`, else
+  when the change replaces something) then `**Now:**` (what it does; always); `make
+  check-standards` enforces the labels. **Commits and PR descriptions use the same labels**: a
+  subject states the new behaviour, and the body (or each PR summary bullet) gives `Before:` then
+  `Now:`. Keep
   entries in ascending ID order **within each
   section** — re-sort on every add/remove; order is (version, type, number), so `B` < `DEV` < `DOC` <
   `F` < `Q` < `STD` inside a cycle, and the *first* ID in an entry is its filing ID (later ones are

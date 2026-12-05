@@ -64,6 +64,12 @@ when the branch contains `main` and changes nothing but `unreleased.md`).
    - Each entry leads with its roadmap ID in ROADMAP.md's own shape,
      ``- **`1.2.0-F35` — <title sentence>.** <body>``, and is separated from its
      neighbour by a `---` rule. Both are enforced by `make check-standards`.
+   - The title states the behaviour **after** the change, never the defect (a bug's
+     ROADMAP title names the bug: rewrite it). The body labels its parts:
+     `**Before:**` what it did (required on a `B` entry, otherwise when the change
+     replaces a behaviour), then `**Now:**` what it does (required on every
+     entry), so a reader never has to infer from tense which behaviour a sentence
+     describes. `make check-standards` enforces the labels and their order.
    - When one ID files **more than one entry in the same section**, each carries a
      `(n/N)` facet suffix — ``- **`1.2.0-F35` (1/2) — <title>.**`` — numbered in
      document order, so a repeat reads as one facet of a larger item rather than a

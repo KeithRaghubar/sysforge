@@ -50,7 +50,7 @@ def _write_notes(repo: Path, body: str) -> None:
 def test_well_formed_accumulator_passes(tmp_path):
     _write_notes(tmp_path,
                  "# sysforge (unreleased)\n\n## Changed\n\n"
-                 "- **`1.0.0-F1` — thing.** body\n")
+                 "- **`1.0.0-F1` — thing.** **Before:** w. **Now:** body\n")
     assert check_standards.check_changelog(tmp_path) == []
 
 
@@ -71,7 +71,7 @@ def test_non_category_sub_heading_is_allowed(tmp_path):
     """A `### foo` that is *not* a category word is legitimate entry sub-prose."""
     _write_notes(
         tmp_path,
-        "# sysforge (unreleased)\n\n## Changed\n\n- **`1.0.0-F1` — thing.** body\n\n"
+        "# sysforge (unreleased)\n\n## Changed\n\n- **`1.0.0-F1` — thing.** **Before:** w. **Now:** body\n\n"
         "### Migration\n\nsteps\n",
     )
     assert check_standards.check_changelog(tmp_path) == []
@@ -83,16 +83,16 @@ def test_non_category_sub_heading_is_allowed(tmp_path):
 
 def test_ascending_ids_pass(tmp_path):
     _write_notes(tmp_path,
-                 "# t\n\n## Added\n\n- **`1.0.0-B2` — a.** x\n\n"
-                 "- **`1.0.0-F1` — b.** x\n\n- **`1.0.0-STD1` — c.** x\n\n"
-                 "- **`1.1.0-F1` — d.** x\n")
+                 "# t\n\n## Added\n\n- **`1.0.0-B2` — a.** **Before:** w. **Now:** x\n\n"
+                 "- **`1.0.0-F1` — b.** **Before:** w. **Now:** x\n\n- **`1.0.0-STD1` — c.** **Before:** w. **Now:** x\n\n"
+                 "- **`1.1.0-F1` — d.** **Before:** w. **Now:** x\n")
     assert check_standards.check_changelog(tmp_path) == []
 
 
 def test_descending_ids_are_error(tmp_path):
     _write_notes(tmp_path,
-                 "# t\n\n## Added\n\n- **`1.0.0-F2` — b.** x\n\n"
-                 "- **`1.0.0-F1` — a.** x\n")
+                 "# t\n\n## Added\n\n- **`1.0.0-F2` — b.** **Before:** w. **Now:** x\n\n"
+                 "- **`1.0.0-F1` — a.** **Before:** w. **Now:** x\n")
     findings = check_standards.check_changelog(tmp_path)
     assert any("must ascend by roadmap ID" in f.message
                and "1.0.0-F1 follows 1.0.0-F2" in f.message
@@ -102,16 +102,16 @@ def test_descending_ids_are_error(tmp_path):
 def test_version_ordering_is_numeric_not_lexical(tmp_path):
     """2.10.0 sorts after 2.9.0 — a string compare would invert this."""
     _write_notes(tmp_path,
-                 "# t\n\n## Added\n\n- **`2.10.0-F1` — a.** x\n\n"
-                 "- **`2.9.0-F1` — b.** x\n")
+                 "# t\n\n## Added\n\n- **`2.10.0-F1` — a.** **Before:** w. **Now:** x\n\n"
+                 "- **`2.9.0-F1` — b.** **Before:** w. **Now:** x\n")
     findings = check_standards.check_changelog(tmp_path)
     assert any("2.9.0-F1 follows 2.10.0-F1" in f.message for f in findings), findings
 
 
 def test_sections_are_ordered_independently(tmp_path):
     """A later section restarting at a lower ID is not drift."""
-    _write_notes(tmp_path, "# t\n\n## Added\n\n- **`1.0.0-F9` — a.** x\n\n"
-                           "## Fixed\n\n- **`1.0.0-B1` — b.** x\n")
+    _write_notes(tmp_path, "# t\n\n## Added\n\n- **`1.0.0-F9` — a.** **Before:** w. **Now:** x\n\n"
+                           "## Fixed\n\n- **`1.0.0-B1` — b.** **Before:** w. **Now:** x\n")
     assert check_standards.check_changelog(tmp_path) == []
 
 
@@ -123,8 +123,8 @@ def test_entry_without_roadmap_id_is_error(tmp_path):
 
 def test_first_id_in_entry_is_the_filing_id(tmp_path):
     """Later IDs in an entry body are cross-references, not the filing ID."""
-    _write_notes(tmp_path, "# t\n\n## Added\n\n- **`1.0.0-F1` — a.** Supersedes\n"
-                           "  the approach from (1.0.0-F9)\n\n- **`1.0.0-F2` — b.** x\n")
+    _write_notes(tmp_path, "# t\n\n## Added\n\n- **`1.0.0-F1` — a.** **Before:** w. **Now:** Supersedes\n"
+                           "  the approach from (1.0.0-F9)\n\n- **`1.0.0-F2` — b.** **Before:** w. **Now:** x\n")
     assert check_standards.check_changelog(tmp_path) == []
 
 
@@ -143,8 +143,8 @@ def test_promoted_from_lineage_is_not_the_filing_id(tmp_path):
     mention — but the stripping stays covered so it cannot regress into
     counting a lineage ID if the lead check is ever relaxed.
     """
-    _write_notes(tmp_path, "# t\n\n## Added\n\n- **`1.0.0-F1` — a.** x\n\n"
-                           "- **`1.0.0-F2` — b (promoted from 1.0.0-Q1).** x\n")
+    _write_notes(tmp_path, "# t\n\n## Added\n\n- **`1.0.0-F1` — a.** **Before:** w. **Now:** x\n\n"
+                           "- **`1.0.0-F2` — b (promoted from 1.0.0-Q1).** **Before:** w. **Now:** x\n")
     assert check_standards.check_changelog(tmp_path) == []
 
 
@@ -164,14 +164,14 @@ def test_released_notes_are_exempt_from_ordering(tmp_path):
 def test_repeated_id_with_facet_suffixes_passes(tmp_path):
     """One item shipping two distinct changes numbers them `(n/N)`."""
     _write_notes(tmp_path, "# t\n\n## Added\n\n"
-                           "- **`1.0.0-F1` (1/2) — a.** x\n\n"
-                           "- **`1.0.0-F1` (2/2) — b.** x\n")
+                           "- **`1.0.0-F1` (1/2) — a.** **Before:** w. **Now:** x\n\n"
+                           "- **`1.0.0-F1` (2/2) — b.** **Before:** w. **Now:** x\n")
     assert check_standards.check_changelog(tmp_path) == []
 
 
 def test_repeated_id_without_suffix_is_error(tmp_path):
-    _write_notes(tmp_path, "# t\n\n## Added\n\n- **`1.0.0-F1` — a.** x\n\n"
-                           "- **`1.0.0-F1` — b.** x\n")
+    _write_notes(tmp_path, "# t\n\n## Added\n\n- **`1.0.0-F1` — a.** **Before:** w. **Now:** x\n\n"
+                           "- **`1.0.0-F1` — b.** **Before:** w. **Now:** x\n")
     findings = check_standards.check_changelog(tmp_path)
     assert any("repeats 2 times" in f.message and "(n/2)" in f.message
                for f in findings), findings
@@ -179,7 +179,7 @@ def test_repeated_id_without_suffix_is_error(tmp_path):
 
 def test_lone_id_with_suffix_is_error(tmp_path):
     """A `(1/1)` — or a stale suffix left when its sibling was merged away."""
-    _write_notes(tmp_path, "# t\n\n## Added\n\n- **`1.0.0-F1` (1/2) — a.** x\n")
+    _write_notes(tmp_path, "# t\n\n## Added\n\n- **`1.0.0-F1` (1/2) — a.** **Before:** w. **Now:** x\n")
     findings = check_standards.check_changelog(tmp_path)
     assert any("appears once" in f.message for f in findings), findings
 
@@ -187,16 +187,16 @@ def test_lone_id_with_suffix_is_error(tmp_path):
 def test_stale_denominator_is_error(tmp_path):
     """`(n/3)` left behind after one of three entries was merged away."""
     _write_notes(tmp_path, "# t\n\n## Added\n\n"
-                           "- **`1.0.0-F1` (1/3) — a.** x\n\n"
-                           "- **`1.0.0-F1` (2/3) — b.** x\n")
+                           "- **`1.0.0-F1` (1/3) — a.** **Before:** w. **Now:** x\n\n"
+                           "- **`1.0.0-F1` (2/3) — b.** **Before:** w. **Now:** x\n")
     findings = check_standards.check_changelog(tmp_path)
     assert any("denominator" in f.message for f in findings), findings
 
 
 def test_duplicate_facet_number_is_error(tmp_path):
     _write_notes(tmp_path, "# t\n\n## Added\n\n"
-                           "- **`1.0.0-F1` (1/2) — a.** x\n\n"
-                           "- **`1.0.0-F1` (1/2) — b.** x\n")
+                           "- **`1.0.0-F1` (1/2) — a.** **Before:** w. **Now:** x\n\n"
+                           "- **`1.0.0-F1` (1/2) — b.** **Before:** w. **Now:** x\n")
     findings = check_standards.check_changelog(tmp_path)
     assert any("must number 1..2 once each" in f.message
                for f in findings), findings
@@ -205,8 +205,8 @@ def test_duplicate_facet_number_is_error(tmp_path):
 def test_facet_suffix_breaks_the_ordering_tie(tmp_path):
     """(2/2) before (1/2) is the one same-ID ordering no lint used to catch."""
     _write_notes(tmp_path, "# t\n\n## Added\n\n"
-                           "- **`1.0.0-F1` (2/2) — b.** x\n\n"
-                           "- **`1.0.0-F1` (1/2) — a.** x\n")
+                           "- **`1.0.0-F1` (2/2) — b.** **Before:** w. **Now:** x\n\n"
+                           "- **`1.0.0-F1` (1/2) — a.** **Before:** w. **Now:** x\n")
     findings = check_standards.check_changelog(tmp_path)
     assert any("must ascend by roadmap ID" in f.message
                and "1.0.0-F1 (1/2) follows 1.0.0-F1 (2/2)" in f.message
@@ -215,8 +215,8 @@ def test_facet_suffix_breaks_the_ordering_tie(tmp_path):
 
 def test_cross_section_repeat_needs_no_suffix(tmp_path):
     """A Changed/Removed split is structurally forced, not a duplicate filing."""
-    _write_notes(tmp_path, "# t\n\n## Changed\n\n- **`1.0.0-F1` — a.** x\n\n"
-                           "## Removed\n\n- **`1.0.0-F1` — b.** x\n")
+    _write_notes(tmp_path, "# t\n\n## Changed\n\n- **`1.0.0-F1` — a.** **Before:** w. **Now:** x\n\n"
+                           "## Removed\n\n- **`1.0.0-F1` — b.** **Before:** w. **Now:** x\n")
     assert check_standards.check_changelog(tmp_path) == []
 
 
@@ -226,13 +226,13 @@ def test_cross_section_repeat_needs_no_suffix(tmp_path):
 
 def test_doc_entry_under_changed_passes_and_sorts_between_b_and_f(tmp_path):
     _write_notes(tmp_path,
-                 "# t\n\n## Changed\n\n- **`1.0.0-B1` — a.** x\n\n"
-                 "- **`1.0.0-DOC1` — b.** x\n\n- **`1.0.0-F1` — c.** x\n")
+                 "# t\n\n## Changed\n\n- **`1.0.0-B1` — a.** **Before:** w. **Now:** x\n\n"
+                 "- **`1.0.0-DOC1` — b.** **Before:** w. **Now:** x\n\n- **`1.0.0-F1` — c.** **Before:** w. **Now:** x\n")
     assert check_standards.check_changelog(tmp_path) == []
 
 
 def test_doc_entry_outside_changed_is_error(tmp_path):
-    _write_notes(tmp_path, "# t\n\n## Added\n\n- **`1.0.0-DOC1` — a guide.** x\n")
+    _write_notes(tmp_path, "# t\n\n## Added\n\n- **`1.0.0-DOC1` — a guide.** **Before:** w. **Now:** x\n")
     findings = check_standards.check_changelog(tmp_path)
     assert any("1.0.0-DOC1" in f.message and "`## Changed`" in f.message
                for f in findings), findings
@@ -241,7 +241,7 @@ def test_doc_entry_outside_changed_is_error(tmp_path):
 def test_doc_cross_reference_outside_changed_is_allowed(tmp_path):
     """Only the filing (first) ID decides the section; a later DOC is a citation."""
     _write_notes(tmp_path,
-                 "# t\n\n## Added\n\n- **`1.0.0-F1` — a.** see 1.0.0-DOC1\n")
+                 "# t\n\n## Added\n\n- **`1.0.0-F1` — a.** **Before:** w. **Now:** see 1.0.0-DOC1\n")
     assert check_standards.check_changelog(tmp_path) == []
 
 
@@ -251,14 +251,14 @@ def test_doc_cross_reference_outside_changed_is_allowed(tmp_path):
 # confined to the patch-level section and can never inflate the derived bump.
 
 def test_dev_entry_under_changed_is_allowed(tmp_path):
-    _write_notes(tmp_path, "# t\n\n## Changed\n\n- **`1.0.0-DEV1` — test isolation.** x\n")
+    _write_notes(tmp_path, "# t\n\n## Changed\n\n- **`1.0.0-DEV1` — test isolation.** **Before:** w. **Now:** x\n")
     assert check_standards.check_changelog(tmp_path) == []
 
 
 @pytest.mark.parametrize("section", ["Added", "Fixed", "Removed"])
 def test_dev_entry_outside_changed_is_error(tmp_path, section):
     _write_notes(tmp_path,
-                 f"# t\n\n## {section}\n\n- **`1.0.0-DEV1` — test isolation.** x\n")
+                 f"# t\n\n## {section}\n\n- **`1.0.0-DEV1` — test isolation.** **Before:** w. **Now:** x\n")
     findings = check_standards.check_changelog(tmp_path)
     assert any("1.0.0-DEV1" in f.message and "## Changed" in f.message
                for f in findings), findings
@@ -266,5 +266,38 @@ def test_dev_entry_outside_changed_is_error(tmp_path, section):
 
 def test_dev_cross_reference_in_release_notes_is_allowed(tmp_path):
     """Only the filing (first) ID decides; a later DEV is a citation."""
-    _write_notes(tmp_path, "# t\n\n## Fixed\n\n- **`1.0.0-B1` — a.** found via 1.0.0-DEV1\n")
+    _write_notes(tmp_path, "# t\n\n## Fixed\n\n- **`1.0.0-B1` — a.** **Before:** w. **Now:** found via 1.0.0-DEV1\n")
+    assert check_standards.check_changelog(tmp_path) == []
+
+
+# --- Before/Now labels (an entry says which behaviour each part describes) ---
+
+def test_entry_without_now_is_error(tmp_path):
+    _write_notes(tmp_path, "# t\n\n## Added\n\n- **`1.0.0-F1` — a thing.** It does x.\n")
+    msgs = [f.message for f in check_standards.check_changelog(tmp_path)]
+    assert any("has no `**Now:**`" in m for m in msgs), msgs
+
+
+def test_feature_needs_no_before(tmp_path):
+    _write_notes(tmp_path, "# t\n\n## Added\n\n- **`1.0.0-F1` — a thing.** **Now:** it does x.\n")
+    assert check_standards.check_changelog(tmp_path) == []
+
+
+def test_fix_without_before_is_error(tmp_path):
+    _write_notes(tmp_path, "# t\n\n## Fixed\n\n- **`1.0.0-B1` — x works.** **Now:** it works.\n")
+    msgs = [f.message for f in check_standards.check_changelog(tmp_path)]
+    assert any("fix with no `**Before:**`" in m for m in msgs), msgs
+
+
+def test_now_before_before_is_error(tmp_path):
+    _write_notes(tmp_path, "# t\n\n## Fixed\n\n"
+                           "- **`1.0.0-B1` — x works.** **Now:** it works. **Before:** it broke.\n")
+    msgs = [f.message for f in check_standards.check_changelog(tmp_path)]
+    assert any("must come before" in m for m in msgs), msgs
+
+
+def test_released_notes_need_no_labels(tmp_path):
+    notes = tmp_path / "docs" / "release-notes"
+    notes.mkdir(parents=True)
+    (notes / "v1.0.0.md").write_text("# v1\n\n## Fixed\n\n- **`1.0.0-B1` — a.** it broke.\n")
     assert check_standards.check_changelog(tmp_path) == []
