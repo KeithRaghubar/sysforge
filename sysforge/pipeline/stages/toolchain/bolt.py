@@ -24,6 +24,7 @@ failure mode — the four PGO passes are one interdependent sequence, while this
 either improves the result or is skipped.
 """
 import contextlib
+import dataclasses
 import os
 import shutil
 from collections import Counter
@@ -35,6 +36,7 @@ from sysforge.pipeline.stages.toolchain import config
 
 from sysforge import log
 from sysforge.primitives import bolt as _bolt
+from sysforge.primitives import build_throttle
 from sysforge.primitives import fs_provision
 from sysforge.primitives import run
 
@@ -58,8 +60,8 @@ def _store(tcfg: "config.ToolchainConfig") -> Path:
     return _bolt.resolve_store(tcfg.raw)
 
 
-def _run_training(cmds: list[list[str]], *, env: dict,
-                  cwd: Path) -> tuple[int, Counter[str]]:
+def _run_training(cmds: list[list[str]], *, env: dict, cwd: Path,
+                  workers: int | None = None) -> tuple[int, Counter[str]]:
     """Run the training compiles in parallel.
 
     Returns how many succeeded and, for the rest, how often each failure
@@ -73,7 +75,7 @@ def _run_training(cmds: list[list[str]], *, env: dict,
         return _bolt.failure_detail(result.stderr or result.stdout or "") or (
             f"exit {result.returncode}")
 
-    with ThreadPoolExecutor(max_workers=os.cpu_count() or 1) as pool:
+    with ThreadPoolExecutor(max_workers=workers or os.cpu_count() or 1) as pool:
         outcomes = list(pool.map(one, cmds))
     return outcomes.count(None), Counter(o for o in outcomes if o is not None)
 
@@ -87,9 +89,60 @@ def _mirror_symlinks(lib_dir: Path, target: Path, into: Path) -> None:
                 (into / link.name).symlink_to(target.name)
 
 
-def _cycle(build: Path, targets: list[Path], workload: str, td: Path) -> dict[Path, Path]:
+@dataclasses.dataclass(frozen=True)
+class _Throttle:
+    prefix: list[str]
+    workers: int | None
+
+
+@contextlib.contextmanager
+def _throttled() -> Generator[_Throttle]:
+    """The ``[build]`` throttle for the BOLT cycle's own subprocesses.
+
+    makepkg gets the throttle through its wrapper, but the cycle runs
+    ``llvm-bolt``, ``merge-fdata`` and the training compiles itself, so they
+    ran at full priority with one compile per CPU (4.0.1-B4). Here ``nice``
+    and ``ionice`` prefix every command, ``jobs`` sets how many training
+    compiles run at once, and the hard ceilings (``cpu_quota``,
+    ``mem_limit``) go on one transient ``--user`` slice that each command's
+    scope joins, so they bound the cycle as a whole rather than each compile.
+    Best-effort like the rest of the throttle: a ceiling that cannot be set
+    warns and the cycle runs under nice/ionice alone.
+    """
+    throttle = build_throttle.resolve_throttle(None)
+    front = build_throttle.wrapper_argv(throttle, scope=False)
+    props = build_throttle.cgroup_properties(throttle)
+    if not props:
+        yield _Throttle(front, throttle.jobs)
+        return
+    slice_name = f"sysforge-bolt-{os.getpid()}.slice"
+    tools = shutil.which("systemd-run") and shutil.which("systemctl")
+    result = run.probe(["systemctl", "--user", "set-property", "--runtime", slice_name,
+                        *props]) if tools else None
+    if result is None or result.returncode != 0:
+        why = (result.stderr or "").strip() if result is not None else "systemd-run not found"
+        _log.warn(f"[BOLT] could not apply {' '.join(props)} ({why}): the cycle runs "
+                  "under nice/ionice only")
+        yield _Throttle(front, throttle.jobs)
+        return
+    _log.info(f"[BOLT] throttled: {' '.join(props)} on {slice_name}")
+    try:
+        yield _Throttle(["systemd-run", "--user", "--scope", "--quiet",
+                         f"--slice={slice_name}", *front], throttle.jobs)
+    finally:
+        run.probe(["systemctl", "--user", "stop", slice_name])
+        run.probe(["systemctl", "--user", "revert", slice_name])
+
+
+def _cycle(build: Path, targets: list[Path], workload: str, td: Path,
+           throttle: "_Throttle | None" = None) -> dict[Path, Path]:
     """Instrument → train → merge → optimize → smoke-test. Returns
-    ``{build-tree lib: rewritten copy}``; raises :class:`BoltError`."""
+    ``{build-tree lib: rewritten copy}``; raises :class:`BoltError`.
+
+    Every subprocess runs behind ``throttle.prefix`` and training runs
+    ``throttle.workers`` compiles at a time (:func:`_throttled`)."""
+    pre = throttle.prefix if throttle else []
+    workers = throttle.workers if throttle else None
     llvm_bolt = _bolt.tree_tool(build, "llvm-bolt")
     merge_fdata = _bolt.tree_tool(build, "merge-fdata")
     runtime = _bolt.tree_tool(build, "libbolt_rt_instr.a")
@@ -114,8 +167,8 @@ def _cycle(build: Path, targets: list[Path], workload: str, td: Path) -> dict[Pa
         d.mkdir()
     for lib in targets:
         _bolt.run_step(
-            _bolt.instrument_cmd(llvm_bolt, lib, inst / lib.name,
-                                 prof / f"{lib.name}.fdata", runtime),
+            [*pre, *_bolt.instrument_cmd(llvm_bolt, lib, inst / lib.name,
+                                         prof / f"{lib.name}.fdata", runtime)],
             what=f"instrument {lib.name}")
         _mirror_symlinks(lib.parent, lib, inst)
 
@@ -133,7 +186,8 @@ def _cycle(build: Path, targets: list[Path], workload: str, td: Path) -> dict[Pa
     lib_path = f"{inst}:{build / 'lib'}"
     _log.ui(f"[BOLT] training: {len(cmds)} compile(s) with the instrumented libraries")
     ok, failures = _run_training(
-        cmds, env={**os.environ, "LD_LIBRARY_PATH": lib_path}, cwd=build)
+        [[*pre, *c] for c in cmds], env={**os.environ, "LD_LIBRARY_PATH": lib_path},
+        cwd=build, workers=workers)
     if ok < max(1, int(len(cmds) * _MIN_TRAINING_SHARE)):
         reason, count = failures.most_common(1)[0] if failures else ("", 0)
         raise _bolt.BoltError(
@@ -147,15 +201,15 @@ def _cycle(build: Path, targets: list[Path], workload: str, td: Path) -> dict[Pa
         if not profiles:
             raise _bolt.BoltError(f"training wrote no profile for {lib.name}")
         merged = td / f"{lib.name}.merged.fdata"
-        _bolt.run_step(_bolt.merge_cmd(merge_fdata, profiles, merged),
+        _bolt.run_step([*pre, *_bolt.merge_cmd(merge_fdata, profiles, merged)],
                        what=f"merge {len(profiles)} profile(s) for {lib.name}")
-        _bolt.run_step(_bolt.optimize_cmd(llvm_bolt, lib, merged, opt / lib.name),
+        _bolt.run_step([*pre, *_bolt.optimize_cmd(llvm_bolt, lib, merged, opt / lib.name)],
                        what=f"optimize {lib.name}")
         _mirror_symlinks(lib.parent, lib, opt)
         rewritten[lib] = opt / lib.name
 
     _bolt.run_step(
-        cmds[0], what="smoke test (compile with the rewritten libraries)",
+        [*pre, *cmds[0]], what="smoke test (compile with the rewritten libraries)",
         env={**os.environ, "LD_LIBRARY_PATH": f"{opt}:{build / 'lib'}"}, cwd=build)
     return rewritten
 
@@ -300,7 +354,8 @@ def optimize_in_build(
     _log.ui(f"[BOLT] optimizing {names} in {build}")
     with _work_dir(build) as td:
         try:
-            rewritten = _cycle(build, targets, bcfg.training_workload, td)
+            with _throttled() as throttle:
+                rewritten = _cycle(build, targets, bcfg.training_workload, td, throttle)
         except _bolt.BoltError as e:
             return skip(str(e))
 

@@ -69,3 +69,7 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.0.1-B3` — BOLT's training compiles work on a build tree from an earlier run, and a failed training says why.** **Before:** BOLT trains by replaying LLVM's own compile commands, and most of them load a precompiled header that the optimized build's compiler made while its staging directory existed. That directory is removed after the install, so when BOLT ran on the tree later (`--bolt-only`, or a run that reused the optimized build), every compile loading one failed, about half of them, and BOLT skipped with `only 195 of 400 training compiles succeeded` and no reason. **Now:** the replayed compiles leave out the precompiled header and parse the header it was made from instead, and a training that fails anyway names its most common error.
+
+---
+
+- **`4.0.1-B4` — BOLT follows the `[build]` throttle.** **Before:** `run toolchain`'s BOLT step ran its own tools (`llvm-bolt`, `merge-fdata` and up to 400 training compiles) outside makepkg, so `nice`, `ionice`, `cpu_quota`, `jobs` and `mem_limit` did not apply: the training ran one compile per CPU at full priority. **Now:** every BOLT command runs under the configured `nice` and `ionice`, `jobs` caps how many training compiles run at once, and `cpu_quota` and `mem_limit` bound the BOLT step as a whole, through a temporary systemd user slice. If the ceilings cannot be set, a warning says so and BOLT runs under `nice` and `ionice` alone.

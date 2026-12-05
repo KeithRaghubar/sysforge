@@ -70,7 +70,7 @@ def _fake_cycle(monkeypatch, *, train_ok=None, fail_step=None):
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_bytes(b"BOLTED" if "-data" in argv else b"x")
 
-    def run_training(cmds, *, env, cwd):
+    def run_training(cmds, *, env, cwd, workers=None):
         for p in prefixes:
             Path(f"{p}.4242.fdata").write_text("profile")
         prefixes.clear()  # one training round per optimize_in_build call
@@ -489,3 +489,87 @@ def test_failed_repackage_records_nothing(tmp_path, monkeypatch):
             _pgo_map(tmp_path), toolchain_cfg(bolt={"enabled": True}), opts,
             repackage=_repack([], raises=RuntimeError("makepkg failed")))
     assert BuildState(state).get("clang")["build_mode"] == "source_built"
+
+
+# ---------------------------------------------------------------------------
+# The [build] throttle reaches the cycle's own subprocesses (4.0.1-B4)
+# ---------------------------------------------------------------------------
+
+def _throttle(monkeypatch, *, set_property_rc=0, **kw):
+    import subprocess
+
+    from sysforge.primitives import build_throttle
+    monkeypatch.setattr(build_throttle, "resolve_throttle",
+                        lambda *a, **k: build_throttle.BuildThrottle(**kw))
+    monkeypatch.setattr(build_throttle.shutil, "which", lambda n: f"/usr/bin/{n}")
+    monkeypatch.setattr(tc_bolt.shutil, "which", lambda n: f"/usr/bin/{n}")
+    calls = []
+
+    def probe(argv, **k):
+        calls.append(argv)
+        rc = set_property_rc if "set-property" in argv else 0
+        return subprocess.CompletedProcess(argv, rc, "", "Access denied" if rc else "")
+    monkeypatch.setattr(tc_bolt.run, "probe", probe)
+    return calls
+
+
+def test_throttled_without_ceilings_is_nice_ionice_and_jobs(monkeypatch):
+    calls = _throttle(monkeypatch, nice=19, ionice="idle", jobs=6)
+    with tc_bolt._throttled() as t:
+        assert t.prefix == ["nice", "-n", "19", "ionice", "-c", "3"]
+        assert t.workers == 6
+    assert calls == []  # no slice to set up or tear down
+
+
+def test_throttled_ceilings_bound_the_cycle_on_one_slice(monkeypatch):
+    calls = _throttle(monkeypatch, nice=19, cpu_quota="1440%")
+    with tc_bolt._throttled() as t:
+        slice_arg = next(a for a in t.prefix if a.startswith("--slice="))
+        slice_name = slice_arg.split("=", 1)[1]
+        assert t.prefix[:4] == ["systemd-run", "--user", "--scope", "--quiet"]
+        assert t.prefix[-3:] == ["nice", "-n", "19"]
+        assert calls == [["systemctl", "--user", "set-property", "--runtime",
+                          slice_name, "CPUQuota=1440%"]]
+    assert calls[1:] == [["systemctl", "--user", "stop", slice_name],
+                         ["systemctl", "--user", "revert", slice_name]]
+
+
+def test_throttled_ceiling_refused_falls_back_to_nice(monkeypatch, capsys):
+    calls = _throttle(monkeypatch, nice=19, cpu_quota="1440%", set_property_rc=1)
+    with tc_bolt._throttled() as t:
+        assert t.prefix == ["nice", "-n", "19"]
+    assert len(calls) == 1  # nothing to tear down
+    cap = capsys.readouterr()
+    assert "could not apply CPUQuota=1440% (Access denied)" in cap.out + cap.err
+
+
+def test_the_cycle_runs_every_subprocess_behind_the_throttle(tmp_path, monkeypatch):
+    build = _tree(tmp_path, monkeypatch)
+    seen, workers_seen = [], []
+    real_step = _bolt.run_step
+
+    _fake_cycle(monkeypatch)
+    faked_step, faked_train = _bolt.run_step, tc_bolt._run_training
+
+    def step(argv, **kw):
+        seen.append(argv)
+        assert argv[:3] == ["nice", "-n", "19"], argv
+        return faked_step(argv[3:], **kw)
+
+    def train(cmds, *, env, cwd, workers=None):
+        workers_seen.append(workers)
+        assert all(c[:3] == ["nice", "-n", "19"] for c in cmds)
+        return faked_train([c[3:] for c in cmds], env=env, cwd=cwd)
+
+    monkeypatch.setattr(_bolt, "run_step", step)
+    monkeypatch.setattr(tc_bolt, "_run_training", train)
+    from sysforge.primitives import build_throttle
+    monkeypatch.setattr(build_throttle, "resolve_throttle",
+                        lambda *a, **k: build_throttle.BuildThrottle(nice=19, jobs=3))
+    monkeypatch.setattr(build_throttle.shutil, "which", lambda n: f"/usr/bin/{n}")
+    assert tc_bolt.optimize_in_build(
+        _pgo_map(tmp_path), toolchain_cfg(bolt={"enabled": True}), _bolt_opts(),
+        repackage=_repack([]))
+    # instrument, merge, optimize, smoke
+    assert len(seen) == 4 and workers_seen == [3]
+    assert real_step is not None and build.exists()
