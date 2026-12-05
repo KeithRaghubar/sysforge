@@ -113,6 +113,7 @@ canonical ordering.
 | ID | Item | Priority | Effort | Bump |
 |----|------|----------|--------|------|
 | `4.0.1-F1` | apply the build throttle to the whole sysforge process | med | medium | minor |
+| `4.0.1-F2` | per-run flags for the config settings a run cannot change | med | medium | minor |
 | `3.5.0-DEV29` | the build sandbox end to end, in the VM tier | med | large | patch |
 | `4.0.0-B20` | the PGO pass plan still describes, and falls back for, the split llvm layout | low | small | patch |
 | `3.5.0-DEV33` | an end-to-end scenario for unattended runs | low | small | patch |
@@ -197,6 +198,33 @@ canonical ordering.
   `systemd-run` warns and keeps nice/ionice.
   *Priority: med · Effort: medium · Bump: minor* — closes the class of gap BOLT fell into, rather
   than one gap at a time; the re-exec and what pacman inherits are the design points.
+
+---
+
+- **`4.0.1-F2` — per-run flags for the config settings a run cannot change.** The `4.0.1-B7`
+  audit of every shipped key found settings a run may reasonably want to change once, that only
+  an edit to the config changes now:
+  - `toolchain.toml [bolt] enabled`: nothing BOLTs one full build, and `--bolt-only` needs the
+    tree (and, since `4.0.1-B5`, the stage-2 compiler) a BOLT-enabled run left, so trying BOLT
+    once means editing the file twice.
+  - `sysforge.toml [security] sandbox_builds`: building one package outside the sandbox to see
+    whether the sandbox is what breaks it.
+  - `sysforge.toml [build] pre_build_snapshot`: skipping (or taking) one snapshot.
+  - `toolchain.toml build_docs` and `[bench] after_build`: man pages, or a bench, for one run.
+  - The default-on settings a config can turn off, the mirror of `B7`: `[build] inhibit_sleep`
+    has `--no-inhibit-sleep` but no `--inhibit-sleep`, and `[safety] llvm_preflight` has
+    `--no-llvm-preflight` but no `--llvm-preflight` (listed in `check_standards`'
+    `_ON_ONLY_FLAGS` until this lands).
+  Each is a `BooleanOptionalAction` (`default=None`) resolved by `config.resolve_tristate_flag`,
+  named after its key (`run toolchain --[no-]bolt`, `build`/`update --[no-]sandbox`,
+  `--[no-]snapshot`, `run toolchain --[no-]docs`/`--[no-]bench`), with completions, man page,
+  surface and the plan rows that already name each setting saying which decided it. Left out on
+  purpose: tuning values (timeouts, rate limits, `doctor` thresholds, staging paths), machine
+  policy (`[failure_handling]`, mesa drivers, LLVM targets, kernel hardening/kconfig) and the five
+  throttle knobs (`--no-throttle`/`--turbo` cover a run; `4.0.1-F1` the rest). Which of these
+  earns a flag is the first design point; `--[no-]bolt` is the one a user has asked for.
+  *Priority: med · Effort: medium · Bump: minor* — six small flags on one seam; the BOLT one
+  needs the plan's `bolt:` row and `check_bolt_only_tree`'s message to name it.
 
 ---
 
