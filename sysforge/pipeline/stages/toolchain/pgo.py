@@ -240,6 +240,40 @@ def bolt_only(
             "/usr/bin/clang", "/usr/bin/clang++", "lld", "pgo_llvm")
 
 
+def _reused_4a_bolt_root(pgo_map: dict[str, Path], tcfg, options) -> tuple[bool, Path | None]:
+    """Whether to BOLT after a reused Pass 4a, and the tree's build root.
+
+    A reused 4a built nothing, so no build reported where its tree is, and
+    the lookup fell back to the system ``makepkg.conf``'s ``BUILDDIR`` while
+    the profile's held the tree: BOLT was skipped on every reuse (4.0.1-B1).
+    The reused packages are whatever the last run left in PKGDEST. When that
+    run's BOLT succeeded (clang recorded as ``bolt_llvm``) they already are
+    BOLT output and there is nothing to do. Otherwise this is the
+    ``--bolt-only`` case, checked the same way (``bolt.check_bolt_only_tree``:
+    the record's ``BUILDDIR``, a Pass-4a tree, packages built from it); a
+    failed check warns and installs the packages un-BOLTed, as any BOLT skip.
+    """
+    from sysforge.pipeline.state import resolve_state_dir
+    from sysforge.primitives import bolt as _bolt
+    from sysforge.primitives.build_state import BuildState
+
+    state_dir, _ = resolve_state_dir(options.state_dir)
+    bs = BuildState(state_dir)
+    if (bs.get("clang") or {}).get("build_mode") == _bolt.BUILD_MODE:
+        _log.ui("[BOLT] the reused Pass-4a packages are already BOLT output; "
+                "nothing to rewrite")
+        return False, None
+    pkgbase = Path(pgo_map["clang"]).parent.name
+    try:
+        root = bolt.check_bolt_only_tree(
+            pgo_map, bs.get(pkgbase), libllvm=tcfg.bolt.libllvm,
+            flag="reused Pass 4a")
+    except RuntimeError as e:
+        _log.warn(f"{e}. The PGO toolchain installs un-BOLTed.")
+        return False, None
+    return True, root
+
+
 def install_only(
     pgo_map: dict[str, Path],
     non_pgo_map: dict[str, Path],
@@ -953,10 +987,16 @@ def build_llvm_pgo_inner(
                         pgo_env=build_pgo_env,
                     )
                 tick4.note("BOLT")
-                bolt.optimize_in_build(
-                    pgo_map, tcfg, options, repackage=_repackage_4a,
-                    build_root=roots_4a.get(Path(pgo_map["clang"]).parent)
-                    if "clang" in pgo_map else None)
+                clang_dir = Path(pgo_map["clang"]).parent if "clang" in pgo_map else None
+                root_4a = roots_4a.get(clang_dir) if clang_dir else None
+                go = True
+                if clang_dir is not None and root_4a is None and not options.dry_run:
+                    # 4a was reused (--reuse-built): nothing reported a tree.
+                    go, root_4a = _reused_4a_bolt_root(pgo_map, tcfg, options)
+                if go:
+                    bolt.optimize_in_build(
+                        pgo_map, tcfg, options, repackage=_repackage_4a,
+                        build_root=root_4a)
                 tick4.resume()
 
             # 4b's fingerprints feed 4c's Merkle chain; default empty so 4c is safe

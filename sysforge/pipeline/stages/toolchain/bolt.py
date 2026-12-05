@@ -158,8 +158,12 @@ def _keep_profiles(tcfg: "config.ToolchainConfig", td: Path, targets: list[Path]
         _log.warn(f"[BOLT] could not keep the profiles in {store}: {e}")
 
 
-def check_bolt_only_tree(pgo_map: dict, entry: dict | None, *, libllvm: bool) -> Path | None:
+def check_bolt_only_tree(pgo_map: dict, entry: dict | None, *, libllvm: bool,
+                         flag: str = "--bolt-only") -> Path | None:
     """Refuse ``--bolt-only`` unless the tree is the last Pass-4a build (3.5.0-F7).
+
+    Also the check before BOLTing the tree a reused Pass 4a left (4.0.1-B1),
+    which names itself through *flag* in the messages.
 
     ``entry`` is llvm's ``build_state`` record. Returns the ``$BUILDDIR/<pkgbase>``
     the tree sits under (from the recorded ``BUILDDIR``; ``None`` falls back to
@@ -178,32 +182,32 @@ def check_bolt_only_tree(pgo_map: dict, entry: dict | None, *, libllvm: bool) ->
     from sysforge.primitives import build_state
 
     pkgbuild, pkgbase, want_label = pkgbuilds.check_last_pgo_build(
-        pgo_map, entry, flag="--bolt-only", tag="BOLT")
+        pgo_map, entry, flag=flag, tag="BOLT")
     # check_last_pgo_build refused a missing record; `or {}` is for the checker.
     recorded = build_state.recorded_builddir(entry or {})
     root = recorded / pkgbase if recorded else None
     build = _bolt.build_tree_for(pkgbuild, build_root=root)
     if build is None:
-        raise RuntimeError(f"[BOLT] --bolt-only: no llvm build tree found for {pkgbuild}")
+        raise RuntimeError(f"[BOLT] {flag}: no llvm build tree found for {pkgbuild}")
     targets = _bolt.bolt_targets(build, libllvm=libllvm)
     if not targets:
-        raise RuntimeError(f"[BOLT] --bolt-only: no libclang-cpp in {build / 'lib'}")
+        raise RuntimeError(f"[BOLT] {flag}: no libclang-cpp in {build / 'lib'}")
     lib = targets[0]
     if not _bolt.has_relocations(lib):
         raise RuntimeError(
-            f"[BOLT] --bolt-only: {lib} has no relocations, so {build} is not a "
+            f"[BOLT] {flag}: {lib} has no relocations, so {build} is not a "
             "Pass-4a tree (an interrupted full run leaves an earlier pass's); "
             "run `sysforge run toolchain` to rebuild it")
     artifacts = makepkg_wrapper._artifacts_for_pkgbuild(pkgbuild.parent)
     if not artifacts:
         raise RuntimeError(
-            f"[BOLT] --bolt-only: no built llvm package for {want_label} in "
+            f"[BOLT] {flag}: no built llvm package for {want_label} in "
             "PKGDEST to repackage and install")
     lib_mtime = lib.stat().st_mtime
     stale = [a.name for a in artifacts if Path(a).stat().st_mtime < lib_mtime]
     if stale:
         raise RuntimeError(
-            f"[BOLT] --bolt-only: {', '.join(stale)} is older than {lib.name}, so "
+            f"[BOLT] {flag}: {', '.join(stale)} is older than {lib.name}, so "
             f"the tree was rebuilt after packaging; run `sysforge run toolchain`")
     return root
 
