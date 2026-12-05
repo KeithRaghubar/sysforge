@@ -151,6 +151,24 @@ def build_tree_for(pkgbuild_path: Path, *, build_root: Path | None = None) -> Pa
     return None
 
 
+def tree_compiler(build: Path) -> Path | None:
+    """The C++ compiler CMake configured ``build`` with (``CMakeCache.txt``).
+
+    Pass 4a configures with the stage-2 clang under the PGO staging, so this
+    names a path that is gone once the staging is removed (4.0.1-B5). None
+    when the cache is missing or does not record one.
+    """
+    try:
+        text = (build / "CMakeCache.txt").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    for line in text.splitlines():
+        if line.startswith("CMAKE_CXX_COMPILER:"):
+            value = line.split("=", 1)[1].strip() if "=" in line else ""
+            return Path(value) if value else None
+    return None
+
+
 def bolt_targets(build: Path, *, libllvm: bool) -> list[Path]:
     """The real (non-symlink) versioned shared libraries to rewrite, in order."""
     names = [_CLANG_LIB, *([_LLVM_LIB] if libllvm else [])]

@@ -572,9 +572,11 @@ sysforge run toolchain --bolt-only
 
 It rewrites the build that the last `run toolchain` left in your build directory,
 repackages llvm, and installs through the same checks as a full run, in minutes rather
-than an hour. It works even if `[bolt] enabled` is off. It refuses when that build isn't
-the finished optimized build of the version you have checked out (for example after an
-interrupted run); run `sysforge run toolchain` first. SysForge keeps the original
+than an hour. It needs the compiler that build was made with, which a finished run keeps
+only when `[bolt] enabled` is on, so turn it on before the run you want to BOLT later. It
+refuses when that build isn't the finished optimized build of the version you have checked
+out (for example after an interrupted run), or when its compiler is gone; run
+`sysforge run toolchain` first. SysForge keeps the original
 libraries next to the build, so running `--bolt-only` again always starts from them. If
 BOLT can't run, nothing is installed.
 

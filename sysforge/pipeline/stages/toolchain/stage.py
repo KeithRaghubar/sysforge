@@ -599,11 +599,18 @@ class ToolchainStage(Stage):
                             "be inconsistent. Stage sentinel left in place; restore with: "
                             f"{gates.snapshot_recovery_cmd(snapshot, added=added)}"
                         )
-                    # Verify passed — safe to wipe the stage2/stage3 prefixes
-                    # (PGO only). stage3 held the optimized libLLVM that the
-                    # non-pgo sub-pass linked against; it is no longer needed.
+                    # Verify passed — safe to wipe the stage3 prefix (PGO only):
+                    # it held the optimized libLLVM that the non-pgo sub-pass
+                    # linked against and is no longer needed. stage2 is the
+                    # Pass-4a tree's compiler: CMake recorded its clang and
+                    # every object depends on its builtin headers, so without
+                    # it `makepkg --repackage` rebuilds the whole tree with a
+                    # compiler that is gone. With [bolt] enabled it is kept
+                    # until the next 4-pass run purges it, so `--bolt-only` and
+                    # a reused Pass 4a can still BOLT the tree (4.0.1-B5).
                     if pgo_enabled:
-                        profdata.remove_staging(staging, options.dry_run)
+                        if not tcfg.bolt.enabled:
+                            profdata.remove_staging(staging, options.dry_run)
                         profdata.remove_staging(staging3, options.dry_run)
 
         # Toolchain is installed and Gate-3-verified. Rebuild the libLLVM

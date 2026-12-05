@@ -258,6 +258,17 @@ def check_bolt_only_tree(pgo_map: dict, entry: dict | None, *, libllvm: bool,
     build = _bolt.build_tree_for(pkgbuild, build_root=root)
     if build is None:
         raise RuntimeError(f"[BOLT] {flag}: no llvm build tree found for {pkgbuild}")
+    # Repackaging reruns package(), whose `ninja install` finds every object
+    # out of date once the compiler's staging is gone and rebuilds the tree
+    # with it: refuse here, before minutes of BOLT, not in package() (4.0.1-B5).
+    compiler = _bolt.tree_compiler(build)
+    if compiler is not None and not compiler.exists():
+        raise RuntimeError(
+            f"[BOLT] {flag}: {build} was built by {compiler}, which is gone (an "
+            "install with [bolt] off removes the PGO staging), so repackaging it "
+            "would rebuild the whole tree; rebuild the optimized llvm instead "
+            "(`reuse_unchanged = false` in toolchain.toml, or `sysforge run "
+            "toolchain --rebuild-profdata`)")
     targets = _bolt.bolt_targets(build, libllvm=libllvm)
     if not targets:
         raise RuntimeError(f"[BOLT] {flag}: no libclang-cpp in {build / 'lib'}")

@@ -73,3 +73,7 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.0.1-B4` — BOLT follows the `[build]` throttle.** **Before:** `run toolchain`'s BOLT step ran its own tools (`llvm-bolt`, `merge-fdata` and up to 400 training compiles) outside makepkg, so `nice`, `ionice`, `cpu_quota`, `jobs` and `mem_limit` did not apply: the training ran one compile per CPU at full priority. **Now:** every BOLT command runs under the configured `nice` and `ionice`, `jobs` caps how many training compiles run at once, and `cpu_quota` and `mem_limit` bound the BOLT step as a whole, through a temporary systemd user slice. If the ceilings cannot be set, a warning says so and BOLT runs under `nice` and `ionice` alone.
+
+---
+
+- **`4.0.1-B5` — `--bolt-only` and BOLT on a reused build work after a finished run.** **Before:** a finished `run toolchain` deleted the staging directory holding the compiler the optimized LLVM build was made with. Every object in that build depends on headers from it, so repackaging the build later turned `package()` into a full rebuild with a compiler that no longer existed: `--bolt-only` after any finished run, and BOLT on a run that reused the optimized build, failed in `package_llvm()` after minutes of BOLT, and the run installed nothing. **Now:** with `[bolt] enabled`, a finished run keeps that directory (an LLVM install's worth of disk) until the next full build replaces it. A build whose compiler is gone is refused before BOLT starts, with the reason and how to rebuild.

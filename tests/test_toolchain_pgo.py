@@ -1205,3 +1205,21 @@ def test_a_reused_4a_whose_tree_fails_the_check_installs_un_bolted(tmp_path, cap
     err = capsys.readouterr()
     assert "no llvm build tree found for x. The PGO toolchain installs un-BOLTed." in (
         err.out + err.err)
+
+
+@pytest.mark.parametrize("bolt_on", [False, True])
+def test_a_verified_install_keeps_stage2_only_for_bolt(tmp_path, monkeypatch, bolt_on):
+    """4.0.1-B5: stage2 is the Pass-4a tree's compiler. Removing it after the
+    install made any later repackage (--bolt-only, BOLT on a reused Pass 4a)
+    rebuild the whole tree with a compiler that is gone, so with [bolt]
+    enabled it stays until the next 4-pass run purges it. stage3 always goes."""
+    from sysforge.pipeline.stages.toolchain import profdata
+    removed = []
+    monkeypatch.setattr(profdata, "remove_staging",
+                        lambda path, dry_run: removed.append(Path(path).name))
+    with patch("sysforge.pipeline.stages.toolchain.bolt.optimize_in_build",
+               return_value=False):
+        _run_pgo(tmp_path, pgo_pkgs=["llvm"],
+                 toml_extra="[bolt]\nenabled = true\n" if bolt_on else "")
+    assert "staging3" in removed
+    assert ("staging" in removed) is (not bolt_on)

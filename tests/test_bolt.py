@@ -259,3 +259,15 @@ def test_run_step_reports_the_error_line(monkeypatch):
                           "failure on output stream: Disk quota exceeded")
     else:
         raise AssertionError("run_step did not raise")
+
+
+def test_tree_compiler_reads_the_cmake_cache(tmp_path):
+    (tmp_path / "CMakeCache.txt").write_text(
+        "CMAKE_C_COMPILER:FILEPATH=/s/clang\nCMAKE_CXX_COMPILER:FILEPATH=/s/clang++\n")
+    assert bolt.tree_compiler(tmp_path) == Path("/s/clang++")
+
+
+def test_tree_compiler_without_a_cache_is_none(tmp_path):
+    assert bolt.tree_compiler(tmp_path) is None
+    (tmp_path / "CMakeCache.txt").write_text("CMAKE_CXX_COMPILER:FILEPATH=\n")
+    assert bolt.tree_compiler(tmp_path) is None

@@ -419,6 +419,26 @@ def test_bolt_only_refuses_a_missing_tree(tmp_path, monkeypatch):
         tc_bolt.check_bolt_only_tree(pgo_map, entry, libllvm=False)
 
 
+def test_bolt_only_refuses_a_tree_whose_compiler_is_gone(tmp_path, monkeypatch):
+    """4.0.1-B5: CMake recorded the stage-2 clang; once the staging is gone,
+    repackaging rebuilds the whole tree with it, so refuse before BOLT."""
+    build, pgo_map, entry = _bolt_only_setup(tmp_path, monkeypatch)
+    (build / "CMakeCache.txt").write_text(
+        "CMAKE_CXX_COMPILER:FILEPATH=/var/tmp/gone-stage2/usr/bin/clang++\n")
+    with pytest.raises(RuntimeError, match=r"built by /var/tmp/gone-stage2/usr/bin/clang\+\+, "
+                                           r"which is gone"):
+        tc_bolt.check_bolt_only_tree(pgo_map, entry, libllvm=False)
+
+
+def test_bolt_only_accepts_a_tree_whose_compiler_exists(tmp_path, monkeypatch):
+    build, pgo_map, entry = _bolt_only_setup(tmp_path, monkeypatch)
+    cxx = tmp_path / "stage2/usr/bin/clang++"
+    cxx.parent.mkdir(parents=True)
+    cxx.write_text("")
+    (build / "CMakeCache.txt").write_text(f"CMAKE_CXX_COMPILER:FILEPATH={cxx}\n")
+    assert tc_bolt.check_bolt_only_tree(pgo_map, entry, libllvm=False) == build.parents[2]
+
+
 def test_last_pgo_build_check_names_the_flag_asking(tmp_path, monkeypatch):
     """3.5.0-F8: --install-only shares --bolt-only's record check; its refusal
     names the flag that asked."""
