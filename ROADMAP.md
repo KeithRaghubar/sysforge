@@ -116,6 +116,7 @@ canonical ordering.
 | `4.0.1-F2` | per-run flags for the config settings a run cannot change | med | medium | minor |
 | `3.5.0-DEV29` | the build sandbox end to end, in the VM tier | med | large | patch |
 | `4.0.0-B20` | the PGO pass plan still describes, and falls back for, the split llvm layout | low | small | patch |
+| `4.0.1-B8` | the run commands follow the packages.toml [build] defaults for cache_report and persist_log | low | small | patch |
 | `3.5.0-DEV33` | an end-to-end scenario for unattended runs | low | small | patch |
 | `3.5.0-DEV34` | an end-to-end scenario for the --frozen and --thaw flags | low | small | patch |
 | `4.0.0-F2` | a running pass/fail tally on the progress bar | low | small | minor |
@@ -249,6 +250,25 @@ canonical ordering.
   tolerates an old user config.
   *Priority: low · Effort: small · Bump: patch* — mostly stale prose; the fallback only misfires
   after a staging failure, but then it trains the wrong compiler quietly.
+
+---
+
+- **`4.0.1-B8` — the `run` commands follow the `packages.toml [build]` defaults for
+  `cache_report` and `persist_log`.** `build` and `update` resolve `--cache-report` and
+  `--persist-log` against `[build] cache_report`/`persist_log` (`config.resolve_tristate_flag`
+  since `4.0.1-B7`), but `run packages`, `run kernel`, `run toolchain` and `run pipeline` copy
+  `args.cache_report`/`args.persist_log` straight into `RunOptions` (`run_cmd.py`), so a
+  configured `true` does nothing there and only the flag turns either on. The shipped comment
+  reads "Standing defaults for build-run flags" and "keep the per-package log after a successful
+  build" with no verb named, and a `run` is a build. `abi_check` is documented as the `build`
+  verb's only, but `run` has `--abi-check` too, so decide it here: follow the key, or say in the
+  shipped comment that it is `build`-only. Fix: resolve the three in the `run` verbs' `execute`
+  the way `build_cmd` does (load `[build]` once, `resolve_tristate_flag`), make the `run` flags
+  `BooleanOptionalAction` (`default=None`) so a configured default can be undone, and update
+  completions, man page, surface, and the shipped comment and fixture to name the verbs. Tests:
+  each `run` verb picks up a configured `true`, and its `--no-` form overrides it.
+  *Priority: low · Effort: small · Bump: patch* — a log kept or a summary printed; the fix is
+  three resolver calls per verb and the flag declarations.
 
 ---
 
