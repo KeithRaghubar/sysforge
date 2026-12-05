@@ -197,3 +197,46 @@ def test_is_bolted_reads_the_bolt_info_note(monkeypatch):
     assert bolt.is_bolted(Path("/x/libclang-cpp.so.23.1"))
     _probe(monkeypatch, "  [12] .rela.text RELA 0000 ...\n")
     assert not bolt.is_bolted(Path("/x/libclang-cpp.so.23.1"))
+
+
+# ---------------------------------------------------------------------------
+# A failed step names its cause (4.0.1-B1)
+# ---------------------------------------------------------------------------
+
+# merge-fdata's stderr from the 2026-12-04 run: a warning per truncated
+# profile, then the error that stopped it.
+_MERGE_FDATA_QUOTA = (
+    "WARNING: /w/prof/libclang-cpp.so.23.1.fdata.976326.fdata: ignoring "
+    "malformed entry with 5 fields (expected 8)\n" * 30
+    + "Profile from 400 files merged.\n"
+    "LLVM ERROR: IO failure on output stream: Disk quota exceeded\n"
+)
+
+
+def test_failure_detail_quotes_the_error_line_past_the_warnings():
+    assert bolt.failure_detail(_MERGE_FDATA_QUOTA) == (
+        "LLVM ERROR: IO failure on output stream: Disk quota exceeded")
+
+
+def test_failure_detail_without_an_error_keeps_whole_lines():
+    out = "".join(f"step {i} of a long log line that goes on\n" for i in range(40))
+    detail = bolt.failure_detail(out)
+    assert detail.startswith("step ")  # never starts mid-word
+    assert detail.endswith("step 39 of a long log line that goes on")
+    assert len(detail) <= 400
+
+
+def test_failure_detail_of_nothing_is_empty():
+    assert bolt.failure_detail("\n  \n") == ""
+
+
+def test_run_step_reports_the_error_line(monkeypatch):
+    monkeypatch.setattr(bolt.run, "probe", lambda argv, **kw:
+                        subprocess.CompletedProcess(argv, 1, "", _MERGE_FDATA_QUOTA))
+    try:
+        bolt.run_step(["merge-fdata"], what="merge 400 profile(s)")
+    except bolt.BoltError as e:
+        assert str(e) == ("merge 400 profile(s) failed (exit 1): LLVM ERROR: IO "
+                          "failure on output stream: Disk quota exceeded")
+    else:
+        raise AssertionError("run_step did not raise")

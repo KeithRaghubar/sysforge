@@ -161,6 +161,46 @@ def test_success_replaces_keeping_mtime_and_repackages_once(tmp_path, monkeypatc
     assert calls == [1]
 
 
+def test_the_cycle_works_under_the_build_tree_not_tmp(tmp_path, monkeypatch):
+    """4.0.1-B1: /tmp's per-user tmpfs quota is smaller than the cycle's
+    profiles. Every file the cycle writes is under <build>/sysforge-bolt, a
+    leftover from an interrupted run is cleared first, and the dir is gone
+    after."""
+    build = _tree(tmp_path, monkeypatch)
+    work = build / tc_bolt.WORK_DIR
+    (work / "prof").mkdir(parents=True)
+    (work / "prof" / "stale.fdata.1.fdata").write_text("old")
+    _fake_cycle(monkeypatch)
+    outs = []
+    real = _bolt.run_step
+
+    def spy(argv, **kw):
+        if "-o" in argv:
+            outs.append(Path(argv[argv.index("-o") + 1]))
+        return real(argv, **kw)
+
+    monkeypatch.setattr(_bolt, "run_step", spy)
+    merged_inputs = []
+    real_merge = _bolt.merge_cmd
+    monkeypatch.setattr(_bolt, "merge_cmd", lambda tool, files, out:
+                        merged_inputs.extend(files) or real_merge(tool, files, out))
+    assert tc_bolt.optimize_in_build(
+        _pgo_map(tmp_path), toolchain_cfg(bolt={"enabled": True}), _bolt_opts(),
+        repackage=_repack([]))
+    assert outs and all(work in p.parents for p in outs if p.name != "x.o"), outs
+    assert merged_inputs and all(p.name != "stale.fdata.1.fdata" for p in merged_inputs)
+    assert not work.exists()
+
+
+def test_a_failed_cycle_removes_its_work_dir(tmp_path, monkeypatch):
+    build = _tree(tmp_path, monkeypatch)
+    _fake_cycle(monkeypatch, fail_step="merge")
+    assert not tc_bolt.optimize_in_build(
+        _pgo_map(tmp_path), toolchain_cfg(bolt={"enabled": True}), _bolt_opts(),
+        repackage=_repack([]))
+    assert not (build / tc_bolt.WORK_DIR).exists()
+
+
 def test_libllvm_only_when_opted_in(tmp_path, monkeypatch):
     build = _tree(tmp_path, monkeypatch, libs=("libclang-cpp.so.23.1", "libLLVM.so.23.1"))
     _fake_cycle(monkeypatch)

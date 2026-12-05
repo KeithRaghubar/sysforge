@@ -57,3 +57,7 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.0.0-B19` — the dependency review gate lists each dependency's changed files.** **Before:** the batched gate for AUR dependencies printed one `--shortstat` line per dependency (`3 files changed, 12 insertions(+)`), so seeing *which* files changed meant `[v]iew diffs`, which pages every dependency's full patch. **Now:** each dependency's `git diff --stat` is listed, indented, under its line before the single prompt, the way the per-target gate already shows it, so an install script that appeared, or a change that touched only `.SRCINFO`, shows at a glance. A first review lists every file in the tree.
+
+---
+
+- **`4.0.1-B1` — BOLT's profiles fit, and a failed BOLT step names its cause.** **Before:** with `[bolt] enabled`, the BOLT step worked in `/tmp`, which Arch mounts as a tmpfs with a per-user quota. Its training profiles outgrew the quota, so the last ones were cut short and the merged profile could not be written, and the toolchain installed without BOLT. The warning quoted the last 400 characters of the tool's output, which began mid-word in a complaint about a damaged profile, so it read as a profile-format problem rather than a full disk. **Now:** BOLT works in `sysforge-bolt` inside LLVM's build directory, on the filesystem the toolchain's free-space check covers, cleared before the step and removed after it. A failed step's warning quotes the first error line of the tool's output, such as `LLVM ERROR: IO failure on output stream: Disk quota exceeded`, or else its last whole lines.

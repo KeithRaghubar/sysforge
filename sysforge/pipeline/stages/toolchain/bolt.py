@@ -26,8 +26,7 @@ either improves the result or is skipped.
 import contextlib
 import os
 import shutil
-import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -280,8 +279,7 @@ def optimize_in_build(
 
     names = ", ".join(t.name for t in targets)
     _log.ui(f"[BOLT] optimizing {names} in {build}")
-    with tempfile.TemporaryDirectory(prefix="sysforge-bolt-") as tmp:
-        td = Path(tmp)
+    with _work_dir(build) as td:
         try:
             rewritten = _cycle(build, targets, bcfg.training_workload, td)
         except _bolt.BoltError as e:
@@ -306,6 +304,31 @@ def optimize_in_build(
             + (f"; recorded build_mode {_bolt.BUILD_MODE} for {', '.join(stamped)}"
                if stamped else ""))
     return True
+
+
+# The BOLT cycle's scratch space, inside the llvm build tree (4.0.1-B1).
+WORK_DIR = "sysforge-bolt"
+
+
+@contextlib.contextmanager
+def _work_dir(build: Path) -> Generator[Path]:
+    """A scratch dir for one BOLT cycle, on the build tree's filesystem.
+
+    Never ``/tmp``: the cycle holds the instrumented libraries and one
+    ``.fdata`` profile per training process, more than the per-user quota
+    systemd mounts a tmpfs ``/tmp`` with (``usrquota``), so the last profiles
+    were cut short and the merged one could not be written (4.0.1-B1). The
+    build tree's filesystem is the one Gate 1's ``min_build_free_gb`` checked.
+    A dir an interrupted run left behind is cleared first, and the dir is
+    removed when the cycle ends, however it ends.
+    """
+    td = build / WORK_DIR
+    shutil.rmtree(td, ignore_errors=True)
+    td.mkdir()
+    try:
+        yield td
+    finally:
+        shutil.rmtree(td, ignore_errors=True)
 
 
 def _package_contents(artifact: Path) -> tuple[str | None, list[str]]:

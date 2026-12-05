@@ -554,7 +554,9 @@ enabled = true
 It runs during `sysforge run toolchain`, right after the optimized LLVM is built: SysForge
 compiles a sample of LLVM's own source with an instrumented copy of clang's libraries,
 rewrites them from that profile, checks the result still compiles, and packages it. If any
-step fails, you get a warning and the toolchain installs without BOLT. It rewrites
+step fails, you get a warning and the toolchain installs without BOLT. Its working files,
+which can outgrow what `/tmp` lets one user store, go in LLVM's build directory and are
+deleted when it finishes. It rewrites
 `libclang-cpp`; add `libllvm = true` to rewrite `libLLVM` too, which every program that
 uses LLVM loads, so it is off by default. It needs the LLVM packages as the repos build
 them now (one `llvm` package), and it does not need `perf`. The build plan printed before

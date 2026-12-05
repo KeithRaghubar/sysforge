@@ -231,9 +231,36 @@ def run_step(argv: list[str], *, what: str, env: dict | None = None,
     if result.returncode != 0:
         raise BoltError(
             f"{what} failed (exit {result.returncode}): "
-            f"{(result.stderr or result.stdout or '').strip()[-400:]}"
+            f"{failure_detail(result.stderr or result.stdout or '')}"
         )
     return result
+
+
+_ERROR_LINE_RE = re.compile(r"\berror\b", re.IGNORECASE)
+_DETAIL_MAX = 400
+
+
+def failure_detail(output: str) -> str:
+    """The part of a failed step's output that names why it failed.
+
+    The first line saying ``error`` (``LLVM ERROR: …``, ``error: …``), since
+    the tools print warnings before it: ``merge-fdata`` warned about each
+    truncated profile ahead of the ``Disk quota exceeded`` that stopped it,
+    and the last 400 characters started mid-word inside a warning
+    (4.0.1-B1). Without one, the last whole lines that fit.
+    """
+    lines = [ln.strip() for ln in output.strip().splitlines() if ln.strip()]
+    for line in lines:
+        if _ERROR_LINE_RE.search(line):
+            return line[:_DETAIL_MAX]
+    if not lines:
+        return ""
+    tail = [lines[-1][-_DETAIL_MAX:]]  # one overlong line is cut, from its end
+    for line in reversed(lines[:-1]):
+        if len(" / ".join([line, *tail])) > _DETAIL_MAX:
+            break
+        tail.insert(0, line)
+    return " / ".join(tail)
 
 
 # ---------------------------------------------------------------------------
