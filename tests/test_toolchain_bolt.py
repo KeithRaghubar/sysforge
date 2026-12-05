@@ -12,6 +12,7 @@ mtime and repackages once, and that any failure leaves the tree as built.
 """
 import os
 import shutil
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -73,7 +74,8 @@ def _fake_cycle(monkeypatch, *, train_ok=None, fail_step=None):
         for p in prefixes:
             Path(f"{p}.4242.fdata").write_text("profile")
         prefixes.clear()  # one training round per optimize_in_build call
-        return len(cmds) if train_ok is None else train_ok
+        ok = len(cmds) if train_ok is None else train_ok
+        return ok, Counter({"error: x.h not found": len(cmds) - ok} if ok < len(cmds) else {})
 
     monkeypatch.setattr(_bolt, "run_step", run_step)
     monkeypatch.setattr(tc_bolt, "_run_training", run_training)
@@ -213,7 +215,7 @@ def test_libllvm_only_when_opted_in(tmp_path, monkeypatch):
     assert (build / "lib/libLLVM.so.23.1").read_bytes() == b"BOLTED"
 
 
-def test_mostly_failed_training_skips(tmp_path, monkeypatch):
+def test_mostly_failed_training_skips(tmp_path, monkeypatch, capsys):
     build = _tree(tmp_path, monkeypatch)
     _fake_cycle(monkeypatch, train_ok=1)  # 1 of 4 compiles succeeded
     calls = []
@@ -222,6 +224,21 @@ def test_mostly_failed_training_skips(tmp_path, monkeypatch):
         repackage=_repack(calls))
     assert (build / "lib/libclang-cpp.so.23.1").read_bytes() == b"ORIGINAL"
     assert calls == []
+    cap = capsys.readouterr()
+    # 4.0.1-B3: the skip names why, not only how many
+    assert "3 failed with: error: x.h not found" in cap.out + cap.err
+
+
+def test_run_training_counts_failures_by_reason(monkeypatch):
+    import subprocess
+    outs = {"a": (0, ""), "b": (1, "warning: w\nerror: gone.h not found\n"),
+            "c": (1, "error: gone.h not found\n"), "d": (1, "")}
+    monkeypatch.setattr(tc_bolt.run, "probe", lambda argv, **kw:
+                        subprocess.CompletedProcess(argv, outs[argv[0]][0], "",
+                                                    outs[argv[0]][1]))
+    ok, failures = tc_bolt._run_training([["a"], ["b"], ["c"], ["d"]], env={}, cwd=Path("."))
+    assert ok == 1
+    assert failures == Counter({"error: gone.h not found": 2, "exit 1": 1})
 
 
 def test_failed_smoke_test_leaves_the_tree(tmp_path, monkeypatch):

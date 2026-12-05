@@ -26,6 +26,7 @@ either improves the result or is skipped.
 import contextlib
 import os
 import shutil
+from collections import Counter
 from collections.abc import Callable, Generator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -57,13 +58,24 @@ def _store(tcfg: "config.ToolchainConfig") -> Path:
     return _bolt.resolve_store(tcfg.raw)
 
 
-def _run_training(cmds: list[list[str]], *, env: dict, cwd: Path) -> int:
-    """Run the training compiles in parallel; return how many succeeded."""
-    def one(argv: list[str]) -> bool:
-        return run.probe(argv, env=env, cwd=cwd).returncode == 0
+def _run_training(cmds: list[list[str]], *, env: dict,
+                  cwd: Path) -> tuple[int, Counter[str]]:
+    """Run the training compiles in parallel.
+
+    Returns how many succeeded and, for the rest, how often each failure
+    reason (``bolt.failure_detail`` of its output) came up, so a failed
+    training names why instead of only how many (4.0.1-B3).
+    """
+    def one(argv: list[str]) -> str | None:
+        result = run.probe(argv, env=env, cwd=cwd)
+        if result.returncode == 0:
+            return None
+        return _bolt.failure_detail(result.stderr or result.stdout or "") or (
+            f"exit {result.returncode}")
 
     with ThreadPoolExecutor(max_workers=os.cpu_count() or 1) as pool:
-        return sum(pool.map(one, cmds))
+        outcomes = list(pool.map(one, cmds))
+    return outcomes.count(None), Counter(o for o in outcomes if o is not None)
 
 
 def _mirror_symlinks(lib_dir: Path, target: Path, into: Path) -> None:
@@ -120,11 +132,14 @@ def _cycle(build: Path, targets: list[Path], workload: str, td: Path) -> dict[Pa
             cmds = [_bolt.compile_workload_argv(clangxx, src, obj / "w.o")]
     lib_path = f"{inst}:{build / 'lib'}"
     _log.ui(f"[BOLT] training: {len(cmds)} compile(s) with the instrumented libraries")
-    ok = _run_training(cmds, env={**os.environ, "LD_LIBRARY_PATH": lib_path}, cwd=build)
+    ok, failures = _run_training(
+        cmds, env={**os.environ, "LD_LIBRARY_PATH": lib_path}, cwd=build)
     if ok < max(1, int(len(cmds) * _MIN_TRAINING_SHARE)):
+        reason, count = failures.most_common(1)[0] if failures else ("", 0)
         raise _bolt.BoltError(
             f"only {ok} of {len(cmds)} training compiles succeeded with the "
-            "instrumented libraries")
+            "instrumented libraries"
+            + (f"; {count} failed with: {reason}" if reason else ""))
 
     rewritten: dict[Path, Path] = {}
     for lib in targets:

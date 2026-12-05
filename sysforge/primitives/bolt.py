@@ -275,7 +275,9 @@ def training_commands(
     ``ninja -t commands <target>`` lists every command that builds ``target``.
     The C/C++ compiles among them are rewritten to run ``clangxx``, with any
     launcher dropped, the object written to ``out_dir``, and dependency-file
-    flags removed so nothing lands in the build tree. clang's own front-end
+    flags removed so nothing lands in the build tree. A precompiled header is
+    dropped too (:func:`_drop_pch`) while the header it was made from stays
+    included. clang's own front-end
     sources (``/clang/lib/``) come first: they are the template-heavy C++ that
     dominates real compile time, and the code ``libclang-cpp`` exists to run.
     An even sample of at most ``limit`` commands, run with ``cwd=build``.
@@ -304,7 +306,7 @@ def training_commands(
     out: list[list[str]] = []
     for n, argv in enumerate(compiles):
         rewritten = [str(clangxx)]
-        args = iter(argv[1:])
+        args = iter(_drop_pch(argv[1:]))
         for a in args:
             if a in _DEPFILE_FLAG:
                 continue
@@ -317,6 +319,38 @@ def training_commands(
                 continue
             rewritten.append(a)
         out.append(rewritten)
+    return out
+
+
+def _drop_pch(args: list[str]) -> list[str]:
+    """*args* without a precompiled header (``-include-pch <file>``, or
+    CMake's ``-Xclang -include-pch -Xclang <file>``).
+
+    LLVM's CMake builds most libraries with a ``cmake_pch.hxx.pch`` made by
+    Pass 4a's compiler, the staged stage-2 clang, and that file records the
+    builtin headers it read under ``<pgo_staging>/usr/lib/clang``. The
+    staging is removed after the install, so a BOLT run that reuses the tree
+    later (``--bolt-only``, a reused Pass 4a) failed every compile loading
+    one with ``could not find file … referenced by AST file``: 205 of 400
+    on 2026-12-05, under the half that the cycle requires (4.0.1-B3). The PCH is also
+    another compiler's output. CMake includes the header it was made from as
+    well (``-Xclang -include -Xclang cmake_pch.hxx``), which stays: the
+    compile parses it from source, real front-end work for the training.
+    """
+    out: list[str] = []
+    i = 0
+    while i < len(args):
+        if args[i:i + 3] == ["-Xclang", "-include-pch", "-Xclang"]:
+            i += 4
+            continue
+        if args[i] == "-include-pch":
+            i += 2
+            continue
+        if args[i].startswith("-include-pch="):
+            i += 1
+            continue
+        out.append(args[i])
+        i += 1
     return out
 
 

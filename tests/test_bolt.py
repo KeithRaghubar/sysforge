@@ -141,6 +141,25 @@ def test_training_commands_rewrite_the_compiler_and_outputs(tmp_path, monkeypatc
         assert Path(c[c.index("-o") + 1]).parent == tmp_path
 
 
+def test_training_commands_drop_the_precompiled_header(tmp_path, monkeypatch):
+    """4.0.1-B3: the PCH was made by Pass 4a's staged clang and names builtin
+    headers under the staging, which is gone by a later BOLT run, so every
+    compile loading it failed. The header it was made from stays included."""
+    pch = "/b/lib/Support/CMakeFiles/LLVMSupport.dir/cmake_pch.hxx"
+    _probe(monkeypatch,
+           "/usr/bin/clang++ -O2 -Xclang -include-pch -Xclang " + pch + ".pch "
+           "-Xclang -include -Xclang " + pch + " -c -o lib/a.o /s/llvm/lib/Support/A.cpp\n"
+           "/usr/bin/clang++ -include-pch /b/x.pch -c -o lib/b.o /s/llvm/lib/Support/B.cpp\n"
+           "/usr/bin/clang++ -include-pch=/b/y.pch -c -o lib/c.o /s/llvm/lib/Support/C.cpp\n")
+    cmds = bolt.training_commands(Path("/b"), Path("/b/bin/clang++"), tmp_path,
+                                  target="t", limit=10)
+    assert len(cmds) == 3
+    for c in cmds:
+        assert not any("include-pch" in a or a.endswith(".pch") for a in c), c
+    assert ["-Xclang", "-include", "-Xclang", pch] == cmds[0][2:6]
+    assert cmds[0][1] == "-O2"
+
+
 def test_training_commands_respect_the_limit(tmp_path, monkeypatch):
     _probe(monkeypatch, _NINJA_COMMANDS)
     assert len(bolt.training_commands(Path("/b"), Path("/b/bin/clang++"), tmp_path,
