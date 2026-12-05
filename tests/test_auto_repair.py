@@ -6,6 +6,7 @@ pkgbuild_dir. Detection is verified against the captured-output buffer;
 repairs are exercised against monkeypatched subprocess shims so no real
 external commands run.
 """
+import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
@@ -467,3 +468,119 @@ class TestApplyFirstMatch:
         assert result is not None
         assert result.repaired is False
         assert "simulated repair failure" in (result.skipped_reason or "")
+
+
+# ---------------------------------------------------------------------------
+# 4.0.0-B14: a real makepkg failure reaches the REGISTRY walk
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("batch", [True, False], ids=["batch", "interactive"])
+def test_run_build_repairs_a_failure_from_invoke_makepkg(tmp_path, monkeypatch, batch):
+    """The walk used to sit in ``_run_build`` behind ``_invoke_with_retry``,
+    which wraps every ``CalledProcessError`` (batch) or sends it to the
+    recovery menu (interactive), so no scenario ever ran. Drive a stubbed
+    makepkg failure through the real ``_invoke_with_retry``: the repair must
+    run and the retry must build, with no menu."""
+    from contextlib import contextmanager
+    from unittest.mock import patch
+
+    import sysforge.build.makepkg_wrapper as mw
+    import sysforge.primitives.makepkg_invoke as mi
+
+    pb = tmp_path / "PKGBUILD"
+    pb.write_text("pkgname=htop\npkgver=3.4.1\npkgrel=1\n")
+
+    repaired: list[Path] = []
+    scenario = ar.RepairScenario(
+        name="vendored_deps_missing",
+        detect=ar.VENDORED_DEPS.detect,
+        repair=lambda d, _i: repaired.append(d),
+        retry_phase="incremental",
+        behaviour_key="vendored_deps_missing",
+    )
+    monkeypatch.setattr(ar, "REGISTRY", (scenario,))
+
+    calls = {"n": 0}
+
+    def fake_invoke(*_a, **_k):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            err = subprocess.CalledProcessError(4, ["makepkg"])
+            err.captured_output = [  # type: ignore[attr-defined]
+                "meson.build:12:0: ERROR: Automatic wrap-based subproject "
+                "downloading is disabled",
+                "==> ERROR: A failure occurred in build().",
+            ]
+            raise err
+
+    def no_menu(*_a, **_k):
+        raise AssertionError("recovery menu reached; auto-repair should have run")
+
+    @contextmanager
+    def fake_emit(*_a, **_kw):
+        yield "/tmp/fake_makepkg.conf"
+
+    monkeypatch.setattr(mi, "invoke_makepkg", fake_invoke)
+    monkeypatch.setattr(mi, "_run_recovery_menu", no_menu)
+    with (
+        patch("sysforge.build.makepkg_wrapper.patch_pkgbuild_groups",
+              return_value=pb),
+        patch("sysforge.build.makepkg_wrapper.emit_makepkg_conf",
+              side_effect=fake_emit),
+        patch("sysforge.build.makepkg_wrapper.resolve_env_vars",
+              return_value={}),
+        patch.object(ar, "preflight_srcinfo", return_value=None),
+    ):
+        mw._run_build(pb, {"batch": batch}, {}, [], extracted_profile=None,
+                      pkgmeta={"globals": {"pkgname": "htop"}})
+
+    assert repaired == [pb.parent]
+    assert calls["n"] == 2
+
+
+def test_auto_repair_runs_at_most_once_per_scenario(tmp_path, monkeypatch):
+    """A repair that does not fix the failure must not loop: the second
+    identical failure falls through to the batch wrap."""
+    from contextlib import contextmanager
+    from unittest.mock import patch
+
+    import sysforge.build.makepkg_wrapper as mw
+    import sysforge.primitives.makepkg_invoke as mi
+
+    pb = tmp_path / "PKGBUILD"
+    pb.write_text("pkgname=htop\npkgver=3.4.1\npkgrel=1\n")
+    scenario = ar.RepairScenario(
+        name="vendored_deps_missing",
+        detect=ar.VENDORED_DEPS.detect,
+        repair=lambda _d, _i: None,
+        retry_phase="incremental",
+        behaviour_key="vendored_deps_missing",
+    )
+    monkeypatch.setattr(ar, "REGISTRY", (scenario,))
+    calls = {"n": 0}
+
+    def fake_invoke(*_a, **_k):
+        calls["n"] += 1
+        err = subprocess.CalledProcessError(4, ["makepkg"])
+        err.captured_output = [  # type: ignore[attr-defined]
+            "Automatic wrap-based subproject downloading is disabled"]
+        raise err
+
+    @contextmanager
+    def fake_emit(*_a, **_kw):
+        yield "/tmp/fake_makepkg.conf"
+
+    monkeypatch.setattr(mi, "invoke_makepkg", fake_invoke)
+    with (
+        patch("sysforge.build.makepkg_wrapper.patch_pkgbuild_groups",
+              return_value=pb),
+        patch("sysforge.build.makepkg_wrapper.emit_makepkg_conf",
+              side_effect=fake_emit),
+        patch("sysforge.build.makepkg_wrapper.resolve_env_vars",
+              return_value={}),
+        patch.object(ar, "preflight_srcinfo", return_value=None),
+        pytest.raises(RuntimeError, match=r"\[build_failed\]"),
+    ):
+        mw._run_build(pb, {"batch": True}, {}, [], extracted_profile=None,
+                      pkgmeta={"globals": {"pkgname": "htop"}})
+    assert calls["n"] == 2

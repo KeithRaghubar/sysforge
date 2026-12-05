@@ -606,6 +606,58 @@ def file_conflict_culprits(text: str) -> dict:
     return culprits
 
 
+def conflict_questions(batch: list, installed: list) -> set:
+    """Installed names a ``pacman -U`` of *batch* would ask to remove.
+
+    Pure. ``batch`` is ``[(pkgname, conflicts, provides)]`` for the built
+    packages, ``installed`` the local DB as ``[(pkgname, conflicts,
+    provides)]``; relation entries may carry version constraints. pacman
+    raises ``ALPM_QUESTION_CONFLICT_PKG`` for an installed package when a
+    built one's ``conflicts`` names it or something it provides, or when its
+    own ``conflicts`` names a built one or something that provides. An
+    installed package the batch reinstalls is upgraded, not asked about, and a
+    package never conflicts with itself.
+
+    Version constraints are dropped, so a versioned conflict the installed
+    version would not satisfy still counts. That over-reports, which only ever
+    withholds ``--ask=4`` (the safe side), never widens it.
+    """
+    built = [(name, {_bare_name(c) for c in con} - {""},
+              {name} | {_bare_name(p) for p in prov} - {""})
+             for name, con, prov in batch]
+    batch_names = {name for name, _con, _prov in built}
+    asked: set = set()
+    for iname, icon, iprov in installed:
+        if iname in batch_names:
+            continue
+        inames = {iname} | {_bare_name(p) for p in iprov} - {""}
+        iconflicts = {_bare_name(c) for c in icon} - {""}
+        for _bname, bcon, bnames in built:
+            if bcon & inames or iconflicts & bnames:
+                asked.add(iname)
+                break
+    return asked
+
+
+def batch_conflict_questions(pkg_paths: list) -> set:
+    """:func:`conflict_questions` for built package files against the local DB.
+
+    One ``.PKGINFO`` read per package. ``set()`` when no built package carries
+    a ``conflict`` and no installed package conflicts with any of them, as
+    well as on unreadable metadata (each unreadable file contributes nothing).
+    """
+    batch = []
+    for p in pkg_paths:
+        f = _read_pkginfo_names(p, ("pkgname", "conflict", "provides"))
+        for name in f["pkgname"]:
+            batch.append((name, f["conflict"], f["provides"]))
+    if not batch:
+        return set()
+    installed = [(name, conflicts, provides)
+                 for name, _v, _r, conflicts, provides in _installed_relation_rows()]
+    return conflict_questions(batch, installed)
+
+
 def batch_install_pkgs(
     pkg_paths: list,
     *,
@@ -628,11 +680,16 @@ def batch_install_pkgs(
     with and provides the stock name (``wayland-git`` over ``wayland``). pacman
     auto-processes neither on a local ``-U`` — ``replaces`` is honoured only
     during a sync upgrade — so it raises the conflict prompt regardless.
-    When (and only when) a built package supersedes something currently
-    installed per :func:`pkg_supersedes_installed`, pass ``--ask=4``
-    (``ALPM_QUESTION_CONFLICT_PKG``) so that intended removal is auto-confirmed;
-    absent that relationship the prompt keeps its safe default so an unexpected
-    conflict still aborts the transaction.
+    When a built package supersedes something currently installed per
+    :func:`pkg_supersedes_installed`, pass ``--ask=4``
+    (``ALPM_QUESTION_CONFLICT_PKG``) so that intended removal is auto-confirmed
+    — but only when **every** conflict question the batch raises
+    (:func:`batch_conflict_questions`) is about a superseded package. pacman
+    applies the one answer to every conflict question in the transaction, so a
+    drop-in sharing a batch with an unrelated conflict would otherwise remove
+    that package unasked (4.0.0-B5); then the flag is withheld, pacman answers
+    N, and the install stops as it would with no drop-in present. Absent a
+    drop-in the prompt keeps its safe default too.
 
     ``allow_break_deps`` names installed packages whose dependencies this
     install may break — the intra-batch exact-pin deadlock (3.1.0-B14). When a
@@ -672,7 +729,17 @@ def batch_install_pkgs(
         superseded: set = set()
         for p in pkg_paths:
             superseded |= pkg_supersedes_installed(p, installed)
-        if superseded:
+        unexpected = (batch_conflict_questions(pkg_paths) - superseded
+                      if superseded else set())
+        if unexpected:
+            _log.warn(
+                "Not auto-confirming the drop-in replacement of "
+                f"{', '.join(sorted(superseded))}: this install also conflicts "
+                f"with {', '.join(sorted(unexpected))}, which no built package "
+                "declares it replaces, and pacman would answer every conflict "
+                "the same way"
+            )
+        elif superseded:
             _log.info(
                 "Auto-confirming the replacement of "
                 f"{', '.join(sorted(superseded))} (declared by the built "
@@ -1155,24 +1222,33 @@ def get_installed_substitutes() -> dict[str, list[tuple[str, str]]]:
     substitutes for itself. Lists are sorted by pkgname for stable output.
     Best-effort (read-only display input): ``{}`` when the DB can't be read.
     """
-    rows: list[tuple[str, str, list, list, list]] = []
-    if _use_pyalpm():
-        try:
-            localdb = _get_alpm_handle().get_localdb()
-            rows = [(p.name, p.version, p.replaces, p.conflicts, p.provides)
-                    for p in localdb.pkgcache]
-        except _alpm().error:
-            rows = []
-    if not rows:
-        result = run.probe(["pacman", "-Qi"], env={**os.environ, "LC_ALL": "C"})
-        if result.returncode != 0:
-            return {}
-        rows = _parse_qi_relations(result.stdout)
+    rows = _installed_relation_rows()
     out: dict[str, list[tuple[str, str]]] = {}
     for name, version, replaces, conflicts, provides in rows:
         for stock in supersedes_names(replaces, conflicts, provides) - {name}:
             out.setdefault(stock, []).append((name, version))
     return {k: sorted(v) for k, v in out.items()}
+
+
+def _installed_relation_rows() -> list[tuple[str, str, list, list, list]]:
+    """Every local-DB entry as ``(name, version, replaces, conflicts, provides)``.
+
+    pyalpm when available, else ``LC_ALL=C pacman -Qi``; ``[]`` when the DB
+    can't be read.
+    """
+    if _use_pyalpm():
+        try:
+            localdb = _get_alpm_handle().get_localdb()
+            rows = [(p.name, p.version, p.replaces, p.conflicts, p.provides)
+                    for p in localdb.pkgcache]
+            if rows:
+                return rows
+        except _alpm().error:
+            pass
+    result = run.probe(["pacman", "-Qi"], env={**os.environ, "LC_ALL": "C"})
+    if result.returncode != 0:
+        return []
+    return _parse_qi_relations(result.stdout)
 
 
 def _parse_qi_relations(text: str) -> list[tuple[str, str, list, list, list]]:

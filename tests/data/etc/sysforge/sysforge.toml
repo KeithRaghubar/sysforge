@@ -75,6 +75,9 @@ clone_timeout = 60
 # non-btrfs roots and under --dry-run. A snapshot failure, or a declined sudo
 # prompt, never blocks the build.
 # pre_build_snapshot = false
+# inhibit_sleep — block idle-suspend during build/update/run/bench; see
+# etc/sysforge/sysforge.toml. --no-inhibit-sleep turns it off for one run.
+# inhibit_sleep = true
 
 [failure_handling]
 # Build-failure handling; see etc/sysforge/sysforge.toml for full docs.

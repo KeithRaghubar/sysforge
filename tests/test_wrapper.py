@@ -888,3 +888,82 @@ def test_run_build_llvm_pgo_use_with_profdata_builds(tmp_path):
                                    llvm_pgo=("use", str(profdata)))
     assert f'-DLLVM_PROFDATA_FILE="{profdata}"' in pb.read_text()
     assert reached
+
+
+# ---------------------------------------------------------------------------
+# BuildOptions.llvm_skip → patch_llvm_skip (4.0.0-F3): the toolchain's PGO
+# passes turn off the llvm build's docs and unittests by rewriting the
+# PKGBUILD's own defines; absent keys are LLVM's default (off) already.
+# ---------------------------------------------------------------------------
+
+_LLVM_ARRAY_PKGBUILD = (
+    "pkgname=llvm\npkgver=1\npkgrel=1\narch=(x86_64)\n"
+    "build() {\n"
+    "  local cmake_args=(\n"
+    "    -G Ninja\n"
+    "    -DLLVM_BUILD_TESTS=ON\n"
+    "    -DLLVM_BUILD_DOCS=ON\n"
+    "    -DLLVM_ENABLE_SPHINX=ON\n"
+    "    -DSPHINX_OUTPUT_MAN=ON\n"
+    "    -DLLVM_INCLUDE_TESTS=ON\n"
+    "    -DLLVM_INSTALL_GTEST=ON\n"
+    "  )\n"
+    '  cmake -S llvm -B build "${cmake_args[@]}"\n'
+    "  ninja -C build\n}\n"
+    "package() { :; }\n"
+)
+
+
+def test_patch_llvm_skip_turns_docs_and_tests_off(tmp_path):
+    from sysforge.primitives.pkgbuild_patcher import patch_llvm_skip
+    p = tmp_path / "PKGBUILD"
+    p.write_text(_LLVM_ARRAY_PKGBUILD)
+    assert patch_llvm_skip(p, ("docs", "tests")) is True
+    text = p.read_text()
+    for key in ("LLVM_BUILD_TESTS", "LLVM_BUILD_DOCS", "LLVM_ENABLE_SPHINX"):
+        assert f"-D{key}=OFF" in text and f"-D{key}=ON" not in text
+    # LLVM_INSTALL_GTEST needs LLVM_INCLUDE_TESTS, which stays on.
+    assert "-DLLVM_INCLUDE_TESTS=ON" in text
+    assert "-DLLVM_INSTALL_GTEST=ON" in text
+    # Idempotent.
+    assert patch_llvm_skip(p, ("docs", "tests")) is False
+
+
+def test_patch_llvm_skip_docs_only_keeps_tests(tmp_path):
+    from sysforge.primitives.pkgbuild_patcher import patch_llvm_skip
+    p = tmp_path / "PKGBUILD"
+    p.write_text(_LLVM_ARRAY_PKGBUILD)
+    assert patch_llvm_skip(p, ("docs",)) is True
+    text = p.read_text()
+    assert "-DLLVM_BUILD_DOCS=OFF" in text and "-DLLVM_ENABLE_SPHINX=OFF" in text
+    assert "-DLLVM_BUILD_TESTS=ON" in text
+
+
+def test_patch_llvm_skip_leaves_a_pkgbuild_without_the_keys_alone(tmp_path):
+    """LLVM defaults all three to OFF, so nothing is appended: a separate cmake
+    pkgbase or a meson corpus target is never touched."""
+    from sysforge.primitives.pkgbuild_patcher import patch_llvm_skip
+    p = tmp_path / "PKGBUILD"
+    p.write_text(_LLVM_CMAKE_PKGBUILD)
+    assert patch_llvm_skip(p, ("docs", "tests")) is False
+    assert p.read_text() == _LLVM_CMAKE_PKGBUILD
+
+
+def test_patch_llvm_skip_rejects_an_unknown_part(tmp_path):
+    from sysforge.primitives.pkgbuild_patcher import patch_llvm_skip
+    p = tmp_path / "PKGBUILD"
+    p.write_text(_LLVM_ARRAY_PKGBUILD)
+    with pytest.raises(ValueError, match="benchmarks"):
+        patch_llvm_skip(p, ("benchmarks",))
+
+
+def test_run_build_llvm_skip_patches_pkgbuild(tmp_path):
+    pb, reached = _drive_run_build(tmp_path, _LLVM_ARRAY_PKGBUILD,
+                                   llvm_skip=("docs", "tests"))
+    assert "-DLLVM_BUILD_DOCS=OFF" in pb.read_text()
+    assert reached
+
+
+def test_build_options_llvm_skip_defaults_to_nothing():
+    from sysforge.build.makepkg_wrapper import BuildOptions
+    assert BuildOptions().llvm_skip == ()

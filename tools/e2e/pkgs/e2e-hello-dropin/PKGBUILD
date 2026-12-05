@@ -1,0 +1,23 @@
+# A drop-in for e2e-hello (conflicts with and provides it, the AUR -git idiom)
+# that also conflicts with e2e-hello-alt, which it does not provide: one
+# intended replacement and one unexpected collision in the same transaction
+# (4.0.0-B5). Its scenario drops e2e-hello-alt from conflicts=() to show the
+# plain drop-in still replaces e2e-hello without a question.
+pkgname=e2e-hello-dropin
+pkgver=1.0
+pkgrel=1
+pkgdesc="sysforge end-to-end test package that replaces e2e-hello"
+arch=('x86_64')
+license=('MIT')
+provides=('e2e-hello')
+conflicts=('e2e-hello' 'e2e-hello-alt')
+source=('hello.c')
+sha256sums=('SKIP')
+
+build() {
+    ${CC:-cc} $CPPFLAGS $CFLAGS $LDFLAGS -o e2e-hello-dropin hello.c
+}
+
+package() {
+    install -Dm755 e2e-hello-dropin "$pkgdir/usr/bin/e2e-hello-dropin"
+}

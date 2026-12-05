@@ -1932,6 +1932,64 @@ def _set_llvm_pgo_runtime_block(text: str, wanted: bool) -> str:
     return head + render_llvm_pgo_runtime_block() + text[span[1]:]
 
 
+def _replace_cmake_defines(text: str, wanted: dict[str, str]) -> tuple[str, list[str]]:
+    """Rewrite each ``-D<key>=…`` already in *text* to ``wanted[key]``.
+
+    The first occurrence only: as a cache variable the first configure sets it.
+    Returns ``(text, missing)``, the args whose key *text* does not set, for a
+    caller that appends them (:func:`patch_llvm_pgo`) or has nothing to add
+    (:func:`patch_llvm_skip`).
+    """
+    missing = []
+    for key, arg in wanted.items():
+        bare = _cmake_define_re(key, with_lead=False)
+        if bare.search(text):
+            text = bare.sub(lambda _m, a=arg: a, text, count=1)
+        else:
+            missing.append(arg)
+    return text, missing
+
+
+# What :func:`patch_llvm_skip` turns off, per part of the llvm build (4.0.0-F3).
+# Docs are the Sphinx man pages (LLVM_ENABLE_SPHINX with SPHINX_OUTPUT_MAN);
+# tests are the unittest binaries `ninja` builds by default. LLVM_INCLUDE_TESTS
+# stays on: LLVM_INSTALL_GTEST needs it, and check() can still build the tests
+# on demand. LLVM defaults all three keys to OFF, so a PKGBUILD that does not
+# set one already builds without it.
+LLVM_SKIP_KEYS: dict[str, tuple[str, ...]] = {
+    "docs": ("LLVM_BUILD_DOCS", "LLVM_ENABLE_SPHINX"),
+    "tests": ("LLVM_BUILD_TESTS",),
+}
+
+
+def patch_llvm_skip(patched_path, skip) -> bool:
+    """Turn off the parts of the llvm build named in *skip* (4.0.0-F3).
+
+    *skip* holds :data:`LLVM_SKIP_KEYS` names (``"docs"``, ``"tests"``). Each
+    key the PKGBUILD's cmake configure sets is rewritten to ``OFF``, through the
+    same define rewrite :func:`patch_llvm_pgo` uses. A key it does not set is
+    left alone, since LLVM's default is already off: which is also what keeps
+    this to the llvm PKGBUILD, leaving a separate cmake pkgbase or a meson
+    corpus target untouched. Idempotent; returns True when the file changed.
+    """
+    unknown = set(skip) - set(LLVM_SKIP_KEYS)
+    if unknown:
+        raise ValueError(f"unknown llvm build part(s) to skip: {sorted(unknown)}")
+    wanted = {key: f"-D{key}=OFF"
+              for part in sorted(skip) for key in LLVM_SKIP_KEYS[part]}
+    if not wanted:
+        return False
+    patched_path = Path(patched_path)
+    original = patched_path.read_text()
+    text, missing = _replace_cmake_defines(original, wanted)
+    if text == original:
+        return False
+    patched_path.write_text(text)
+    applied = [a for a in wanted.values() if a not in missing]
+    _log.info(f"Skipping {', '.join(sorted(skip))} in the llvm build: {' '.join(applied)}")
+    return True
+
+
 def llvm_pgo_args(mode: str, path: str) -> dict[str, str]:
     if mode == "generate":
         return {"LLVM_BUILD_INSTRUMENTED": "-DLLVM_BUILD_INSTRUMENTED=IR",
@@ -1975,13 +2033,7 @@ def patch_llvm_pgo(patched_path, mode: str, path: str) -> bool:
         if key not in wanted:
             text = _cmake_define_re(key, with_lead=True).sub("", text)
 
-    missing = []
-    for key, arg in wanted.items():
-        bare = _cmake_define_re(key, with_lead=False)
-        if bare.search(text):
-            text = bare.sub(lambda _m, a=arg: a, text, count=1)
-        else:
-            missing.append(arg)
+    text, missing = _replace_cmake_defines(text, wanted)
 
     for arg in missing:
         cmake_match = _find_cmake_configure_anchor(text)

@@ -5,7 +5,7 @@
 .nh
 .ad l
 .\" Begin generated content:
-.TH "sysforge" "1" "2026\-11\-30"
+.TH "sysforge" "1" "2026\-12\-05"
 .PP
 .PP
 .SH NAME
@@ -112,6 +112,17 @@ Run the build at \fIhigher\fR than default priority: negative niceness and
 best\-effort IO, with no CPU ceiling or job cap.\& Stronger than
 \fB\-\-no\-throttle\fR.\& Lowering niceness may require privilege; when the kernel
 refuses, the build runs at the current priority (best\-effort, never fatal).\&
+.PP
+.RE
+\fB\-\-no\-inhibit\-sleep\fR
+.RS 4
+Do not hold a logind sleep inhibitor for this run.\& \fBbuild\fR, \fBupdate\fR,
+\fBrun packages\fR, \fBrun toolchain\fR, \fBrun kernel\fR and \fBrun pipeline\fR block
+idle\-suspend and suspend while they work (a \fBsystemd\-inhibit\fR block
+lock on \fIsleep:idle\fR), and \fBbench\fR blocks idle\-suspend only.\&
+Without \fBsystemd\-inhibit\fR, or when polkit refuses the lock (a session
+that is not the active one, such as SSH), the run goes on unprotected.\&
+Overrides \fB[build] inhibit_sleep\fR in \fIsysforge.\&toml\fR.\&
 .PP
 .RE
 \fB\-\-frozen\fR

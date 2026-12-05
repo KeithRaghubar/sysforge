@@ -47,6 +47,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from pathlib import Path
 
+from sysforge.primitives.sleep_inhibit import WHAT_SLEEP
 from sysforge import log
 
 _log = log.get_logger("UPDATE")
@@ -2016,6 +2017,7 @@ class UpdateVerb(Verb):
     """
 
     name = "update"
+    inhibit = WHAT_SLEEP  # rebuilds can run for hours (4.0.0-F1)
     requires_sentinel = True
 
     @classmethod

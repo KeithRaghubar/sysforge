@@ -215,7 +215,7 @@ def _clang_pkgbuild(tmp_path) -> Path:
     )
     return pb
 
-def _pgo_setup(tmp_path, pgo_pkgs, non_pgo_pkgs=None, lib32_pkgs=None):
+def _pgo_setup(tmp_path, pgo_pkgs, non_pgo_pkgs=None, lib32_pkgs=None, toml_extra=""):
     """
     Prepare filesystem and objects for a full PGO ToolchainStage run.
 
@@ -237,6 +237,7 @@ def _pgo_setup(tmp_path, pgo_pkgs, non_pgo_pkgs=None, lib32_pkgs=None):
         f'pgo_staging1 = "{tmp_path / "staging1"}"\n'
         f'pgo_staging = "{staging}"\n'
         f'pgo_staging3 = "{tmp_path / "staging3"}"\npgo_store = "{pgo_store}"\n'
+        f"{toml_extra}"
         f"[packages]\n"
         f"pgo = {_json.dumps(pgo_pkgs)}\n"
         f"non_pgo = {_json.dumps(non_pgo_pkgs)}\n"
@@ -271,6 +272,8 @@ def _pgo_fake_run_factory(pgo_store, call_log):
             "llvm_pgo": options.llvm_pgo if options else None,
             "variant": options.toolchain_variant if options else None,
             "record_variant": options.record_toolchain_variant if options else None,
+            "flags":   list(options.extra_flags or []) if options else [],
+            "llvm_skip": tuple(options.llvm_skip) if options else (),
             "env":     env,
         })
         # Pass 3 is the training run: it injects CCACHE_DISABLE into extra_env.
@@ -297,14 +300,15 @@ def _fake_subprocess_factory(profdata_size=100 * 1024 * 1024):
 
 def _run_pgo(tmp_path, pgo_pkgs, non_pgo_pkgs=None, lib32_pkgs=None,
              instrumented=False, runtime_flag="-L/fake -lclang_rt.profile-x86_64",
-             profdata_size=100 * 1024 * 1024):
+             profdata_size=100 * 1024 * 1024, toml_extra=""):
     """
     Run a full PGO ToolchainStage with standard mocking.  Returns call_log.
+    ``toml_extra`` is top-level toolchain.toml text (``build_docs = true\n``).
     instrumented=True simulates a prior aborted Pass 1 leaving the system
     LLVM static libs in an instrumented state.
     """
     toml_path, pkgbuild_dir, staging, pgo_store, state, config, options = \
-        _pgo_setup(tmp_path, pgo_pkgs, non_pgo_pkgs, lib32_pkgs)
+        _pgo_setup(tmp_path, pgo_pkgs, non_pgo_pkgs, lib32_pkgs, toml_extra)
 
     call_log = []
     with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \

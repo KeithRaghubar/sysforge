@@ -1072,3 +1072,57 @@ def test_bolt_only_failed_authenticate_stops_before_the_bolt(tmp_path, monkeypat
          pytest.raises(RuntimeError, match="sudo was not authorized"):
         pgo.bolt_only({"llvm": llvm, "clang": llvm}, {}, {}, tmp_path / "store",
                       options, tcfg=toolchain_cfg())
+
+
+# ---------------------------------------------------------------------------
+# 4.0.0-F3: intermediate passes build no docs or tests and skip check()
+# ---------------------------------------------------------------------------
+
+def _optimize_llvm_calls(call_log):
+    """Pass 4a: the llvm PKGBUILD built with LLVM_PROFDATA_FILE (4.0.0-B12)."""
+    return [c for c in call_log if (c["llvm_pgo"] or ("",))[0] == "use"]
+
+
+def test_pgo_intermediate_passes_skip_docs_tests_and_check(tmp_path):
+    """Passes 1 to 3 install nothing, so the man pages, the unittest binaries
+    and the lit suite they used to build or run three times over are waste."""
+    call_log = _run_pgo(tmp_path, pgo_pkgs=["llvm"], non_pgo_pkgs=["compiler-rt"])
+    intermediate = (_instrument_calls(call_log) + _bootstrap_calls(call_log)
+                    + _train_calls(call_log))
+    assert _instrument_calls(call_log) and _bootstrap_calls(call_log) and _train_calls(call_log)
+    for call in intermediate:
+        assert "--nocheck" in call["flags"], call["pkgbuild"]
+        assert set(call["llvm_skip"]) == {"docs", "tests"}, call["pkgbuild"]
+
+
+def test_pgo_final_pass_skips_docs_only_by_default(tmp_path):
+    """Pass 4a keeps its tests (check() builds them when BUILDENV runs it) and
+    drops the man pages unless build_docs is on."""
+    call_log = _run_pgo(tmp_path, pgo_pkgs=["llvm"], non_pgo_pkgs=["compiler-rt"])
+    final = _optimize_llvm_calls(call_log)
+    assert final
+    for call in final:
+        assert call["llvm_skip"] == ("docs",)
+        assert "--nocheck" not in call["flags"]
+    # 4b/4c build installed packages too: nothing is skipped there.
+    for call in _build_calls(call_log):
+        assert call["llvm_skip"] == ()
+        assert "--nocheck" not in call["flags"]
+
+
+def test_pgo_final_pass_builds_docs_with_build_docs(tmp_path):
+    call_log = _run_pgo(tmp_path, pgo_pkgs=["llvm"], non_pgo_pkgs=["compiler-rt"],
+                        toml_extra="build_docs = true\n")
+    final = _optimize_llvm_calls(call_log)
+    assert final
+    for call in final:
+        assert call["llvm_skip"] == ()
+    # The intermediate passes skip docs regardless of the key.
+    for call in _instrument_calls(call_log):
+        assert "docs" in call["llvm_skip"]
+
+
+def test_toolchain_config_build_docs_defaults_off():
+    from sysforge.pipeline.stages.toolchain.config import ToolchainConfig
+    assert ToolchainConfig.from_toml({}).build_docs is False
+    assert ToolchainConfig.from_toml({"build_docs": True}).build_docs is True

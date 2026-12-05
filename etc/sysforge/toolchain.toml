@@ -135,6 +135,14 @@ drift_detect = "fingerprint"
 #   rebuilds everything; --rebuild-profdata also bypasses the cache).
 #reuse_unchanged = false
 
+# build_docs — build the man pages (Sphinx) in the PGO build's final pass.
+#   Off by default: the installed clang, llvm, lld, lldb and polly packages
+#   then carry no man pages (`man clang` finds nothing; `--help` still works).
+#   On costs a Sphinx run in that pass. The intermediate passes (1 to 3) never
+#   build docs, unittests or run check(), since nothing they build is
+#   installed. Changing it rebuilds Pass 4 even with reuse_unchanged.
+#build_docs = false
+
 # ---------------------------------------------------------------------------
 # BOLT post-link optimization (LLVM/PGO path only) — EXPERIMENTAL
 #

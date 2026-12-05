@@ -81,3 +81,21 @@ def test_live_llvm_pgo_generate_hooks_offload_in_prepare(tmp_path, live_pkgbuild
     assert _PGO_RT_SENTINEL in prepare
     result = subprocess.run(["bash", "-n", str(p)], capture_output=True, text=True)  # noqa: TID251 — syntax check of a downloaded fixture, never executed
     assert result.returncode == 0, result.stderr
+
+
+def test_live_llvm_skip_turns_docs_and_tests_off(tmp_path, live_pkgbuild):
+    """4.0.0-F3: the PGO passes skip docs and tests by rewriting the official
+    PKGBUILD's own defines, which assumes it still sets them ON. Should it drop
+    one, LLVM's default (off) applies and the skip is moot; should it rename
+    one, this canary is what notices."""
+    from sysforge.primitives.pkgbuild_patcher import LLVM_SKIP_KEYS, patch_llvm_skip
+    p = tmp_path / "PKGBUILD.sysforge"
+    p.write_text(live_pkgbuild)
+    assert patch_llvm_skip(p, tuple(LLVM_SKIP_KEYS)) is True
+    text = p.read_text()
+    for keys in LLVM_SKIP_KEYS.values():
+        for key in keys:
+            assert f"-D{key}=OFF" in text, key
+    assert "-DLLVM_INCLUDE_TESTS=ON" in text
+    result = subprocess.run(["bash", "-n", str(p)], capture_output=True, text=True)  # noqa: TID251 — syntax check of a downloaded fixture, never executed
+    assert result.returncode == 0, result.stderr

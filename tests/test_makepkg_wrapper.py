@@ -225,6 +225,48 @@ def test_failure_tail_recognizes_the_common_markers():
         assert any(marker in ln for ln in tail), marker
 
 
+_PROFILE_WARN = ("LLVM Profile Warning: Unable to track new values: Running out "
+                 "of static counters.")
+
+
+def test_failure_tail_anchors_on_a_cmake_error():
+    """4.0.0-B13: a failed configure says `CMake Error at …`, which no marker
+    matched, so the window never re-anchored on it."""
+    lines = (["-- Performing Test LLVM_LIBSTDCXX_MIN - Failed",
+              "CMake Error at cmake/modules/CheckCompilerVersion.cmake:88 (message):",
+              "  libstdc++ version must be at least 7.4."]
+             + [f"[{i}/900] Building CXX object x{i}.o" for i in range(200)])
+    tail = select_failure_tail(lines, limit=20)
+    assert any("CMake Error" in ln for ln in tail), tail
+    assert any("libstdc++ version" in ln for ln in tail), tail
+
+
+def test_failure_tail_collapses_a_repeated_warning_flood():
+    """4.0.0-B13, the 2026-11-21 Pass 1 shape: runs of one identical
+    instrumented-clang warning, broken only by ninja progress lines, filled
+    the whole window and pushed the configure's real error out of it."""
+    lines = ["-- Looking for pthread_create in pthreads",
+             "CMake Error at /usr/share/cmake/Modules/FindThreads.cmake:1 (message):",
+             "  Could NOT find Threads (missing: Threads_FOUND)"]
+    for step in range(12):
+        lines += [_PROFILE_WARN] * 10 + [f"[{7700 + step}/10023] Building Opts.inc..."]
+    lines += ["FAILED: [code=1] runtimes/runtimes-stamps/runtimes-configure",
+              "ninja: build stopped: subcommand failed.",
+              "==> ERROR: A failure occurred in build()."]
+    tail = select_failure_tail(lines, limit=40)
+    assert len(tail) <= 40
+    assert any("Could NOT find Threads" in ln for ln in tail), tail
+    assert any("FAILED:" in ln for ln in tail), tail
+    # One line per run, carrying its count, never ten copies.
+    warn_lines = [ln for ln in tail if _PROFILE_WARN in ln]
+    assert warn_lines and all("repeated 10 times" in ln for ln in warn_lines)
+
+
+def test_failure_tail_leaves_single_lines_alone():
+    lines = ["a", "b", "a", "b"]
+    assert select_failure_tail(lines, limit=80) == lines
+
+
 def test_failure_tail_handles_short_input():
     assert select_failure_tail(["a", "b"], limit=80) == ["a", "b"]
     assert select_failure_tail([], limit=80) == []

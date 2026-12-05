@@ -97,6 +97,7 @@ _GLOBAL_HOIST_FLAGS = {
     "--color": True,
     "--unattended": False,
     "--no-throttle": False,
+    "--no-inhibit-sleep": False,
     "--turbo": False,
     "--frozen": False,
     "--no-frozen": False,

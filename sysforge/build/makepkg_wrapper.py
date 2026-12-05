@@ -119,6 +119,7 @@ from sysforge.primitives.pkgbuild_patcher import (
     llvm_pgo_args,
     patch_llvm_dir,
     patch_llvm_pgo,
+    patch_llvm_skip,
     patch_llvm_std_exports,
     patch_llvm_targets,
     patch_mesa_drivers,
@@ -857,6 +858,7 @@ def _run_build(pkgbuild_path, resolved_profile, config, groups,
                toolchain_variant: str | None = None,
                cmake_llvm_dir: str | None = None,
                llvm_pgo: tuple[str, str] | None = None,
+               llvm_skip: tuple[str, ...] = (),
                optimization_build_mode: str | None = None,
                rename_pkgbase_to: str | None = None):
     """
@@ -892,6 +894,9 @@ def _run_build(pkgbuild_path, resolved_profile, config, groups,
     )
 
     cmake_injected = _apply_llvm_pgo(pkgbuild_path, llvm_pgo) or cmake_injected
+
+    # Docs/tests the toolchain's PGO passes do not need (4.0.0-F3).
+    cmake_injected = patch_llvm_skip(pkgbuild_path, llvm_skip) or cmake_injected
 
     cmake_injected = (
         _maybe_patch_llvm_std_exports(pkgbuild_path, pkgmeta) or cmake_injected
@@ -1091,8 +1096,9 @@ def _run_build(pkgbuild_path, resolved_profile, config, groups,
         # Outer loop: on ToolchainMismatchError, regenerate the makepkg.conf
         # once with reactive_gcc_fallback=True (forcing the GCC+LTO guard on)
         # and retry the build. A second mismatch falls through to normal
-        # failure handling. On other failures, walk the auto-repair registry;
-        # each scenario fires at most once so a misdetection cannot loop.
+        # failure handling. Other failures are offered to the auto-repair walk
+        # (_auto_repair) inside _invoke_with_retry, ahead of its batch wrap
+        # and recovery menu (4.0.0-B14).
         _reactive_retry_used = False
         _repaired_scenarios: set[str] = set()
         _batch_mode = bool(resolved_profile.get("batch", False))
@@ -1103,6 +1109,37 @@ def _run_build(pkgbuild_path, resolved_profile, config, groups,
         # Static-musl bootstraps (pacman-static): the profile's lld linker +
         # -static + musl crashes at runtime, so force bfd / scrub PGO at emit.
         is_musl_static = is_musl_static_build(pkgmeta)
+        def _auto_repair(e: subprocess.CalledProcessError) -> bool:
+            """Walk REGISTRY against the failure's captured output.
+
+            Called by ``_invoke_with_retry`` ahead of its batch wrap and
+            recovery menu (4.0.0-B14). Each scenario fires at most once per
+            build (``_repaired_scenarios``) so a misdetection can't loop;
+            ``True`` means the on-disk state was repaired and makepkg reruns
+            with the same flags.
+            """
+            _captured = getattr(e, "captured_output", None) or []
+            if not _captured:
+                return False
+            # makepkg's srcdir: under $BUILDDIR/<pkgbase> when BUILDDIR
+            # is set, else in the PKGBUILD dir (3.5.0-B67).
+            _root = build_root(resolved_profile,
+                               _built_pkgbase(pkgmeta, rename, pkgbuild_path))
+            _accum = _ar.BuildOutputAccumulator(
+                lines=list(_captured),
+                srcdir=(_root or pkgbuild_path.parent) / "src",
+            )
+            _result = _ar.apply_first_match(
+                _ar.REGISTRY,
+                _accum,
+                pkgbuild_dir=pkgbuild_path.parent,
+                behaviour_for=_failure_cfg.get,
+                batch=_batch_mode,
+                already_repaired=_repaired_scenarios,
+            )
+            return bool(_result is not None and not _result.aborted
+                        and _result.repaired)
+
         while True:
             try:
                 # TypedDict keeps each keyword's real type (bool/str/int/None
@@ -1140,7 +1177,8 @@ def _run_build(pkgbuild_path, resolved_profile, config, groups,
                         pkgbuild_path, conf_path, resolved_profile,
                         extra_env, extra_flags, interactive, strip_flags,
                         reemit_conf=_reemit_conf,
-                        pkgbase=_pkgname_from_meta(pkgmeta))
+                        pkgbase=_pkgname_from_meta(pkgmeta),
+                        repair=_auto_repair)
                 # Key the persist by the same pkgbase-or-pkgname value the
                 # recovery menu labels with (line above) and that
                 # resolve_profile reads the override back with — a raw
@@ -1161,36 +1199,6 @@ def _run_build(pkgbuild_path, resolved_profile, config, groups,
                     "(rewriting clang-only flags like -flto=thin)"
                 )
                 _reactive_retry_used = True
-            except subprocess.CalledProcessError as e:
-                # Auto-repair: walk REGISTRY against captured stdout. Each
-                # scenario is at-most-once-per-build (tracked in
-                # _repaired_scenarios) so a misdetection can't loop.
-                _captured = getattr(e, "captured_output", None) or []
-                # makepkg's srcdir: under $BUILDDIR/<pkgbase> when BUILDDIR
-                # is set, else in the PKGBUILD dir (3.5.0-B67).
-                _root = build_root(resolved_profile,
-                                   _built_pkgbase(pkgmeta, rename, pkgbuild_path))
-                _accum = _ar.BuildOutputAccumulator(
-                    lines=list(_captured),
-                    srcdir=(_root or pkgbuild_path.parent) / "src",
-                )
-                _result = _ar.apply_first_match(
-                    _ar.REGISTRY,
-                    _accum,
-                    pkgbuild_dir=pkgbuild_path.parent,
-                    behaviour_for=_failure_cfg.get,
-                    batch=_batch_mode,
-                    already_repaired=_repaired_scenarios,
-                )
-                if _result is None or _result.aborted or not _result.repaired:
-                    raise
-                # Retry semantics: incremental keeps srcdir, from_scratch lets
-                # makepkg redo prepare()/extract by NOT passing -e (handled by
-                # the existing strip_flags / extra_flags). For now, retry the
-                # build with the same flags — the repair has fixed the on-disk
-                # state, and the next iteration of the outer loop will rerun
-                # invoke_makepkg.
-                continue
 
         # Post-build cache delta. A sandboxed build never reaches the host's
         # caches (the container drops ccache/sccache), so its delta would be a
@@ -1355,6 +1363,10 @@ class BuildOptions:
     # (mode, path) for pkgbuild_patcher.patch_llvm_pgo: the toolchain stage's PGO
     # for the LLVM PKGBUILD, as cmake options rather than CFLAGS (4.0.0-B12).
     llvm_pgo: tuple[str, str] | None = None
+    # Parts of the llvm build to turn off (pkgbuild_patcher.LLVM_SKIP_KEYS:
+    # "docs", "tests"): the toolchain's intermediate PGO passes skip both,
+    # Pass 4a docs unless [toolchain] build_docs (4.0.0-F3).
+    llvm_skip: tuple[str, ...] = ()
     # "record" | "use" — mesa instrumentation PGO (`build --pgo`); no-op for non-mesa pkgbases
     pgo_mode: str | None = None
     # False suppresses the durable per-package profile reuse (a prior --pgo=use
@@ -1960,6 +1972,7 @@ def run(pkgbuild_path, options: BuildOptions | None = None) -> Path | None:
                 toolchain_variant=options.toolchain_variant,
                 cmake_llvm_dir=options.cmake_llvm_dir,
                 llvm_pgo=options.llvm_pgo,
+                llvm_skip=options.llvm_skip,
                 optimization_build_mode=record_build_mode,
                 rename_pkgbase_to=options.rename_pkgbase_to,
             )
