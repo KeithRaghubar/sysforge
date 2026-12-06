@@ -1527,3 +1527,116 @@ def test_a_second_build_in_one_step_reads_its_own_percentage(monkeypatch):
 def test_progress_module_still_satisfies_the_hooks_protocol():
     from sysforge.primitives import progress_hooks
     assert isinstance(progress, progress_hooks.ProgressHooks)
+
+
+# --- Pass/fail tally (4.0.0-F2) -----------------------------------------------
+
+_ANSI_RE = __import__("re").compile(r"\x1b\[[0-9;]*m")
+
+
+def _painted_row(buf: _Stream) -> str:
+    """The text of the last bar paint, SGR colour codes included."""
+    seq = f"\x1b[{progress._bar.rows};1H\x1b[2K"
+    last = [w for w in buf.writes if seq in w][-1]
+    return last.rsplit(seq, 1)[1].split("\x1b8", 1)[0]
+
+
+def test_tally_is_hidden_until_first_reported(monkeypatch):
+    _fake_plain_stderr(monkeypatch)
+    lines = _plain_lines(monkeypatch)
+    progress.init()
+    with progress.tracker(3, "building") as tick:
+        tick("htop")
+    assert lines[-1] == "[PROGRESS] [1/3] building · htop"
+
+
+def test_plain_tally_appends_counts(monkeypatch):
+    _fake_plain_stderr(monkeypatch)
+    lines = _plain_lines(monkeypatch)
+    progress.init()
+    with progress.tracker(9, "building") as tick:
+        tick("htop")
+        tick.tally(7, 1)
+    assert lines[-1] == "[PROGRESS] [1/9] building · htop · 7 ok, 1 failed"
+
+
+def test_tally_takes_absolute_counts(monkeypatch):
+    """A repeated call restates the counts; it never adds to them."""
+    _fake_plain_stderr(monkeypatch)
+    lines = _plain_lines(monkeypatch)
+    progress.init()
+    with progress.tracker(3, "building") as tick:
+        tick("a")
+        tick.tally(1, 0)
+        tick.tally(1, 0)
+    assert lines[-1].endswith(" · 1 ok, 0 failed")
+
+
+def test_tty_tally_is_right_aligned(monkeypatch):
+    _term_size(monkeypatch, 60, 24)
+    buf = _fake_tty_stderr(monkeypatch)
+    progress.init()
+    with progress.tracker(9, "building") as tick:
+        tick("htop")
+        tick.tally(7, 0)
+        row = _painted_row(buf)
+    visible = _ANSI_RE.sub("", row)
+    assert len(visible) == 59              # cols - 1: the tally ends at the edge
+    assert visible.startswith("[SYSFORGE][PROGRESS] [1/9] building · htop")
+    assert visible.endswith("✓ 7  ✗ 0")
+    assert "\x1b[31m" not in row           # no red while nothing failed
+
+
+def test_tty_tally_fail_count_is_red_when_nonzero(monkeypatch):
+    _term_size(monkeypatch, 60, 24)
+    buf = _fake_tty_stderr(monkeypatch)
+    progress.init()
+    with progress.tracker(9, "building") as tick:
+        tick("htop")
+        tick.tally(7, 2)
+        row = _painted_row(buf)
+    assert row.endswith("\x1b[31m✗ 2\x1b[0m")
+
+
+def test_tty_tally_survives_a_narrow_terminal(monkeypatch):
+    """The label is truncated before the tally, never the tally itself."""
+    _term_size(monkeypatch, 40, 24)
+    buf = _fake_tty_stderr(monkeypatch)
+    progress.init()
+    with progress.tracker(9, "building") as tick:
+        tick("a-very-long-package-name-that-overflows")
+        tick.tally(12, 3)
+        row = _painted_row(buf)
+    visible = _ANSI_RE.sub("", row)
+    assert len(visible) <= 39
+    assert visible.endswith("✓ 12  ✗ 3")
+    assert visible.startswith("[SYSFORGE][PROGRESS] [1/9]")
+
+
+def test_tty_tally_glyphs_downgrade_on_an_ascii_terminal(monkeypatch):
+    _term_size(monkeypatch, 60, 24)
+    buf = _fake_tty_stderr(monkeypatch)
+    monkeypatch.setattr(log, "use_unicode", lambda: False)
+    progress.init()
+    with progress.tracker(9, "building") as tick:
+        tick("htop")
+        tick.tally(7, 0)
+        row = _painted_row(buf)
+    visible = _ANSI_RE.sub("", row)
+    assert visible.endswith("[OK] 7  [X] 0")
+    assert len(visible) == 59
+
+
+def test_tally_after_the_tracker_closed_is_a_noop(monkeypatch):
+    _fake_plain_stderr(monkeypatch)
+    lines = _plain_lines(monkeypatch)
+    progress.init()
+    with progress.tracker(3, "building") as tick:
+        tick("a")
+    progress.phase("installing")
+    tick.tally(1, 0)
+    assert all("ok," not in line for line in lines)
+
+
+def test_noop_tick_accepts_a_tally():
+    progress_hooks._NoOpTick().tally(3, 1)

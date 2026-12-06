@@ -143,9 +143,13 @@ def _sync_sources(
     from sysforge.ui import progress as _ui_progress
     results: dict[str, SyncResult] = {}
     with _ui_progress.tracker(len(reqs), "source sync") as _tick:
+        failed = 0
         for req in reqs:
             _tick(req.pkgbase)
-            results[req.pkgbase] = scheduler.request(req)
+            result = results[req.pkgbase] = scheduler.request(req)
+            # A blocking status counts as failed on the bar's tally (4.0.0-F2).
+            failed += result.status in _SYNC_BLOCKING_STATUSES
+            _tick.tally(len(results) - failed, failed)
 
     # Summarise per-status counts once at INFO for operator visibility.
     by_status: dict[str, int] = {}

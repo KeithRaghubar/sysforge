@@ -90,6 +90,24 @@ def _no_bar_left(term: Terminal) -> None:
     assert not any("PROGRESS" in line for line in term.transcript())
 
 
+def test_a_tracker_with_a_red_tally_scrolls_output_and_leaves_no_bar(term):
+    """4.0.0-F2: the tally's SGR colour on the bar row is a sequence the model
+    knows, and the bar it paints still leaves nothing behind."""
+    seen = _shell(term, earlier=2)
+    output = [f"line {n}" for n in range(1, 8)]
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(sys, "stderr", _TermStream(term))
+        progress.init()
+        with progress.tracker(len(output), "building") as tick:
+            for n, line in enumerate(output):
+                tick(f"pkg{n}")
+                term.feed(line + "\n")
+                tick.tally(n, 1)
+        progress.shutdown()
+    assert term.transcript() == [*seen, *output]
+    _no_bar_left(term)
+
+
 # --- B133: the first line of output and the command line ----------------------
 
 def test_output_follows_a_command_mid_screen(term):

@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from sysforge import build_core
 from sysforge.build_core import BuildTarget
+from sysforge.primitives import progress_hooks
 from sysforge.primitives.pacman import BATCH_STRIP_FLAGS
 
 
@@ -2260,7 +2261,7 @@ def test_build_and_install_passes_per_target_medians_in_build_order(tmp_path):
     @contextlib.contextmanager
     def spy_tracker(total, prefix, expected=None):
         seen.update(total=total, prefix=prefix, expected=expected)
-        yield lambda *a, **k: None
+        yield progress_hooks._NoOpTick()
 
     with contextlib.ExitStack() as stack:
         for p in _patch_build_env(run_side_effect=lambda *a, **k: None,
@@ -2270,6 +2271,51 @@ def test_build_and_install_passes_per_target_medians_in_build_order(tmp_path):
         build_core.build_and_install(targets, config={}, sync_source=False,
                                      review="accept", state_dir=state)
     assert seen == {"total": 3, "prefix": "building", "expected": [1250, 30, None]}
+
+
+def test_build_and_install_reports_a_running_tally(tmp_path):
+    """4.0.0-F2: the `building` tracker hears the absolute (ok, failed)
+    counts once per item, so the bar shows a failure as soon as it happens."""
+    targets = [_make_target(tmp_path, n) for n in ("aa", "bb", "cc")]
+
+    def fake_run(pkgbuild_path, options=None):
+        name = pkgbuild_path.parent.name
+        if name == "bb":
+            raise RuntimeError("compile blew up")
+        _touch_future(pkgbuild_path.parent / f"{name}-1-1-x86_64.pkg.tar.zst")
+
+    events = []
+
+    class SpyTick:
+        def __call__(self, label):
+            events.append(("tick", label))
+
+        def note(self, text):
+            pass
+
+        def resume(self):
+            pass
+
+        def tally(self, ok, failed):
+            events.append(("tally", ok, failed))
+
+    @contextlib.contextmanager
+    def spy_tracker(total, prefix, expected=None):
+        yield SpyTick()
+
+    with contextlib.ExitStack() as stack:
+        for p in _patch_build_env(run_side_effect=fake_run, snapshot_return=frozenset(),
+                                  install_capture=lambda paths, **_kw: True):
+            stack.enter_context(p)
+        stack.enter_context(patch("sysforge.build_core._record_build_failure"))
+        stack.enter_context(patch.object(build_core._ui_progress, "tracker", spy_tracker))
+        outcome = build_core.build_and_install(targets, config={}, sync_source=False)
+    assert outcome.failed_pkgs == ["bb"]
+    assert events == [
+        ("tick", "aa"), ("tally", 1, 0),
+        ("tick", "bb"), ("tally", 1, 1),
+        ("tick", "cc"), ("tally", 2, 1),
+    ]
 
 
 def test_merge_outcomes_merges_review_fields():
