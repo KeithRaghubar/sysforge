@@ -233,6 +233,17 @@ def resolve_flag_default(args, attr, cfg, key, *, fallback=False) -> bool:
     return bool(getattr(args, attr, False)) or bool(cfg.get(key, fallback))
 
 
+def resolve_tristate_flag(value: bool | None, default) -> bool:
+    """Resolve a ``--X``/``--no-X`` flag (``BooleanOptionalAction``,
+    ``default=None``) against a config default.
+
+    ``None`` (neither given) takes ``default``; an explicit ``True`` or
+    ``False`` wins either way. :func:`resolve_flag_default` is the
+    ``store_true`` form, which can only turn a setting on (4.0.1-B6).
+    """
+    return bool(default) if value is None else bool(value)
+
+
 def load_sysforge_toml() -> dict:
     """Load /etc/sysforge/sysforge.toml (global sysforge settings).
 

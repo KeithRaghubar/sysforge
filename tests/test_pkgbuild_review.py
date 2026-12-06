@@ -498,6 +498,39 @@ def test_review_deps_view_labels_each_dep(tmp_path, monkeypatch, capsys):
     assert "[REVIEW] depb (2/2):" in out
 
 
+def test_review_deps_lists_changed_files_before_prompt(tmp_path, monkeypatch, capsys):
+    """4.0.0-B19: each dep's changed files are listed under its line, before
+    the single batch prompt, so a new install script is visible without
+    paging every patch."""
+    a = _repo(tmp_path, "depa")
+    olda = head_commit(a)
+    _commit(a, "depa.install", "post_install() { :; }\n")
+    b = _repo(tmp_path, "depb")
+    oldb = head_commit(b)
+    _commit(b, ".SRCINFO", "pkgbase = depb\n")
+
+    seen: list[str] = []
+
+    def _answer(*_a):
+        seen.append(capsys.readouterr().out)
+        return "a"
+
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", _answer)
+    assert review_deps([("depa", a, olda), ("depb", b, oldb)]) == DECISION_ACCEPT
+    before_prompt = seen[0]
+    assert len(seen) == 1
+    lines = before_prompt.splitlines()
+    depa_at = next(i for i, ln in enumerate(lines) if ln.startswith("  depa:"))
+    depb_at = next(i for i, ln in enumerate(lines) if ln.startswith("  depb:"))
+    assert any("depa.install" in ln for ln in lines[depa_at + 1:depb_at])
+    assert any(".SRCINFO" in ln for ln in lines[depb_at + 1:])
+    # The stat block is indented under its dep's line.
+    assert all(ln.startswith("    ")
+               for ln in lines[depa_at + 1:depb_at] if ln.strip())
+
+
 def test_review_deps_first_build_uses_empty_tree(tmp_path, monkeypatch, capsys):
     """A dep with no recorded reviewed_commit gets a full-content review."""
     d = _repo(tmp_path, "libdep")

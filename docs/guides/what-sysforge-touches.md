@@ -46,6 +46,10 @@ run it. Every command it runs as root goes through `sudo` from one function in t
   slice for as long as the build runs.
 - `sysforge artifact deploy` and `remove` write or delete the files you adopted, and
   `pre_build_snapshot = true` (off by default) takes a btrfs snapshot before builds.
+- While `build`, `update`, `bench` or a build stage of `sysforge run` works, it holds a logind
+  inhibitor so the machine does not suspend when idle (`systemd-inhibit --list` shows it as
+  `sysforge`). It ends with the command, however the command ends. `[build] inhibit_sleep = false`
+  or `--no-inhibit-sleep` turns it off.
 
 The [fresh-install pipeline](fresh-install.md) is different: run from the Arch ISO, it
 partitions disks and installs a whole system.

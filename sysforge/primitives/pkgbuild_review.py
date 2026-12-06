@@ -352,9 +352,13 @@ def review_deps(
 
     print(f"\n{_tag()} {len(changed)} dependency source change(s):")
     for name, pkgbuild_dir, base, head in changed:
-        what = _what(base, head)
-        stat = _git(pkgbuild_dir, "diff", _color_flag(), "--shortstat", base, head) or ""
-        print(f"  {name}: {what}{'  —' + stat.rstrip() if stat.strip() else ''}")
+        print(f"  {name}: {_what(base, head)}")
+        # The per-file --stat (as review_target prints), so a reviewer sees
+        # which files moved (an install script appearing, or only .SRCINFO)
+        # without paging every patch.
+        stat = _git(pkgbuild_dir, "diff", _color_flag(), "--stat", base, head) or ""
+        for line in stat.rstrip().splitlines():
+            print(f"    {line.strip()}")
 
     while True:
         try:

@@ -203,6 +203,16 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--no-inhibit-sleep",
+        action="store_true",
+        dest="no_inhibit_sleep",
+        help=(
+            "Do not hold a logind sleep inhibitor for this run. build, update, "
+            "bench and the build stages of run block idle-suspend while they "
+            "work; overrides [build] inhibit_sleep."
+        ),
+    )
+    parser.add_argument(
         "--turbo",
         action="store_true",
         dest="turbo",
@@ -225,12 +235,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--unattended",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=None,
         help=(
             "Never prompt, even at a terminal: every question takes the answer "
             "it gets when there is no terminal (a safe default, or a refusal "
             "that names the flag to pass). Overrides SYSFORGE_UNATTENDED and "
-            "the [ui] unattended config key."
+            "the [ui] unattended config key; --no-unattended prompts again "
+            "for this run when either turns it on."
         ),
     )
     parser.add_argument(

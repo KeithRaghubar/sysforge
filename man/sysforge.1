@@ -5,7 +5,7 @@
 .nh
 .ad l
 .\" Begin generated content:
-.TH "sysforge" "1" "2026\-11\-30"
+.TH "sysforge" "1" "2026\-12\-06"
 .PP
 .PP
 .SH NAME
@@ -114,6 +114,17 @@ best\-effort IO, with no CPU ceiling or job cap.\& Stronger than
 refuses, the build runs at the current priority (best\-effort, never fatal).\&
 .PP
 .RE
+\fB\-\-no\-inhibit\-sleep\fR
+.RS 4
+Do not hold a logind sleep inhibitor for this run.\& \fBbuild\fR, \fBupdate\fR,
+\fBrun packages\fR, \fBrun toolchain\fR, \fBrun kernel\fR and \fBrun pipeline\fR block
+idle\-suspend and suspend while they work (a \fBsystemd\-inhibit\fR block
+lock on \fIsleep:idle\fR), and \fBbench\fR blocks idle\-suspend only.\&
+Without \fBsystemd\-inhibit\fR, or when polkit refuses the lock (a session
+that is not the active one, such as SSH), the run goes on unprotected.\&
+Overrides \fB[build] inhibit_sleep\fR in \fIsysforge.\&toml\fR.\&
+.PP
+.RE
 \fB\-\-frozen\fR
 .RS 4
 Source freeze: refuse all new source downloads (AUR clones, git fetches,
@@ -208,7 +219,7 @@ Used by: \fBupdate\fR, \fBpackages list\fR, \fBpackages add\fR, \fBpackages add\
 \fB\-\-persist\-log\fR
 .RS 4
 Keep log files after successful completion.\&
-Used by: \fBupdate\fR, \fBrun pipeline\fR, \fBrun toolchain\fR, \fBrun packages\fR, \fBrun kernel\fR.\&
+Used by: \fBrun pipeline\fR, \fBrun toolchain\fR, \fBrun packages\fR, \fBrun kernel\fR.\&
 .PP
 .RE
 \fB\-\-profile\-conf\fR \fIFILE\fR
@@ -263,9 +274,9 @@ Additional makepkg flags, appended after profile makepkg_flags.\& Usually option
 Run makepkg without \-\-noconfirm and hand stdout/stderr to makepkg'\&s terminal so pacman conflict prompts and other unbuffered interactive output appear immediately (disables line\-based output classification while set).\&
 .PP
 .RE
-\fB\-\-persist\-log\fR
+\fB\-\-persist\-log\fR, \fB\-\-no\-persist\-log\fR
 .RS 4
-Keep the per\-package log file after a successful build.\& Also settable via [build] persist_log = true in packages.\&toml.\&
+Keep the per\-package log file after a successful build.\& Default: [build] persist_log in packages.\&toml; \-\-no\-persist\-log turns it off for this run.\&
 .PP
 .RE
 \fB\-\-log\-dir\fR \fIDIR\fR
@@ -303,14 +314,14 @@ Override only CXX (C++ compiler) for this build, e.\&g.\& \-\-cxx clang++\-19.\&
 Override linker for this build, e.\&g.\& \-\-ld lld.\&
 .PP
 .RE
-\fB\-\-cache\-report\fR
+\fB\-\-cache\-report\fR, \fB\-\-no\-cache\-report\fR
 .RS 4
-Print a structured cache summary (ccache/sccache hit rates) after the build.\& Also settable via [build] cache_report = true in packages.\&toml.\& Builds run in the build sandbox show n/a: they never use the host caches.\&
+Print a structured cache summary (ccache/sccache hit rates) after the build.\& Default: [build] cache_report in packages.\&toml; \-\-no\-cache\-report turns it off for this run.\& Builds run in the build sandbox show n/a: they never use the host caches.\&
 .PP
 .RE
-\fB\-\-abi\-check\fR
+\fB\-\-abi\-check\fR, \fB\-\-no\-abi\-check\fR
 .RS 4
-Run a post\-build ABI compatibility check on built shared libraries.\& Also settable via [build] abi_check = true in packages.\&toml.\&
+Run a post\-build ABI compatibility check on built shared libraries.\& Default: [build] abi_check in packages.\&toml; \-\-no\-abi\-check turns it off for this run.\&
 .PP
 .RE
 \fB\-\-no\-update\fR
@@ -390,9 +401,14 @@ No network: skip the source sync, clones, and AUR RPC.\& Pure local version chec
 Skip rebuild; install only those locally\-built artifacts in PKGDEST that are newer than the installed version.\& Implies \-\-offline.\& Mutually exclusive with \-\-makepkg, \-\-no\-cleanbuild, \-\-cleansrc, \-\-cleansrc\-force, \-\-interactive, and \-\-cache\-report.\&
 .PP
 .RE
-\fB\-\-cache\-report\fR
+\fB\-\-cache\-report\fR, \fB\-\-no\-cache\-report\fR
 .RS 4
-Print a structured cache summary after the run.\& Builds run in the build sandbox show n/a: they never use the host caches.\&
+Print a structured cache summary after the run.\& Default: [build] cache_report in packages.\&toml; \-\-no\-cache\-report turns it off for this run.\& Builds run in the build sandbox show n/a: they never use the host caches.\&
+.PP
+.RE
+\fB\-\-persist\-log\fR, \fB\-\-no\-persist\-log\fR
+.RS 4
+Keep log files after successful completion.\& Default: [build] persist_log in packages.\&toml; \-\-no\-persist\-log turns it off for this run.\&
 .PP
 .RE
 \fB\-\-log\-dir\fR \fIDIR\fR
@@ -470,22 +486,22 @@ List packages with a newer version available and exit.\& Read\-only: no source s
 List drifted packages and exit, across both axes: toolchain drift (recorded toolchain_variant differs from the active gcc / stock_llvm / pgo_llvm) and flag drift (profiled packages whose flags now resolve differently than when built, with a per\-key diff).\& Informational; no source sync, no rebuild.\&
 .PP
 .RE
-\fB\-\-rebuild\-on\-toolchain\-drift\fR
+\fB\-\-rebuild\-on\-toolchain\-drift\fR, \fB\-\-no\-rebuild\-on\-toolchain\-drift\fR
 .RS 4
 Treat toolchain\-variant drift as an upgrade trigger: packages built under a different toolchain than is active now are added to the rebuild queue.\& Off by default: drift is reported but not acted on, since most C/C++ packages don'\&t measurably benefit from a re\-stamp.\& Also settable via [update] rebuild_on_toolchain_drift = true in sysforge.\&toml.\&
 .PP
 .RE
-\fB\-\-rebuild\-on\-flag\-drift\fR
+\fB\-\-rebuild\-on\-flag\-drift\fR, \fB\-\-no\-rebuild\-on\-flag\-drift\fR
 .RS 4
 Treat flag drift as an upgrade trigger: profiled packages whose flags now resolve differently than when built are added to the rebuild queue.\& Off by default: flag drift is reported but not acted on, since one profile edit can drift every profiled package.\& Also settable via [update] rebuild_on_flag_drift = true in sysforge.\&toml.\&
 .PP
 .RE
-\fB\-\-rebuild\-on\-drift\fR
+\fB\-\-rebuild\-on\-drift\fR, \fB\-\-no\-rebuild\-on\-drift\fR
 .RS 4
 Umbrella for both \-\-rebuild\-on\-toolchain\-drift and \-\-rebuild\-on\-flag\-drift: rebuild anything that has drifted.\& Also settable via [update] rebuild_on_drift = true in sysforge.\&toml.\&
 .PP
 .RE
-\fBShared options:\fR \fB\-\-packages\fR, \fB\-\-state\-dir\fR, \fB\-\-profile\-conf\fR, \fB\-\-no\-pkg\-log\fR, \fB\-\-persist\-log\fR, \fB\-\-cleansrc\-force\fR, \fB\-\-no\-llvm\-preflight\fR (see SHARED OPTIONS)
+\fBShared options:\fR \fB\-\-packages\fR, \fB\-\-state\-dir\fR, \fB\-\-profile\-conf\fR, \fB\-\-no\-pkg\-log\fR, \fB\-\-cleansrc\-force\fR, \fB\-\-no\-llvm\-preflight\fR (see SHARED OPTIONS)
 .PP
 \fBConfiguration:\fR profiles.\&toml, packages.\&toml, sysforge.\&toml ([git], failure_handling)
 .PP
@@ -1331,14 +1347,14 @@ Additional makepkg flags appended to each build.\& Example: \-m '\&\-f'\& to for
 Force a full 4\-pass PGO build even if compatible profdata already exists.\&
 .PP
 .RE
-\fB\-\-reuse\-built\fR
+\fB\-\-reuse\-built\fR, \fB\-\-no\-reuse\-built\fR
 .RS 4
-Skip rebuilding a Pass\-3 PGO package whose inputs are unchanged (PKGBUILD, source commit, profdata, flags, compiler, dep versions) and whose built artifact is still on disk.\& Lets a rerun after a late\-package failure reuse the already\-optimized llvm/llvm\-libs instead of rebuilding them.\& Opt\-in; overrides toolchain.\&toml reuse_unchanged.\& Any input change or missing artifact rebuilds.\&
+Skip rebuilding a final\-pass (Pass 4) PGO package whose inputs are unchanged (PKGBUILD, source commit, profdata, flags, compiler, dep versions) and whose built artifact is still on disk, e.\&g.\& to rerun after a late\-package failure without rebuilding llvm.\& Default: toolchain.\&toml reuse_unchanged.\& \-\-no\-reuse\-built rebuilds everything this run even when reuse_unchanged = true.\&
 .PP
 .RE
 \fB\-\-bolt\-only\fR
 .RS 4
-Build nothing: BOLT the llvm build tree the last run left, repackage llvm, then audit, install and verify as usual.\& Refuses unless that tree is the last Pass\-4a build of the PKGBUILD'\&s version.\& Runs even with [bolt] enabled = false; the other [bolt] keys apply.\& Implies \-\-no\-update.\&
+Build nothing: BOLT the llvm build tree the last run left, repackage llvm, then audit, install and verify as usual.\& Refuses unless that tree is the last Pass\-4a build of the PKGBUILD'\&s version and repackaging it would rebuild nothing: true after a full 4\-pass run with [bolt] enabled, not after one that reused the profile (use \-\-no\-reuse\-built with [bolt] enabled then).\& The other [bolt] keys apply.\& Implies \-\-no\-update.\&
 .PP
 .RE
 \fB\-\-install\-only\fR

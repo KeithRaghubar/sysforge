@@ -151,6 +151,67 @@ def build_tree_for(pkgbuild_path: Path, *, build_root: Path | None = None) -> Pa
     return None
 
 
+_EXPLAIN_NEWER_RE = re.compile(r"older than most recent input (\S+)")
+_EXPLAIN_DIRTY_RE = re.compile(r"ninja explain: (/\S+) is dirty")
+# Reasons that mean a real recompile. An LLVM tree also lists always-run steps
+# on every `ninja -n` (ExternalProject stamps for builtins/runtimes/bolt_rt,
+# lldb utility targets: "output ... doesn't exist" on a relative stamp path,
+# then "... is dirty"), so a step count alone never reaches "no work to do".
+_EXPLAIN_STALE_RE = re.compile(
+    r"older than most recent input"
+    r"|command line changed for"
+    r"|ninja explain: /\S+ is dirty"
+    r"|output \S+\.(?:o|a|so(?:\.[\d.]+)?) doesn't exist")
+
+
+def tree_rebuild_reason(build: Path) -> str | None:
+    """Why repackaging ``build`` would recompile it, or None when it is current.
+
+    ``makepkg --repackage`` reruns ``package()``, whose install targets depend
+    on the whole tree, so every object ninja finds stale is rebuilt there with
+    the compiler CMake recorded. A finished tree goes stale when that compiler
+    or its headers change after the build: the stage-2 staging removed
+    (4.0.1-B5), or, when Pass 4a reused the profile and so was built by the
+    installed clang, the install rewriting ``/usr/lib/clang/<v>/include`` with
+    newer mtimes (4.0.1-B9). ``ninja -n -d explain`` asks ninja itself rather
+    than guessing the cause. Only an explain reason that means recompiling
+    counts: the always-run steps every LLVM tree lists are cheap no-ops at
+    repackage time (4.0.1-B9). A missing ``ninja`` returns None and leaves it
+    to the build.
+    """
+    result = run.probe(["ninja", "-C", str(build), "-n", "-d", "explain"],
+                       stdin=subprocess.DEVNULL)
+    if result.returncode == run.MISSING_BINARY_RC:
+        return None
+    out, err = result.stdout or "", result.stderr or ""
+    if result.returncode != 0:
+        return f"`ninja -n` fails in it ({failure_detail(err + out)})"
+    if "no work to do" in out or not _EXPLAIN_STALE_RE.search(err):
+        return None
+    steps = sum(1 for line in out.splitlines() if line.startswith("["))
+    m = _EXPLAIN_NEWER_RE.search(err) or _EXPLAIN_DIRTY_RE.search(err)
+    cause = f"; {m.group(1)} changed after it was built" if m else ""
+    return f"{steps} build step(s) are out of date{cause}"
+
+
+def tree_compiler(build: Path) -> Path | None:
+    """The C++ compiler CMake configured ``build`` with (``CMakeCache.txt``).
+
+    Pass 4a configures with the stage-2 clang under the PGO staging, so this
+    names a path that is gone once the staging is removed (4.0.1-B5). None
+    when the cache is missing or does not record one.
+    """
+    try:
+        text = (build / "CMakeCache.txt").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    for line in text.splitlines():
+        if line.startswith("CMAKE_CXX_COMPILER:"):
+            value = line.split("=", 1)[1].strip() if "=" in line else ""
+            return Path(value) if value else None
+    return None
+
+
 def bolt_targets(build: Path, *, libllvm: bool) -> list[Path]:
     """The real (non-symlink) versioned shared libraries to rewrite, in order."""
     names = [_CLANG_LIB, *([_LLVM_LIB] if libllvm else [])]
@@ -231,9 +292,36 @@ def run_step(argv: list[str], *, what: str, env: dict | None = None,
     if result.returncode != 0:
         raise BoltError(
             f"{what} failed (exit {result.returncode}): "
-            f"{(result.stderr or result.stdout or '').strip()[-400:]}"
+            f"{failure_detail(result.stderr or result.stdout or '')}"
         )
     return result
+
+
+_ERROR_LINE_RE = re.compile(r"\berror\b", re.IGNORECASE)
+_DETAIL_MAX = 400
+
+
+def failure_detail(output: str) -> str:
+    """The part of a failed step's output that names why it failed.
+
+    The first line saying ``error`` (``LLVM ERROR: …``, ``error: …``), since
+    the tools print warnings before it: ``merge-fdata`` warned about each
+    truncated profile ahead of the ``Disk quota exceeded`` that stopped it,
+    and the last 400 characters started mid-word inside a warning
+    (4.0.1-B1). Without one, the last whole lines that fit.
+    """
+    lines = [ln.strip() for ln in output.strip().splitlines() if ln.strip()]
+    for line in lines:
+        if _ERROR_LINE_RE.search(line):
+            return line[:_DETAIL_MAX]
+    if not lines:
+        return ""
+    tail = [lines[-1][-_DETAIL_MAX:]]  # one overlong line is cut, from its end
+    for line in reversed(lines[:-1]):
+        if len(" / ".join([line, *tail])) > _DETAIL_MAX:
+            break
+        tail.insert(0, line)
+    return " / ".join(tail)
 
 
 # ---------------------------------------------------------------------------
@@ -248,7 +336,9 @@ def training_commands(
     ``ninja -t commands <target>`` lists every command that builds ``target``.
     The C/C++ compiles among them are rewritten to run ``clangxx``, with any
     launcher dropped, the object written to ``out_dir``, and dependency-file
-    flags removed so nothing lands in the build tree. clang's own front-end
+    flags removed so nothing lands in the build tree. A precompiled header is
+    dropped too (:func:`_drop_pch`) while the header it was made from stays
+    included. clang's own front-end
     sources (``/clang/lib/``) come first: they are the template-heavy C++ that
     dominates real compile time, and the code ``libclang-cpp`` exists to run.
     An even sample of at most ``limit`` commands, run with ``cwd=build``.
@@ -277,7 +367,7 @@ def training_commands(
     out: list[list[str]] = []
     for n, argv in enumerate(compiles):
         rewritten = [str(clangxx)]
-        args = iter(argv[1:])
+        args = iter(_drop_pch(argv[1:]))
         for a in args:
             if a in _DEPFILE_FLAG:
                 continue
@@ -290,6 +380,38 @@ def training_commands(
                 continue
             rewritten.append(a)
         out.append(rewritten)
+    return out
+
+
+def _drop_pch(args: list[str]) -> list[str]:
+    """*args* without a precompiled header (``-include-pch <file>``, or
+    CMake's ``-Xclang -include-pch -Xclang <file>``).
+
+    LLVM's CMake builds most libraries with a ``cmake_pch.hxx.pch`` made by
+    Pass 4a's compiler, the staged stage-2 clang, and that file records the
+    builtin headers it read under ``<pgo_staging>/usr/lib/clang``. The
+    staging is removed after the install, so a BOLT run that reuses the tree
+    later (``--bolt-only``, a reused Pass 4a) failed every compile loading
+    one with ``could not find file … referenced by AST file``: 205 of 400
+    on 2026-12-05, under the half that the cycle requires (4.0.1-B3). The PCH is also
+    another compiler's output. CMake includes the header it was made from as
+    well (``-Xclang -include -Xclang cmake_pch.hxx``), which stays: the
+    compile parses it from source, real front-end work for the training.
+    """
+    out: list[str] = []
+    i = 0
+    while i < len(args):
+        if args[i:i + 3] == ["-Xclang", "-include-pch", "-Xclang"]:
+            i += 4
+            continue
+        if args[i] == "-include-pch":
+            i += 2
+            continue
+        if args[i].startswith("-include-pch="):
+            i += 1
+            continue
+        out.append(args[i])
+        i += 1
     return out
 
 

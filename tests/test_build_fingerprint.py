@@ -352,3 +352,32 @@ def test_static_identity_never_executes(tmp_path, monkeypatch):
         raise AssertionError("static_identity executed the compiler")
     monkeypatch.setattr(bf.run, "probe", _boom)
     bf.static_identity(_bin(tmp_path, "usr/bin/clang", b"C", 1))
+
+
+# ---------------------------------------------------------------------------
+# refresh_artifacts: a step that rewrites recorded packages in place (4.0.1-B12)
+# ---------------------------------------------------------------------------
+
+def test_refresh_after_an_in_place_rewrite_hits_again(tmp_path):
+    """BOLT's repackage rewrites the Pass-4a packages after record_build."""
+    art = _artifact(tmp_path, "llvm")
+    cache: dict = {}
+    key = bf.cache_key("build-pgo", "llvm")
+    bf.record_build(cache, key, "fp1", [tmp_path], ["llvm"])
+    art.write_bytes(b"rewritten by BOLT, a different size")
+    assert bf.cache_hit(cache, key, "fp1") is None
+    assert bf.refresh_artifacts(cache, key) is True
+    assert bf.cache_hit(cache, key, "fp1") == [art]
+    assert cache[key]["fingerprint"] == "fp1"
+
+
+def test_refresh_changes_nothing_without_an_entry_or_with_an_artifact_gone(tmp_path):
+    assert bf.refresh_artifacts({}, bf.cache_key("build-pgo", "llvm")) is False
+    art = _artifact(tmp_path, "llvm")
+    cache: dict = {}
+    key = bf.cache_key("build-pgo", "llvm")
+    bf.record_build(cache, key, "fp1", [tmp_path], ["llvm"])
+    before = json.dumps(cache)
+    art.unlink()
+    assert bf.refresh_artifacts(cache, key) is False
+    assert json.dumps(cache) == before

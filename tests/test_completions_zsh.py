@@ -65,7 +65,9 @@ def _listing(line: str, tmp_path: Path) -> list[str]:
         # Wide enough that no row wraps, so a wrapped row cannot pass for a split one.
         fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 100, 200, 0, 0))
         os.write(fd, (
-            f"PS1='> '; fpath=({COMPLETIONS} $fpath); autoload -Uz compinit; "
+            # LISTMAX=0: ask "do you wish to see all" only when the listing
+            # outgrows the window, not past zsh's default of 100 matches.
+            f"PS1='> '; LISTMAX=0; fpath=({COMPLETIONS} $fpath); autoload -Uz compinit; "
             "compinit -u -D; unsetopt beep; print READY$((1+1))\n").encode())
         _read(fd, until=b"READY2", timeout=10)
         os.write(fd, f"{line}\t\t".encode())

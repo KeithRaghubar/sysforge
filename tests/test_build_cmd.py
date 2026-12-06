@@ -224,7 +224,7 @@ def test_gate_legacy_pkgbuild_patch_no_longer_counts_as_opted_in(monkeypatch, tm
 # ---------------------------------------------------------------------------
 
 def _run_build_capture_kwargs(monkeypatch, tmp_path, pkgname, *, force,
-                               packages_toml_text):
+                               packages_toml_text, argv=()):
     """Like _run_build, but captures the kwargs passed to build_and_install
     instead of the targets, so precedence on the three flag kwargs can be
     asserted. Uses a non-repo package so the opt-in gate never blocks."""
@@ -253,8 +253,8 @@ def _run_build_capture_kwargs(monkeypatch, tmp_path, pkgname, *, force,
     pkg_path.write_text(packages_toml_text)
     cfg = {"packages_file": str(pkg_path)}
 
-    args = cli_args("build", pkgname, no_update=True, no_pkg_log=True, no_review=True,
-                    force=force)
+    args = cli_args("build", pkgname, *argv, no_update=True, no_pkg_log=True,
+                    no_review=True, force=force)
     BuildVerb().execute(args, PreCheckResult(ctx={"config": cfg}))
     return captured
 
@@ -277,6 +277,18 @@ def test_build_cache_report_and_persist_log_config_defaults_apply(monkeypatch, t
     )
     assert captured["cache_report"] is True
     assert captured["persist_log"] is True
+
+
+def test_build_no_flags_turn_off_config_defaults(monkeypatch, tmp_path):
+    """4.0.1-B7: with the [build] keys on, a run had no way to turn them off."""
+    captured = _run_build_capture_kwargs(
+        monkeypatch, tmp_path, "neovim-git", force=False,
+        packages_toml_text='[build]\nabi_check = true\ncache_report = true\n'
+                           'persist_log = true\n',
+        argv=("--no-abi-check", "--no-cache-report", "--no-persist-log"),
+    )
+    assert (captured["abi_check"], captured["cache_report"],
+            captured["persist_log"]) == (False, False, False)
 
 
 def test_build_force_ignores_config_default(monkeypatch, tmp_path):

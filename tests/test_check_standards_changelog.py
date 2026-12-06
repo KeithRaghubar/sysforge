@@ -41,9 +41,16 @@ def _load():
 check_standards = _load()
 
 
-def _write_notes(repo: Path, body: str) -> None:
+# The Before/Now labels every accumulator entry carries; added to each entry
+# body unless a test is about the labels themselves.
+_LABELS = "**Before:** w. **Now:** "
+
+
+def _write_notes(repo: Path, body: str, *, labels: bool = True) -> None:
     notes = repo / "docs" / "release-notes"
     notes.mkdir(parents=True)
+    if labels:
+        body = body.replace(".** ", ".** " + _LABELS)
     (notes / "unreleased.md").write_text(body, encoding="utf-8")
 
 
@@ -267,4 +274,41 @@ def test_dev_entry_outside_changed_is_error(tmp_path, section):
 def test_dev_cross_reference_in_release_notes_is_allowed(tmp_path):
     """Only the filing (first) ID decides; a later DEV is a citation."""
     _write_notes(tmp_path, "# t\n\n## Fixed\n\n- **`1.0.0-B1` — a.** found via 1.0.0-DEV1\n")
+    assert check_standards.check_changelog(tmp_path) == []
+
+
+# --- Before/Now labels (an entry says which behaviour each part describes) ---
+
+def test_entry_without_now_is_error(tmp_path):
+    _write_notes(tmp_path, "# t\n\n## Added\n\n- **`1.0.0-F1` — a thing.** It does x.\n",
+                 labels=False)
+    msgs = [f.message for f in check_standards.check_changelog(tmp_path)]
+    assert any("has no `**Now:**`" in m for m in msgs), msgs
+
+
+def test_feature_needs_no_before(tmp_path):
+    _write_notes(tmp_path, "# t\n\n## Added\n\n- **`1.0.0-F1` — a thing.** "
+                           "**Now:** it does x.\n", labels=False)
+    assert check_standards.check_changelog(tmp_path) == []
+
+
+def test_fix_without_before_is_error(tmp_path):
+    _write_notes(tmp_path, "# t\n\n## Fixed\n\n- **`1.0.0-B1` — x works.** "
+                           "**Now:** it works.\n", labels=False)
+    msgs = [f.message for f in check_standards.check_changelog(tmp_path)]
+    assert any("fix with no `**Before:**`" in m for m in msgs), msgs
+
+
+def test_now_before_before_is_error(tmp_path):
+    _write_notes(tmp_path, "# t\n\n## Fixed\n\n- **`1.0.0-B1` — x works.** "
+                           "**Now:** it works. **Before:** it broke.\n", labels=False)
+    msgs = [f.message for f in check_standards.check_changelog(tmp_path)]
+    assert any("must come before" in m for m in msgs), msgs
+
+
+def test_released_notes_need_no_labels(tmp_path):
+    notes = tmp_path / "docs" / "release-notes"
+    notes.mkdir(parents=True)
+    (notes / "v1.0.0.md").write_text("# v1\n\n## Fixed\n\n- **`1.0.0-B1` — a.** it broke.\n",
+                                     encoding="utf-8")
     assert check_standards.check_changelog(tmp_path) == []

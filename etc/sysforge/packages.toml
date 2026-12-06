@@ -118,7 +118,8 @@
 #confirm_plan = true
 #
 # Standing defaults for build-run flags. The matching CLI flags
-# (--abi-check / --cache-report / --persist-log) still win when passed.
+# (--abi-check / --cache-report / --persist-log) still win when passed,
+# and each --no- form turns its setting off for one run.
 # Note: --force ignores these (explicit this-run-only override).
 #
 # abi_check — run post-build ABI check (build verb)

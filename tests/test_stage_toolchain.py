@@ -1526,6 +1526,22 @@ def test_plan_names_training_corpus_reuse_and_post_install(tmp_path, capsys):
     assert "soname-consumers=auto" in post and "bench=on" in post
 
 
+@pytest.mark.parametrize(("flag", "config_on", "want"), [
+    (None, True, "on (reuse_unchanged)"),
+    (False, True, "off (--no-reuse-built"),
+    (True, False, "on (--reuse-built)"),
+    (None, False, "off (every package rebuilds)"),
+])
+def test_plan_reuse_row_follows_the_flag_then_the_config(tmp_path, capsys, flag,
+                                                         config_on, want):
+    """4.0.1-B6: --no-reuse-built wins over reuse_unchanged = true."""
+    from tests.toolchain_helpers import toolchain_cfg
+    text = _plan_text(tmp_path, capsys, reuse_built=flag,
+                      tcfg=toolchain_cfg(compiler="llvm", reuse_unchanged=config_on))
+    line = next(ln for ln in text.splitlines() if "reuse:" in ln)
+    assert want in line, line
+
+
 def test_gcc_plan_omits_llvm_only_rows(tmp_path, capsys):
     """The gcc path builds nothing, so BOLT/corpus/reuse rows are noise there."""
     from tests.toolchain_helpers import toolchain_cfg

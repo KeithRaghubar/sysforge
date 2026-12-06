@@ -12,6 +12,7 @@ mtime and repackages once, and that any failure leaves the tree as built.
 """
 import os
 import shutil
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -69,11 +70,12 @@ def _fake_cycle(monkeypatch, *, train_ok=None, fail_step=None):
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_bytes(b"BOLTED" if "-data" in argv else b"x")
 
-    def run_training(cmds, *, env, cwd):
+    def run_training(cmds, *, env, cwd, workers=None):
         for p in prefixes:
             Path(f"{p}.4242.fdata").write_text("profile")
         prefixes.clear()  # one training round per optimize_in_build call
-        return len(cmds) if train_ok is None else train_ok
+        ok = len(cmds) if train_ok is None else train_ok
+        return ok, Counter({"error: x.h not found": len(cmds) - ok} if ok < len(cmds) else {})
 
     monkeypatch.setattr(_bolt, "run_step", run_step)
     monkeypatch.setattr(tc_bolt, "_run_training", run_training)
@@ -161,6 +163,46 @@ def test_success_replaces_keeping_mtime_and_repackages_once(tmp_path, monkeypatc
     assert calls == [1]
 
 
+def test_the_cycle_works_under_the_build_tree_not_tmp(tmp_path, monkeypatch):
+    """4.0.1-B1: /tmp's per-user tmpfs quota is smaller than the cycle's
+    profiles. Every file the cycle writes is under <build>/sysforge-bolt, a
+    leftover from an interrupted run is cleared first, and the dir is gone
+    after."""
+    build = _tree(tmp_path, monkeypatch)
+    work = build / tc_bolt.WORK_DIR
+    (work / "prof").mkdir(parents=True)
+    (work / "prof" / "stale.fdata.1.fdata").write_text("old")
+    _fake_cycle(monkeypatch)
+    outs = []
+    real = _bolt.run_step
+
+    def spy(argv, **kw):
+        if "-o" in argv:
+            outs.append(Path(argv[argv.index("-o") + 1]))
+        return real(argv, **kw)
+
+    monkeypatch.setattr(_bolt, "run_step", spy)
+    merged_inputs = []
+    real_merge = _bolt.merge_cmd
+    monkeypatch.setattr(_bolt, "merge_cmd", lambda tool, files, out:
+                        merged_inputs.extend(files) or real_merge(tool, files, out))
+    assert tc_bolt.optimize_in_build(
+        _pgo_map(tmp_path), toolchain_cfg(bolt={"enabled": True}), _bolt_opts(),
+        repackage=_repack([]))
+    assert outs and all(work in p.parents for p in outs if p.name != "x.o"), outs
+    assert merged_inputs and all(p.name != "stale.fdata.1.fdata" for p in merged_inputs)
+    assert not work.exists()
+
+
+def test_a_failed_cycle_removes_its_work_dir(tmp_path, monkeypatch):
+    build = _tree(tmp_path, monkeypatch)
+    _fake_cycle(monkeypatch, fail_step="merge")
+    assert not tc_bolt.optimize_in_build(
+        _pgo_map(tmp_path), toolchain_cfg(bolt={"enabled": True}), _bolt_opts(),
+        repackage=_repack([]))
+    assert not (build / tc_bolt.WORK_DIR).exists()
+
+
 def test_libllvm_only_when_opted_in(tmp_path, monkeypatch):
     build = _tree(tmp_path, monkeypatch, libs=("libclang-cpp.so.23.1", "libLLVM.so.23.1"))
     _fake_cycle(monkeypatch)
@@ -173,7 +215,7 @@ def test_libllvm_only_when_opted_in(tmp_path, monkeypatch):
     assert (build / "lib/libLLVM.so.23.1").read_bytes() == b"BOLTED"
 
 
-def test_mostly_failed_training_skips(tmp_path, monkeypatch):
+def test_mostly_failed_training_skips(tmp_path, monkeypatch, capsys):
     build = _tree(tmp_path, monkeypatch)
     _fake_cycle(monkeypatch, train_ok=1)  # 1 of 4 compiles succeeded
     calls = []
@@ -182,6 +224,21 @@ def test_mostly_failed_training_skips(tmp_path, monkeypatch):
         repackage=_repack(calls))
     assert (build / "lib/libclang-cpp.so.23.1").read_bytes() == b"ORIGINAL"
     assert calls == []
+    cap = capsys.readouterr()
+    # 4.0.1-B3: the skip names why, not only how many
+    assert "3 failed with: error: x.h not found" in cap.out + cap.err
+
+
+def test_run_training_counts_failures_by_reason(monkeypatch):
+    import subprocess
+    outs = {"a": (0, ""), "b": (1, "warning: w\nerror: gone.h not found\n"),
+            "c": (1, "error: gone.h not found\n"), "d": (1, "")}
+    monkeypatch.setattr(tc_bolt.run, "probe", lambda argv, **kw:
+                        subprocess.CompletedProcess(argv, outs[argv[0]][0], "",
+                                                    outs[argv[0]][1]))
+    ok, failures = tc_bolt._run_training([["a"], ["b"], ["c"], ["d"]], env={}, cwd=Path("."))
+    assert ok == 1
+    assert failures == Counter({"error: gone.h not found": 2, "exit 1": 1})
 
 
 def test_failed_smoke_test_leaves_the_tree(tmp_path, monkeypatch):
@@ -313,6 +370,8 @@ def _bolt_only_setup(tmp_path, monkeypatch, *, artifact_mtime=MTIME + 10, artifa
         arts.append(art)
     from sysforge.build import makepkg_wrapper
     monkeypatch.setattr(makepkg_wrapper, "_artifacts_for_pkgbuild", lambda d: arts)
+    # The fake tree has no build.ninja; an up-to-date tree is the default here.
+    monkeypatch.setattr(_bolt, "tree_rebuild_reason", lambda build: None)
     entry = {"pkgver": "23.1.3", "pkgrel": "3", "epoch": "0",
              "toolchain_variant": "pgo_llvm",
              "flags_string": f"CC=clang\nBUILDDIR={tmp_path / 'builds'}"}
@@ -344,6 +403,22 @@ def test_bolt_only_refuses_a_tree_without_relocations(tmp_path, monkeypatch):
         tc_bolt.check_bolt_only_tree(pgo_map, entry, libllvm=False)
 
 
+def test_bolt_only_judges_the_kept_original_of_a_bolted_tree(tmp_path, monkeypatch):
+    """4.0.1-B10: after a full run with [bolt] on, the tree holds BOLT output
+    (no relocations); the kept original, which the BOLT step restores, has them."""
+    build, pgo_map, entry = _bolt_only_setup(tmp_path, monkeypatch)
+    lib = build / "lib/libclang-cpp.so.23.1"
+    kept = lib.parent / tc_bolt.PREBOLT_DIR / lib.name
+    kept.parent.mkdir()
+    kept.write_bytes(b"ORIGINAL")
+    os.utime(kept, (MTIME, MTIME))
+    monkeypatch.setattr(_bolt, "has_relocations", lambda p: p == kept)
+    assert tc_bolt.check_bolt_only_tree(pgo_map, entry, libllvm=False) == build.parents[2]
+    monkeypatch.setattr(_bolt, "has_relocations", lambda p: False)
+    with pytest.raises(RuntimeError, match="sysforge-prebolt.*no relocations"):
+        tc_bolt.check_bolt_only_tree(pgo_map, entry, libllvm=False)
+
+
 @pytest.mark.parametrize("kw, match", [
     ({"artifact_mtime": MTIME - 10}, "older than"),
     ({"artifacts": False}, "no built llvm package"),
@@ -360,6 +435,39 @@ def test_bolt_only_refuses_a_missing_tree(tmp_path, monkeypatch):
     shutil.rmtree(build)
     with pytest.raises(RuntimeError, match="no llvm build tree"):
         tc_bolt.check_bolt_only_tree(pgo_map, entry, libllvm=False)
+
+
+def test_bolt_only_refuses_a_tree_whose_compiler_is_gone(tmp_path, monkeypatch):
+    """4.0.1-B5: CMake recorded the stage-2 clang; once the staging is gone,
+    repackaging rebuilds the whole tree with it, so refuse before BOLT."""
+    build, pgo_map, entry = _bolt_only_setup(tmp_path, monkeypatch)
+    (build / "CMakeCache.txt").write_text(
+        "CMAKE_CXX_COMPILER:FILEPATH=/var/tmp/gone-stage2/usr/bin/clang++\n")
+    with pytest.raises(RuntimeError, match=r"built by /var/tmp/gone-stage2/usr/bin/clang\+\+, "
+                                           r"which is gone"):
+        tc_bolt.check_bolt_only_tree(pgo_map, entry, libllvm=False)
+
+
+def test_bolt_only_refuses_a_tree_ninja_would_rebuild(tmp_path, monkeypatch):
+    """4.0.1-B9: Pass 4a built by the installed clang (profile reused), whose
+    headers the install then replaced: the compiler exists, but repackaging
+    would still rebuild the whole tree."""
+    build, pgo_map, entry = _bolt_only_setup(tmp_path, monkeypatch)
+    monkeypatch.setattr(_bolt, "tree_rebuild_reason", lambda b: (
+        "9538 build step(s) are out of date; /usr/lib/clang/23/include/stddef.h "
+        "changed after it was built"))
+    with pytest.raises(RuntimeError, match=r"would rebuild it \(9538 build step.*stddef\.h"
+                                           r".*--no-reuse-built"):
+        tc_bolt.check_bolt_only_tree(pgo_map, entry, libllvm=False)
+
+
+def test_bolt_only_accepts_a_tree_whose_compiler_exists(tmp_path, monkeypatch):
+    build, pgo_map, entry = _bolt_only_setup(tmp_path, monkeypatch)
+    cxx = tmp_path / "stage2/usr/bin/clang++"
+    cxx.parent.mkdir(parents=True)
+    cxx.write_text("")
+    (build / "CMakeCache.txt").write_text(f"CMAKE_CXX_COMPILER:FILEPATH={cxx}\n")
+    assert tc_bolt.check_bolt_only_tree(pgo_map, entry, libllvm=False) == build.parents[2]
 
 
 def test_last_pgo_build_check_names_the_flag_asking(tmp_path, monkeypatch):
@@ -432,3 +540,121 @@ def test_failed_repackage_records_nothing(tmp_path, monkeypatch):
             _pgo_map(tmp_path), toolchain_cfg(bolt={"enabled": True}), opts,
             repackage=_repack([], raises=RuntimeError("makepkg failed")))
     assert BuildState(state).get("clang")["build_mode"] == "source_built"
+
+
+# ---------------------------------------------------------------------------
+# The [build] throttle reaches the cycle's own subprocesses (4.0.1-B4)
+# ---------------------------------------------------------------------------
+
+def _throttle(monkeypatch, *, set_property_rc=0, **kw):
+    import subprocess
+
+    from sysforge.primitives import build_throttle
+    monkeypatch.setattr(build_throttle, "resolve_throttle",
+                        lambda *a, **k: build_throttle.BuildThrottle(**kw))
+    monkeypatch.setattr(build_throttle.shutil, "which", lambda n: f"/usr/bin/{n}")
+    monkeypatch.setattr(tc_bolt.shutil, "which", lambda n: f"/usr/bin/{n}")
+    calls = []
+
+    def probe(argv, **k):
+        calls.append(argv)
+        rc = set_property_rc if "set-property" in argv else 0
+        return subprocess.CompletedProcess(argv, rc, "", "Access denied" if rc else "")
+    monkeypatch.setattr(tc_bolt.run, "probe", probe)
+    return calls
+
+
+def test_throttled_without_ceilings_is_nice_ionice_and_jobs(monkeypatch):
+    calls = _throttle(monkeypatch, nice=19, ionice="idle", jobs=6)
+    with tc_bolt._throttled() as t:
+        assert t.prefix == ["nice", "-n", "19", "ionice", "-c", "3"]
+        assert t.workers == 6
+    assert calls == []  # no slice to set up or tear down
+
+
+def test_throttled_ceilings_bound_the_cycle_on_one_slice(monkeypatch):
+    calls = _throttle(monkeypatch, nice=19, cpu_quota="1440%")
+    with tc_bolt._throttled() as t:
+        slice_arg = next(a for a in t.prefix if a.startswith("--slice="))
+        slice_name = slice_arg.split("=", 1)[1]
+        assert t.prefix[:4] == ["systemd-run", "--user", "--scope", "--quiet"]
+        assert t.prefix[-3:] == ["nice", "-n", "19"]
+        assert calls == [["systemctl", "--user", "set-property", "--runtime",
+                          slice_name, "CPUQuota=1440%"]]
+    assert calls[1:] == [["systemctl", "--user", "stop", slice_name],
+                         ["systemctl", "--user", "revert", slice_name]]
+
+
+def test_throttled_ceiling_refused_falls_back_to_nice(monkeypatch, capsys):
+    calls = _throttle(monkeypatch, nice=19, cpu_quota="1440%", set_property_rc=1)
+    with tc_bolt._throttled() as t:
+        assert t.prefix == ["nice", "-n", "19"]
+    assert len(calls) == 1  # nothing to tear down
+    cap = capsys.readouterr()
+    assert "could not apply CPUQuota=1440% (Access denied)" in cap.out + cap.err
+
+
+def test_the_cycle_runs_every_subprocess_behind_the_throttle(tmp_path, monkeypatch):
+    build = _tree(tmp_path, monkeypatch)
+    seen, workers_seen = [], []
+    real_step = _bolt.run_step
+
+    _fake_cycle(monkeypatch)
+    faked_step, faked_train = _bolt.run_step, tc_bolt._run_training
+
+    def step(argv, **kw):
+        seen.append(argv)
+        assert argv[:3] == ["nice", "-n", "19"], argv
+        return faked_step(argv[3:], **kw)
+
+    def train(cmds, *, env, cwd, workers=None):
+        workers_seen.append(workers)
+        assert all(c[:3] == ["nice", "-n", "19"] for c in cmds)
+        return faked_train([c[3:] for c in cmds], env=env, cwd=cwd)
+
+    monkeypatch.setattr(_bolt, "run_step", step)
+    monkeypatch.setattr(tc_bolt, "_run_training", train)
+    from sysforge.primitives import build_throttle
+    monkeypatch.setattr(build_throttle, "resolve_throttle",
+                        lambda *a, **k: build_throttle.BuildThrottle(nice=19, jobs=3))
+    monkeypatch.setattr(build_throttle.shutil, "which", lambda n: f"/usr/bin/{n}")
+    assert tc_bolt.optimize_in_build(
+        _pgo_map(tmp_path), toolchain_cfg(bolt={"enabled": True}), _bolt_opts(),
+        repackage=_repack([]))
+    # instrument, merge, optimize, smoke
+    assert len(seen) == 4 and workers_seen == [3]
+    assert real_step is not None and build.exists()
+
+
+# --- the run's BOLT outcome, for the end-of-run summary (4.0.1-B9) ---------
+
+def test_success_records_the_outcome_for_the_summary(tmp_path, monkeypatch):
+    _tree(tmp_path, monkeypatch)
+    _fake_cycle(monkeypatch)
+    _, opts = _stamp_setup(tmp_path, monkeypatch)
+    assert tc_bolt.optimize_in_build(
+        _pgo_map(tmp_path), toolchain_cfg(bolt={"enabled": True}), opts,
+        repackage=_repack([]))
+    assert tc_bolt.outcome() == (
+        f"libclang-cpp.so.23.1 rewritten (clang recorded {_bolt.BUILD_MODE})")
+
+
+def test_a_skip_records_its_reason_and_off_records_nothing(tmp_path, monkeypatch):
+    from sysforge.primitives import pacman
+    monkeypatch.setattr(pacman, "get_builddir", lambda: tmp_path / "nothing")
+    tc_bolt.optimize_in_build(_pgo_map(tmp_path), toolchain_cfg(), _bolt_opts(),
+                              repackage=_repack([]))
+    assert tc_bolt.outcome() is None
+    tc_bolt.optimize_in_build(_pgo_map(tmp_path), toolchain_cfg(bolt={"enabled": True}),
+                              _bolt_opts(), repackage=_repack([]))
+    assert tc_bolt.outcome().startswith("skipped: no llvm build tree found for ")
+
+
+def test_the_stage_summary_carries_the_bolt_outcome(monkeypatch):
+    from sysforge.pipeline.stages.toolchain import ToolchainStage
+    stage = ToolchainStage()
+    monkeypatch.setattr(stage, "_identity_before", None)
+    assert stage.change_extras({}, None, _bolt_opts()) == []
+    tc_bolt.record_outcome("libclang-cpp.so.23.1 rewritten")
+    [block] = stage.change_extras({}, None, _bolt_opts())
+    assert (block.label, block.lines) == ("BOLT:", ["libclang-cpp.so.23.1 rewritten"])

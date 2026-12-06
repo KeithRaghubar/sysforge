@@ -230,11 +230,19 @@ Best practices:
   bump it is incompatible and gets regenerated. Force a fresh one any time with
   `--rebuild-profdata`.
 - **If a late package fails**, rerun with `--reuse-built` to skip re-optimizing the packages
-  that already succeeded.
+  that already succeeded. If you set `reuse_unchanged = true` to make that the default,
+  `--no-reuse-built` rebuilds everything for one run.
 - **Other LLVM packages are replaced too.** The repos build clang, lld, lldb, libclc and the
   rest from one `llvm` package, so the toolchain build produces all of them. SysForge
   installs the ones you configured plus any of the others you already have (lldb, for
   example), so they all match the new libLLVM. Ones you never installed are left out.
+- **No man pages by default.** The first three passes build only what the next one needs, so
+  they skip LLVM's documentation, its unit-test programs and its test suite. The final pass
+  skips the documentation too unless you ask for it, so the installed clang, llvm, lld, lldb
+  and polly come without man pages (`clang --help` still works). To keep them:
+  ```toml
+  build_docs = true
+  ```
 
 ### Did it help?
 
@@ -547,12 +555,16 @@ enabled = true
 It runs during `sysforge run toolchain`, right after the optimized LLVM is built: SysForge
 compiles a sample of LLVM's own source with an instrumented copy of clang's libraries,
 rewrites them from that profile, checks the result still compiles, and packages it. If any
-step fails, you get a warning and the toolchain installs without BOLT. It rewrites
+step fails, you get a warning and the toolchain installs without BOLT. Its working files,
+which can outgrow what `/tmp` lets one user store, go in LLVM's build directory and are
+deleted when it finishes. It rewrites
 `libclang-cpp`; add `libllvm = true` to rewrite `libLLVM` too, which every program that
 uses LLVM loads, so it is off by default. It needs the LLVM packages as the repos build
 them now (one `llvm` package), and it does not need `perf`. The build plan printed before
 the build starts (and by `--dry-run`) has a `bolt:` row showing which libraries it will
-rewrite, or why it won't run.
+rewrite, or why it won't run. The summary at the end of the run has a `BOLT:` line saying
+whether it applied: rewritten, already applied (a run that reused last run's BOLTed
+packages), or skipped with the reason.
 
 To try BOLT again without rebuilding LLVM (after changing `training_workload`, say, or
 when a run skipped it), run:
@@ -563,9 +575,15 @@ sysforge run toolchain --bolt-only
 
 It rewrites the build that the last `run toolchain` left in your build directory,
 repackages llvm, and installs through the same checks as a full run, in minutes rather
-than an hour. It works even if `[bolt] enabled` is off. It refuses when that build isn't
-the finished optimized build of the version you have checked out (for example after an
-interrupted run); run `sysforge run toolchain` first. SysForge keeps the original
+than an hour. It needs that build to be exactly as it was built, because repackaging
+rebuilds anything that has changed under it. That holds after a full four-pass run with
+`[bolt] enabled` on, which keeps the compiler the build was made with. It does not hold after
+a run that reused your existing profile: that build was made by your installed clang, and
+installing the new toolchain replaces it. In that case run
+`sysforge run toolchain --no-reuse-built` with `[bolt] enabled` on, which rebuilds the
+optimized LLVM and BOLTs it in the same run. `--bolt-only` refuses, saying why, when the
+build would be rebuilt, or isn't the finished optimized build of the version you have
+checked out (for example after an interrupted run). SysForge keeps the original
 libraries next to the build, so running `--bolt-only` again always starts from them. If
 BOLT can't run, nothing is installed.
 

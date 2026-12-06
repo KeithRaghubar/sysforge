@@ -19,6 +19,7 @@ import argparse
 import os
 from pathlib import Path
 
+from sysforge.primitives.sleep_inhibit import WHAT_SLEEP
 from sysforge.primitives.config import load_config
 from sysforge.primitives.profile import TOOLCHAIN_CHOICES
 from sysforge.build.makepkg_wrapper import expand_makepkg_flags
@@ -65,6 +66,7 @@ class _RunVerbBase(Verb):
 
 class RunPipelineVerb(_RunVerbBase):
     name = "run-pipeline"
+    inhibit = WHAT_SLEEP  # hours of build: no idle-suspend (4.0.0-F1)
 
     @classmethod
     def run_log_name(cls) -> str | None:
@@ -200,6 +202,7 @@ class RunReconfigureVerb(_RunVerbBase):
 
 class RunToolchainVerb(_RunVerbBase):
     name = "run-toolchain"
+    inhibit = WHAT_SLEEP  # hours of build: no idle-suspend (4.0.0-F1)
     makepkg_bearing = True
 
     @classmethod
@@ -228,19 +231,23 @@ class RunToolchainVerb(_RunVerbBase):
             help="Override state directory.")
         p.add_argument("--rebuild-profdata", action="store_true", dest="rebuild_profdata",
             help="Force a full 4-pass PGO build even if compatible profdata already exists.")
-        p.add_argument("--reuse-built", action="store_true", dest="reuse_built",
-            help="Skip rebuilding a Pass-3 PGO package whose inputs are unchanged "
-                 "(PKGBUILD, source commit, profdata, flags, compiler, dep versions) "
-                 "and whose built artifact is still on disk. Lets a rerun after a "
-                 "late-package failure reuse the already-optimized llvm/llvm-libs "
-                 "instead of rebuilding them. Opt-in; overrides toolchain.toml "
-                 "reuse_unchanged. Any input change or missing artifact rebuilds.")
+        p.add_argument("--reuse-built", action=argparse.BooleanOptionalAction,
+            default=None, dest="reuse_built",
+            help="Skip rebuilding a final-pass (Pass 4) PGO package whose inputs "
+                 "are unchanged (PKGBUILD, source commit, profdata, flags, "
+                 "compiler, dep versions) and whose built artifact is still on "
+                 "disk, e.g. to rerun after a late-package failure without "
+                 "rebuilding llvm. Default: toolchain.toml reuse_unchanged. "
+                 "--no-reuse-built rebuilds everything this run even when "
+                 "reuse_unchanged = true.")
         p.add_argument("--bolt-only", action="store_true", dest="bolt_only",
             help="Build nothing: BOLT the llvm build tree the last run left, "
                  "repackage llvm, then audit, install and verify as usual. "
                  "Refuses unless that tree is the last Pass-4a build of the "
-                 "PKGBUILD's version. Runs even with [bolt] enabled = false; the "
-                 "other [bolt] keys apply. Implies --no-update.")
+                 "PKGBUILD's version and repackaging it would rebuild nothing: true "
+                 "after a full 4-pass run with [bolt] enabled, not after one that "
+                 "reused the profile (use --no-reuse-built with [bolt] enabled "
+                 "then). The other [bolt] keys apply. Implies --no-update.")
         p.add_argument("--install-only", action="store_true", dest="install_only",
             help="Build nothing: install the packages the last run built (e.g. "
                  "after an install step failed or its sudo prompt timed out), "
@@ -342,7 +349,7 @@ class RunToolchainVerb(_RunVerbBase):
             allow_version_skew=getattr(args, "allow_version_skew", False),
             allow_low_build_space=getattr(args, "allow_low_build_space", False),
             rebuild_soname_consumers=getattr(args, "rebuild_soname_consumers", None),
-            reuse_built=getattr(args, "reuse_built", False),
+            reuse_built=getattr(args, "reuse_built", None),
             bolt_only=getattr(args, "bolt_only", False),
             install_only=getattr(args, "install_only", False),
         )
@@ -352,6 +359,7 @@ class RunToolchainVerb(_RunVerbBase):
 
 class RunPackagesVerb(_RunVerbBase):
     name = "run-packages"
+    inhibit = WHAT_SLEEP  # hours of build: no idle-suspend (4.0.0-F1)
     makepkg_bearing = True
 
     @classmethod
@@ -406,6 +414,7 @@ class RunPackagesVerb(_RunVerbBase):
 
 class RunKernelVerb(_RunVerbBase):
     name = "run-kernel"
+    inhibit = WHAT_SLEEP  # hours of build: no idle-suspend (4.0.0-F1)
     makepkg_bearing = True
 
     @classmethod

@@ -119,7 +119,8 @@ these choices (confirmation, review, AUR, build sandbox) and saves the ones you 
 
 To stop sysforge asking anything at all, even at a terminal (an overnight `update` left
 running, an `ssh -t` script), pass `--unattended`, or set `unattended = true` under `[ui]` in
-`sysforge.toml` (`SYSFORGE_UNATTENDED=0` gets the questions back for one run). Every question
+`sysforge.toml` (`--no-unattended` or `SYSFORGE_UNATTENDED=0` gets the questions back for one
+run). Every question
 then gets the answer it would get with no terminal: an unreviewed change is refused, no PGP key
 is imported, `update` goes ahead without asking `Proceed?`, and a removal refuses unless you
 pass `--yes`. Apart from the plan question, which only confirms what you asked for, it never

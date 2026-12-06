@@ -1072,3 +1072,272 @@ def test_bolt_only_failed_authenticate_stops_before_the_bolt(tmp_path, monkeypat
          pytest.raises(RuntimeError, match="sudo was not authorized"):
         pgo.bolt_only({"llvm": llvm, "clang": llvm}, {}, {}, tmp_path / "store",
                       options, tcfg=toolchain_cfg())
+
+
+# ---------------------------------------------------------------------------
+# 4.0.0-F3: intermediate passes build no docs or tests and skip check()
+# ---------------------------------------------------------------------------
+
+def _optimize_llvm_calls(call_log):
+    """Pass 4a: the llvm PKGBUILD built with LLVM_PROFDATA_FILE (4.0.0-B12)."""
+    return [c for c in call_log if (c["llvm_pgo"] or ("",))[0] == "use"]
+
+
+def test_pgo_intermediate_passes_skip_docs_tests_and_check(tmp_path):
+    """Passes 1 to 3 install nothing, so the man pages, the unittest binaries
+    and the lit suite they used to build or run three times over are waste."""
+    call_log = _run_pgo(tmp_path, pgo_pkgs=["llvm"], non_pgo_pkgs=["compiler-rt"])
+    intermediate = (_instrument_calls(call_log) + _bootstrap_calls(call_log)
+                    + _train_calls(call_log))
+    assert _instrument_calls(call_log) and _bootstrap_calls(call_log) and _train_calls(call_log)
+    for call in intermediate:
+        assert "--nocheck" in call["flags"], call["pkgbuild"]
+        assert set(call["llvm_skip"]) == {"docs", "tests"}, call["pkgbuild"]
+
+
+def test_pgo_final_pass_skips_docs_only_by_default(tmp_path):
+    """Pass 4a keeps its tests (check() builds them when BUILDENV runs it) and
+    drops the man pages unless build_docs is on."""
+    call_log = _run_pgo(tmp_path, pgo_pkgs=["llvm"], non_pgo_pkgs=["compiler-rt"])
+    final = _optimize_llvm_calls(call_log)
+    assert final
+    for call in final:
+        assert call["llvm_skip"] == ("docs",)
+        assert "--nocheck" not in call["flags"]
+    # 4b/4c build installed packages too: nothing is skipped there.
+    for call in _build_calls(call_log):
+        assert call["llvm_skip"] == ()
+        assert "--nocheck" not in call["flags"]
+
+
+def test_pgo_final_pass_builds_docs_with_build_docs(tmp_path):
+    call_log = _run_pgo(tmp_path, pgo_pkgs=["llvm"], non_pgo_pkgs=["compiler-rt"],
+                        toml_extra="build_docs = true\n")
+    final = _optimize_llvm_calls(call_log)
+    assert final
+    for call in final:
+        assert call["llvm_skip"] == ()
+    # The intermediate passes skip docs regardless of the key.
+    for call in _instrument_calls(call_log):
+        assert "docs" in call["llvm_skip"]
+
+
+def test_toolchain_config_build_docs_defaults_off():
+    from sysforge.pipeline.stages.toolchain.config import ToolchainConfig
+    assert ToolchainConfig.from_toml({}).build_docs is False
+    assert ToolchainConfig.from_toml({"build_docs": True}).build_docs is True
+
+
+def _run_reused_4a_bolt(tmp_path, *, libs_mode="source_built", libs_pkgbase="llvm",
+                        check=None):
+    """A PGO run whose Pass 4a is reused: build_pass reports no build root.
+    Returns (roots optimize_in_build got, check_bolt_only_tree calls)."""
+    from tests.toolchain_helpers import toolchain_cfg
+    builds = tmp_path / "builds"
+    llvm = make_pkgbuild(builds, "llvm")
+    pgo_store = tmp_path / "pgo_store"
+    pgo_store.mkdir()
+    profdata = pgo_store / "clang.profdata"
+    profdata.write_bytes(b"fake")
+    options = make_options(dry_run=False, rebuild_profdata=False,
+                           state_dir=tmp_path / "state")
+    roots, checks = [], []
+
+    class FakeState:
+        def __init__(self, state_dir):
+            pass
+
+        # Real state: every member names its pkgbase, and BOLT stamps the
+        # member carrying libclang-cpp (clang-libs today, 4.0.1-B9).
+        _entries = {"llvm": {"toolchain_variant": "pgo_llvm"},
+                    "clang": {"pkgbase": "llvm", "build_mode": "source_built"},
+                    "clang-libs": {"pkgbase": libs_pkgbase, "build_mode": libs_mode}}
+
+        def get(self, name):
+            return self._entries.get(name)
+
+        def all_packages(self):
+            return dict(self._entries)
+
+    def fake_check(pgo_map, entry, *, libllvm, flag):
+        checks.append((entry, flag))
+        if check is not None:
+            return check()
+        return builds / "recorded-llvm"
+
+    def fake_optimize(pgo_map, tcfg, options, *, repackage, build_root=None):
+        roots.append(build_root)
+        return True
+
+    T = "sysforge.pipeline.stages.toolchain."
+    with patch(T + "profdata.validate_pgo_environment"), \
+         patch(T + "profdata.check_existing_profdata", return_value=("ready", str(profdata))), \
+         patch(T + "pgo.pgo_confirm"), \
+         patch(T + "passes.build_pass", return_value={}), \
+         patch(T + "bolt.check_bolt_only_tree", side_effect=fake_check), \
+         patch(T + "bolt.optimize_in_build", side_effect=fake_optimize), \
+         patch("sysforge.primitives.build_state.BuildState", FakeState), \
+         patch(T + "profdata.extract_built_to_staging"), \
+         patch(T + "profdata.assert_staging_has_llvm_cmake"), \
+         patch(T + "profdata.remove_staging"), \
+         patch("subprocess.run", return_value=MagicMock(returncode=0, stderr="")):
+        build_llvm_pgo_inner(
+            {"llvm": llvm, "clang": llvm}, {}, {},
+            tmp_path / "stage1", tmp_path / "stage2", tmp_path / "stage3", pgo_store,
+            options, tcfg=toolchain_cfg(bolt={"enabled": True}),
+        )
+    return roots, checks
+
+
+def test_a_reused_4a_bolts_the_tree_its_record_names(tmp_path):
+    """4.0.1-B1: a reused 4a reports no build root, and the system BUILDDIR
+    fallback missed the profile's tree. The record's BUILDDIR is checked the
+    --bolt-only way and BOLT runs on it."""
+    roots, checks = _run_reused_4a_bolt(tmp_path)
+    assert [flag for _, flag in checks] == ["reused Pass 4a"]
+    assert checks[0][0] == {"toolchain_variant": "pgo_llvm"}  # llvm's record
+    assert roots == [tmp_path / "builds" / "recorded-llvm"]
+
+
+def test_a_reused_4a_already_bolted_is_left_alone(tmp_path, capsys):
+    """4.0.1-B9: BOLT stamps clang-libs, not clang, so B2's check on clang
+    never fired and an already-BOLTed reuse went on to the tree check."""
+    from sysforge.pipeline.stages.toolchain import bolt
+    roots, checks = _run_reused_4a_bolt(tmp_path, libs_mode="bolt_llvm")
+    assert roots == [] and checks == []
+    cap = capsys.readouterr()
+    assert "already BOLT output" in cap.out + cap.err
+    assert bolt.outcome() == "already applied (clang-libs, reused from the last run)"
+
+
+def test_a_bolted_package_of_another_pkgbase_does_not_count(tmp_path):
+    """Only the llvm pkgbase's members say whether the reused packages are BOLT
+    output: an entry with another pkgbase is someone else's build."""
+    _, checks = _run_reused_4a_bolt(tmp_path, libs_mode="bolt_llvm",
+                                    libs_pkgbase="llvm-git")
+    assert [flag for _, flag in checks] == ["reused Pass 4a"]  # went on to the tree check
+
+
+def test_a_reused_4a_whose_tree_fails_the_check_installs_un_bolted(tmp_path, capsys):
+    def refuse():
+        raise RuntimeError("[BOLT] reused Pass 4a: no llvm build tree found for x")
+    roots, _ = _run_reused_4a_bolt(tmp_path, check=refuse)
+    assert roots == []
+    err = capsys.readouterr()
+    assert "no llvm build tree found for x. The PGO toolchain installs un-BOLTed." in (
+        err.out + err.err)
+    from sysforge.pipeline.stages.toolchain import bolt
+    assert bolt.outcome() == "skipped: reused Pass 4a: no llvm build tree found for x"
+
+
+@pytest.mark.parametrize("bolt_on", [False, True])
+def test_a_verified_install_keeps_stage2_only_for_bolt(tmp_path, monkeypatch, bolt_on):
+    """4.0.1-B5: stage2 is the Pass-4a tree's compiler. Removing it after the
+    install made any later repackage (--bolt-only, BOLT on a reused Pass 4a)
+    rebuild the whole tree with a compiler that is gone, so with [bolt]
+    enabled it stays until the next 4-pass run purges it. stage3 always goes."""
+    from sysforge.pipeline.stages.toolchain import profdata
+    removed = []
+    monkeypatch.setattr(profdata, "remove_staging",
+                        lambda path, dry_run: removed.append(Path(path).name))
+    with patch("sysforge.pipeline.stages.toolchain.bolt.optimize_in_build",
+               return_value=False):
+        _run_pgo(tmp_path, pgo_pkgs=["llvm"],
+                 toml_extra="[bolt]\nenabled = true\n" if bolt_on else "")
+    assert "staging3" in removed
+    assert ("staging" in removed) is (not bolt_on)
+
+
+# ---------------------------------------------------------------------------
+# 4.0.1-B12: BOLT's repackage keeps the 4a reuse record valid
+# ---------------------------------------------------------------------------
+
+def _seed_4a_record(pgo_store: Path) -> tuple[Path, Path, str]:
+    """A recorded Pass-4a build of llvm, as the 4a build pass leaves it."""
+    from sysforge.primitives import build_fingerprint as bf
+    from sysforge.pipeline.stages.toolchain import reuse
+    pkgdest = pgo_store.parent / "pkgdest"
+    pkgdest.mkdir()
+    art = pkgdest / "llvm-23.1.5-1-x86_64.pkg.tar"
+    art.write_bytes(b"4a package")
+    cache_file = reuse.reuse_cache_path(pgo_store)
+    cache_file.parent.mkdir(parents=True)
+    cache: dict = {}
+    key = bf.cache_key("build-pgo", "llvm")
+    bf.record_build(cache, key, "fp-4a", [pkgdest], ["llvm"])
+    bf.save_cache(cache_file, cache)
+    return art, cache_file, key
+
+
+def _rewrite(art: Path) -> None:
+    art.write_bytes(b"repackaged after BOLT, a different size")
+
+
+def test_a_full_run_bolt_keeps_the_4a_record_reusable(tmp_path):
+    from sysforge.primitives import build_fingerprint as bf
+    from tests.toolchain_helpers import toolchain_cfg
+    builds = tmp_path / "builds"
+    llvm = make_pkgbuild(builds, "llvm")
+    pgo_store = tmp_path / "pgo_store"
+    pgo_store.mkdir()
+    profdata = pgo_store / "clang.profdata"
+    profdata.write_bytes(b"fake")
+    art, cache_file, key = _seed_4a_record(pgo_store)
+    options = make_options(dry_run=False, rebuild_profdata=False,
+                           state_dir=tmp_path / "state")
+
+    def fake_build_pass(label, pkgbuild_map, options, **kw):
+        if kw.get("build_roots") is not None:
+            kw["build_roots"][llvm.parent] = builds / "root-llvm"
+            return {"llvm": "fp-4a"}
+        return {}
+
+    def fake_optimize(pgo_map, tcfg, options, *, repackage, build_root=None):
+        _rewrite(art)
+        return True
+
+    T = "sysforge.pipeline.stages.toolchain."
+    with patch(T + "profdata.validate_pgo_environment"), \
+         patch(T + "profdata.check_existing_profdata", return_value=("ready", str(profdata))), \
+         patch(T + "pgo.pgo_confirm"), \
+         patch(T + "passes.build_pass", side_effect=fake_build_pass), \
+         patch(T + "bolt.optimize_in_build", side_effect=fake_optimize), \
+         patch(T + "profdata.extract_built_to_staging"), \
+         patch(T + "profdata.assert_staging_has_llvm_cmake"), \
+         patch(T + "profdata.remove_staging"), \
+         patch("subprocess.run", return_value=MagicMock(returncode=0, stderr="")):
+        build_llvm_pgo_inner(
+            {"llvm": llvm, "clang": llvm}, {}, {},
+            tmp_path / "stage1", tmp_path / "stage2", tmp_path / "stage3", pgo_store,
+            options, tcfg=toolchain_cfg(bolt={"enabled": True}),
+        )
+
+    assert bf.cache_hit(bf.load_cache(cache_file), key, "fp-4a") == [art]
+
+
+@pytest.mark.parametrize("config_bolt, refreshed", [(True, True), (False, False)])
+def test_bolt_only_refreshes_the_4a_record_only_when_the_config_has_bolt_on(
+        tmp_path, monkeypatch, config_bolt, refreshed):
+    """With [bolt] off in the config, the record's fingerprint describes the
+    un-BOLTed packages, so it must keep missing after a forced --bolt-only."""
+    from sysforge.pipeline.stages.toolchain import pgo
+    from sysforge.primitives import build_fingerprint as bf
+    from sysforge.primitives import sudo_session
+    from tests.toolchain_helpers import toolchain_cfg
+    import contextlib
+    llvm = make_pkgbuild(tmp_path / "builds", "llvm")
+    pgo_store = tmp_path / "pgo_store"
+    pgo_store.mkdir()
+    art, cache_file, key = _seed_4a_record(pgo_store)
+    monkeypatch.setattr(sudo_session, "authenticate", lambda: True)
+    monkeypatch.setattr(sudo_session, "keepalive",
+                        lambda **k: contextlib.nullcontext())
+    options = make_options(dry_run=False, state_dir=tmp_path / "state")
+    T = "sysforge.pipeline.stages.toolchain."
+    with patch(T + "bolt.check_bolt_only_tree", return_value=None), \
+         patch(T + "bolt.optimize_in_build",
+               side_effect=lambda *a, **k: _rewrite(art) or True):
+        pgo.bolt_only({"llvm": llvm, "clang": llvm}, {}, {}, pgo_store,
+                      options, tcfg=toolchain_cfg(bolt={"enabled": config_bolt}))
+    hit = bf.cache_hit(bf.load_cache(cache_file), key, "fp-4a")
+    assert (hit == [art]) is refreshed

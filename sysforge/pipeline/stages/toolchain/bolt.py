@@ -24,10 +24,11 @@ failure mode — the four PGO passes are one interdependent sequence, while this
 either improves the result or is skipped.
 """
 import contextlib
+import dataclasses
 import os
 import shutil
-import tempfile
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Generator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -35,6 +36,7 @@ from sysforge.pipeline.stages.toolchain import config
 
 from sysforge import log
 from sysforge.primitives import bolt as _bolt
+from sysforge.primitives import build_throttle
 from sysforge.primitives import fs_provision
 from sysforge.primitives import run
 
@@ -58,13 +60,24 @@ def _store(tcfg: "config.ToolchainConfig") -> Path:
     return _bolt.resolve_store(tcfg.raw)
 
 
-def _run_training(cmds: list[list[str]], *, env: dict, cwd: Path) -> int:
-    """Run the training compiles in parallel; return how many succeeded."""
-    def one(argv: list[str]) -> bool:
-        return run.probe(argv, env=env, cwd=cwd).returncode == 0
+def _run_training(cmds: list[list[str]], *, env: dict, cwd: Path,
+                  workers: int | None = None) -> tuple[int, Counter[str]]:
+    """Run the training compiles in parallel.
 
-    with ThreadPoolExecutor(max_workers=os.cpu_count() or 1) as pool:
-        return sum(pool.map(one, cmds))
+    Returns how many succeeded and, for the rest, how often each failure
+    reason (``bolt.failure_detail`` of its output) came up, so a failed
+    training names why instead of only how many (4.0.1-B3).
+    """
+    def one(argv: list[str]) -> str | None:
+        result = run.probe(argv, env=env, cwd=cwd)
+        if result.returncode == 0:
+            return None
+        return _bolt.failure_detail(result.stderr or result.stdout or "") or (
+            f"exit {result.returncode}")
+
+    with ThreadPoolExecutor(max_workers=workers or os.cpu_count() or 1) as pool:
+        outcomes = list(pool.map(one, cmds))
+    return outcomes.count(None), Counter(o for o in outcomes if o is not None)
 
 
 def _mirror_symlinks(lib_dir: Path, target: Path, into: Path) -> None:
@@ -76,9 +89,60 @@ def _mirror_symlinks(lib_dir: Path, target: Path, into: Path) -> None:
                 (into / link.name).symlink_to(target.name)
 
 
-def _cycle(build: Path, targets: list[Path], workload: str, td: Path) -> dict[Path, Path]:
+@dataclasses.dataclass(frozen=True)
+class _Throttle:
+    prefix: list[str]
+    workers: int | None
+
+
+@contextlib.contextmanager
+def _throttled() -> Generator[_Throttle]:
+    """The ``[build]`` throttle for the BOLT cycle's own subprocesses.
+
+    makepkg gets the throttle through its wrapper, but the cycle runs
+    ``llvm-bolt``, ``merge-fdata`` and the training compiles itself, so they
+    ran at full priority with one compile per CPU (4.0.1-B4). Here ``nice``
+    and ``ionice`` prefix every command, ``jobs`` sets how many training
+    compiles run at once, and the hard ceilings (``cpu_quota``,
+    ``mem_limit``) go on one transient ``--user`` slice that each command's
+    scope joins, so they bound the cycle as a whole rather than each compile.
+    Best-effort like the rest of the throttle: a ceiling that cannot be set
+    warns and the cycle runs under nice/ionice alone.
+    """
+    throttle = build_throttle.resolve_throttle(None)
+    front = build_throttle.wrapper_argv(throttle, scope=False)
+    props = build_throttle.cgroup_properties(throttle)
+    if not props:
+        yield _Throttle(front, throttle.jobs)
+        return
+    slice_name = f"sysforge-bolt-{os.getpid()}.slice"
+    tools = shutil.which("systemd-run") and shutil.which("systemctl")
+    result = run.probe(["systemctl", "--user", "set-property", "--runtime", slice_name,
+                        *props]) if tools else None
+    if result is None or result.returncode != 0:
+        why = (result.stderr or "").strip() if result is not None else "systemd-run not found"
+        _log.warn(f"[BOLT] could not apply {' '.join(props)} ({why}): the cycle runs "
+                  "under nice/ionice only")
+        yield _Throttle(front, throttle.jobs)
+        return
+    _log.info(f"[BOLT] throttled: {' '.join(props)} on {slice_name}")
+    try:
+        yield _Throttle(["systemd-run", "--user", "--scope", "--quiet",
+                         f"--slice={slice_name}", *front], throttle.jobs)
+    finally:
+        run.probe(["systemctl", "--user", "stop", slice_name])
+        run.probe(["systemctl", "--user", "revert", slice_name])
+
+
+def _cycle(build: Path, targets: list[Path], workload: str, td: Path,
+           throttle: "_Throttle | None" = None) -> dict[Path, Path]:
     """Instrument → train → merge → optimize → smoke-test. Returns
-    ``{build-tree lib: rewritten copy}``; raises :class:`BoltError`."""
+    ``{build-tree lib: rewritten copy}``; raises :class:`BoltError`.
+
+    Every subprocess runs behind ``throttle.prefix`` and training runs
+    ``throttle.workers`` compiles at a time (:func:`_throttled`)."""
+    pre = throttle.prefix if throttle else []
+    workers = throttle.workers if throttle else None
     llvm_bolt = _bolt.tree_tool(build, "llvm-bolt")
     merge_fdata = _bolt.tree_tool(build, "merge-fdata")
     runtime = _bolt.tree_tool(build, "libbolt_rt_instr.a")
@@ -103,8 +167,8 @@ def _cycle(build: Path, targets: list[Path], workload: str, td: Path) -> dict[Pa
         d.mkdir()
     for lib in targets:
         _bolt.run_step(
-            _bolt.instrument_cmd(llvm_bolt, lib, inst / lib.name,
-                                 prof / f"{lib.name}.fdata", runtime),
+            [*pre, *_bolt.instrument_cmd(llvm_bolt, lib, inst / lib.name,
+                                         prof / f"{lib.name}.fdata", runtime)],
             what=f"instrument {lib.name}")
         _mirror_symlinks(lib.parent, lib, inst)
 
@@ -121,11 +185,15 @@ def _cycle(build: Path, targets: list[Path], workload: str, td: Path) -> dict[Pa
             cmds = [_bolt.compile_workload_argv(clangxx, src, obj / "w.o")]
     lib_path = f"{inst}:{build / 'lib'}"
     _log.ui(f"[BOLT] training: {len(cmds)} compile(s) with the instrumented libraries")
-    ok = _run_training(cmds, env={**os.environ, "LD_LIBRARY_PATH": lib_path}, cwd=build)
+    ok, failures = _run_training(
+        [[*pre, *c] for c in cmds], env={**os.environ, "LD_LIBRARY_PATH": lib_path},
+        cwd=build, workers=workers)
     if ok < max(1, int(len(cmds) * _MIN_TRAINING_SHARE)):
+        reason, count = failures.most_common(1)[0] if failures else ("", 0)
         raise _bolt.BoltError(
             f"only {ok} of {len(cmds)} training compiles succeeded with the "
-            "instrumented libraries")
+            "instrumented libraries"
+            + (f"; {count} failed with: {reason}" if reason else ""))
 
     rewritten: dict[Path, Path] = {}
     for lib in targets:
@@ -133,15 +201,15 @@ def _cycle(build: Path, targets: list[Path], workload: str, td: Path) -> dict[Pa
         if not profiles:
             raise _bolt.BoltError(f"training wrote no profile for {lib.name}")
         merged = td / f"{lib.name}.merged.fdata"
-        _bolt.run_step(_bolt.merge_cmd(merge_fdata, profiles, merged),
+        _bolt.run_step([*pre, *_bolt.merge_cmd(merge_fdata, profiles, merged)],
                        what=f"merge {len(profiles)} profile(s) for {lib.name}")
-        _bolt.run_step(_bolt.optimize_cmd(llvm_bolt, lib, merged, opt / lib.name),
+        _bolt.run_step([*pre, *_bolt.optimize_cmd(llvm_bolt, lib, merged, opt / lib.name)],
                        what=f"optimize {lib.name}")
         _mirror_symlinks(lib.parent, lib, opt)
         rewritten[lib] = opt / lib.name
 
     _bolt.run_step(
-        cmds[0], what="smoke test (compile with the rewritten libraries)",
+        [*pre, *cmds[0]], what="smoke test (compile with the rewritten libraries)",
         env={**os.environ, "LD_LIBRARY_PATH": f"{opt}:{build / 'lib'}"}, cwd=build)
     return rewritten
 
@@ -159,8 +227,12 @@ def _keep_profiles(tcfg: "config.ToolchainConfig", td: Path, targets: list[Path]
         _log.warn(f"[BOLT] could not keep the profiles in {store}: {e}")
 
 
-def check_bolt_only_tree(pgo_map: dict, entry: dict | None, *, libllvm: bool) -> Path | None:
+def check_bolt_only_tree(pgo_map: dict, entry: dict | None, *, libllvm: bool,
+                         flag: str = "--bolt-only") -> Path | None:
     """Refuse ``--bolt-only`` unless the tree is the last Pass-4a build (3.5.0-F7).
+
+    Also the check before BOLTing the tree a reused Pass 4a left (4.0.1-B1),
+    which names itself through *flag* in the messages.
 
     ``entry`` is llvm's ``build_state`` record. Returns the ``$BUILDDIR/<pkgbase>``
     the tree sits under (from the recorded ``BUILDDIR``; ``None`` falls back to
@@ -179,32 +251,56 @@ def check_bolt_only_tree(pgo_map: dict, entry: dict | None, *, libllvm: bool) ->
     from sysforge.primitives import build_state
 
     pkgbuild, pkgbase, want_label = pkgbuilds.check_last_pgo_build(
-        pgo_map, entry, flag="--bolt-only", tag="BOLT")
+        pgo_map, entry, flag=flag, tag="BOLT")
     # check_last_pgo_build refused a missing record; `or {}` is for the checker.
     recorded = build_state.recorded_builddir(entry or {})
     root = recorded / pkgbase if recorded else None
     build = _bolt.build_tree_for(pkgbuild, build_root=root)
     if build is None:
-        raise RuntimeError(f"[BOLT] --bolt-only: no llvm build tree found for {pkgbuild}")
+        raise RuntimeError(f"[BOLT] {flag}: no llvm build tree found for {pkgbuild}")
+    # Repackaging reruns package(), whose install targets rebuild every object
+    # ninja finds out of date, with the compiler CMake recorded: refuse here,
+    # before minutes of BOLT, not in package(). The compiler being gone is the
+    # clearest case (4.0.1-B5); ninja's own dry run catches the rest, such as
+    # an install replacing the headers of the clang a reused profile built
+    # Pass 4a with (4.0.1-B9).
+    rebuild = ("rebuild the optimized llvm instead (`sysforge run toolchain "
+               "--no-reuse-built`, with [bolt] enabled)")
+    compiler = _bolt.tree_compiler(build)
+    if compiler is not None and not compiler.exists():
+        raise RuntimeError(
+            f"[BOLT] {flag}: {build} was built by {compiler}, which is gone (an "
+            "install with [bolt] off removes the PGO staging), so repackaging it "
+            f"would rebuild the whole tree; {rebuild}")
+    stale_tree = _bolt.tree_rebuild_reason(build)
+    if stale_tree is not None:
+        raise RuntimeError(
+            f"[BOLT] {flag}: repackaging {build} would rebuild it ({stale_tree}); "
+            f"{rebuild}")
     targets = _bolt.bolt_targets(build, libllvm=libllvm)
     if not targets:
-        raise RuntimeError(f"[BOLT] --bolt-only: no libclang-cpp in {build / 'lib'}")
+        raise RuntimeError(f"[BOLT] {flag}: no libclang-cpp in {build / 'lib'}")
     lib = targets[0]
-    if not _bolt.has_relocations(lib):
+    # A tree a full run already BOLTed holds BOLT output, which has no
+    # relocations; optimize_in_build restores the kept original before it
+    # starts, so that is the library to judge (4.0.1-B10).
+    kept = lib.parent / PREBOLT_DIR / lib.name
+    unbolted = kept if kept.is_file() else lib
+    if not _bolt.has_relocations(unbolted):
         raise RuntimeError(
-            f"[BOLT] --bolt-only: {lib} has no relocations, so {build} is not a "
+            f"[BOLT] {flag}: {unbolted} has no relocations, so {build} is not a "
             "Pass-4a tree (an interrupted full run leaves an earlier pass's); "
             "run `sysforge run toolchain` to rebuild it")
     artifacts = makepkg_wrapper._artifacts_for_pkgbuild(pkgbuild.parent)
     if not artifacts:
         raise RuntimeError(
-            f"[BOLT] --bolt-only: no built llvm package for {want_label} in "
+            f"[BOLT] {flag}: no built llvm package for {want_label} in "
             "PKGDEST to repackage and install")
     lib_mtime = lib.stat().st_mtime
     stale = [a.name for a in artifacts if Path(a).stat().st_mtime < lib_mtime]
     if stale:
         raise RuntimeError(
-            f"[BOLT] --bolt-only: {', '.join(stale)} is older than {lib.name}, so "
+            f"[BOLT] {flag}: {', '.join(stale)} is older than {lib.name}, so "
             f"the tree was rebuilt after packaging; run `sysforge run toolchain`")
     return root
 
@@ -225,6 +321,27 @@ def _save_originals(targets: list[Path]) -> Path:
         if not (keep / lib.name).exists():
             shutil.copy2(lib, keep / lib.name)
     return keep
+
+
+# What this run's BOLT step did, for the stage's end-of-run summary
+# (4.0.1-B9): its own lines are logged when it runs, often an hour before the
+# summary, and nothing at the end said whether it applied. Reset by
+# ToolchainStage.run; None when BOLT did not come up (off, dry run, gcc).
+_outcome: str | None = None
+
+
+def reset_outcome() -> None:
+    global _outcome
+    _outcome = None
+
+
+def record_outcome(text: str) -> None:
+    global _outcome
+    _outcome = text
+
+
+def outcome() -> str | None:
+    return _outcome
 
 
 def optimize_in_build(
@@ -248,6 +365,7 @@ def optimize_in_build(
     turns every skip into a ``RuntimeError`` instead of a warning.
     """
     def skip(reason: str) -> bool:
+        record_outcome(f"skipped: {reason}")
         if strict:
             raise RuntimeError(f"[BOLT] {reason}; nothing was installed.")
         _log.warn(f"[BOLT] skipped: {reason}. The PGO toolchain installs un-BOLTed.")
@@ -280,10 +398,10 @@ def optimize_in_build(
 
     names = ", ".join(t.name for t in targets)
     _log.ui(f"[BOLT] optimizing {names} in {build}")
-    with tempfile.TemporaryDirectory(prefix="sysforge-bolt-") as tmp:
-        td = Path(tmp)
+    with _work_dir(build) as td:
         try:
-            rewritten = _cycle(build, targets, bcfg.training_workload, td)
+            with _throttled() as throttle:
+                rewritten = _cycle(build, targets, bcfg.training_workload, td, throttle)
         except _bolt.BoltError as e:
             return skip(str(e))
 
@@ -302,10 +420,37 @@ def optimize_in_build(
                 "without BOLT.") from e
         _keep_profiles(tcfg, td, targets)
     stamped = _record_bolted(Path(pkgbuild), targets, options)
+    record_outcome(f"{names} rewritten"
+                   + (f" ({', '.join(stamped)} recorded {_bolt.BUILD_MODE})" if stamped else ""))
     _log.ui(f"[BOLT] {names} rewritten and repackaged"
             + (f"; recorded build_mode {_bolt.BUILD_MODE} for {', '.join(stamped)}"
                if stamped else ""))
     return True
+
+
+# The BOLT cycle's scratch space, inside the llvm build tree (4.0.1-B1).
+WORK_DIR = "sysforge-bolt"
+
+
+@contextlib.contextmanager
+def _work_dir(build: Path) -> Generator[Path]:
+    """A scratch dir for one BOLT cycle, on the build tree's filesystem.
+
+    Never ``/tmp``: the cycle holds the instrumented libraries and one
+    ``.fdata`` profile per training process, more than the per-user quota
+    systemd mounts a tmpfs ``/tmp`` with (``usrquota``), so the last profiles
+    were cut short and the merged one could not be written (4.0.1-B1). The
+    build tree's filesystem is the one Gate 1's ``min_build_free_gb`` checked.
+    A dir an interrupted run left behind is cleared first, and the dir is
+    removed when the cycle ends, however it ends.
+    """
+    td = build / WORK_DIR
+    shutil.rmtree(td, ignore_errors=True)
+    td.mkdir()
+    try:
+        yield td
+    finally:
+        shutil.rmtree(td, ignore_errors=True)
 
 
 def _package_contents(artifact: Path) -> tuple[str | None, list[str]]:

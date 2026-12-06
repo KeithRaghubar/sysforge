@@ -32,14 +32,29 @@ def test_run_toolchain_forwards_reuse_built(monkeypatch):
     assert opts.reuse_built is True
 
 
-def test_run_toolchain_reuse_built_defaults_false(monkeypatch):
+def test_run_toolchain_reuse_built_defaults_to_the_config(monkeypatch):
+    """None defers to toolchain.toml reuse_unchanged (4.0.1-B6)."""
     opts = _run_toolchain([], monkeypatch)
+    assert opts.reuse_built is None
+
+
+def test_run_toolchain_no_reuse_built_forwards_false(monkeypatch):
+    """4.0.1-B6: with reuse_unchanged = true there was no way to rebuild
+    everything for one run."""
+    opts = _run_toolchain(["--no-reuse-built"], monkeypatch)
     assert opts.reuse_built is False
+
+
+def test_no_reuse_built_does_not_clash_with_bolt_only():
+    """--no-reuse-built asks for no build, so --bolt-only accepts it."""
+    from sysforge.cli import _build_parser
+    args = _build_parser().parse_args(["run", "toolchain", "--bolt-only", "--no-reuse-built"])
+    assert args.verb_cls().pre_check(args).blocker is None
 
 
 def test_run_options_has_reuse_built_field():
     from sysforge.pipeline.stages.base import RunOptions
-    assert RunOptions().reuse_built is False
+    assert RunOptions().reuse_built is None
 
 
 # --- euid == 0 guard on the standalone build verbs (1.2.0-B11, 2.1.0-B4) -----

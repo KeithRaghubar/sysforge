@@ -182,6 +182,23 @@ def _repackage_llvm(
     )
 
 
+def _refresh_bolted_cache(cache: dict, cache_file: Path, pkgbases) -> None:
+    """Point Pass 4a's reuse records at the packages BOLT just rewrote.
+
+    The repackage changes every llvm package's size and mtime after
+    ``record_build`` stored them, so without this the next run misses and
+    rebuilds 4a (4.0.1-B12). The fingerprint stays: it folds in the
+    ``[bolt]`` table (``config_digest``), so the BOLTed packages are what those
+    inputs produce, and a run with BOLT off misses and rebuilds un-BOLTed.
+    """
+    changed = False
+    for pkgbase in pkgbases:
+        changed |= build_fingerprint.refresh_artifacts(
+            cache, build_fingerprint.cache_key("build-pgo", pkgbase))
+    if changed:
+        build_fingerprint.save_cache(cache_file, cache)
+
+
 def bolt_only(
     pgo_map: dict[str, Path],
     non_pgo_map: dict[str, Path],
@@ -234,10 +251,59 @@ def bolt_only(
             "[TOOLCHAIN] sudo was not authorized, so BOLT did not run; "
             "rerun: sysforge run toolchain --bolt-only")
     with sudo_session.keepalive(tag="BOLT", enabled=not options.dry_run):
-        bolt.optimize_in_build(
+        changed = bolt.optimize_in_build(
             pgo_map, forced, options, repackage=_repackage, build_root=root, strict=True)
+    # Only when the config itself has BOLT on: that is the config the 4a
+    # record's fingerprint was taken under. --bolt-only forces BOLT on for
+    # this run, so with the config off the record must keep describing the
+    # un-BOLTed packages and miss.
+    if changed and tcfg.bolt.enabled and not options.dry_run:
+        cache_file = reuse.reuse_cache_path(pgo_store)
+        _refresh_bolted_cache(
+            build_fingerprint.load_cache(cache_file), cache_file, [pkgbase])
     return ({**pgo_map, **non_pgo_map, **lib32_map},
             "/usr/bin/clang", "/usr/bin/clang++", "lld", "pgo_llvm")
+
+
+def _reused_4a_bolt_root(pgo_map: dict[str, Path], tcfg, options) -> tuple[bool, Path | None]:
+    """Whether to BOLT after a reused Pass 4a, and the tree's build root.
+
+    A reused 4a built nothing, so no build reported where its tree is, and
+    the lookup fell back to the system ``makepkg.conf``'s ``BUILDDIR`` while
+    the profile's held the tree: BOLT was skipped on every reuse (4.0.1-B1).
+    The reused packages are whatever the last run left in PKGDEST. When that
+    run's BOLT succeeded (a package of the llvm pkgbase recorded as
+    ``bolt_llvm``: ``clang-libs`` carries ``libclang-cpp`` today, not
+    ``clang``, which 4.0.1-B2 checked, 4.0.1-B9) they already are BOLT output
+    and there is nothing to do. Otherwise this is the
+    ``--bolt-only`` case, checked the same way (``bolt.check_bolt_only_tree``:
+    the record's ``BUILDDIR``, a Pass-4a tree, packages built from it); a
+    failed check warns and installs the packages un-BOLTed, as any BOLT skip.
+    """
+    from sysforge.pipeline.state import resolve_state_dir
+    from sysforge.primitives import bolt as _bolt
+    from sysforge.primitives.build_state import BuildState
+
+    state_dir, _ = resolve_state_dir(options.state_dir)
+    bs = BuildState(state_dir)
+    pkgbase = Path(pgo_map["clang"]).parent.name
+    bolted = sorted(name for name, e in bs.all_packages().items()
+                    if (e.get("pkgbase") or name) == pkgbase
+                    and e.get("build_mode") == _bolt.BUILD_MODE)
+    if bolted:
+        _log.ui("[BOLT] the reused Pass-4a packages are already BOLT output; "
+                "nothing to rewrite")
+        bolt.record_outcome(f"already applied ({', '.join(bolted)}, reused from the last run)")
+        return False, None
+    try:
+        root = bolt.check_bolt_only_tree(
+            pgo_map, bs.get(pkgbase), libllvm=tcfg.bolt.libllvm,
+            flag="reused Pass 4a")
+    except RuntimeError as e:
+        _log.warn(f"{e}. The PGO toolchain installs un-BOLTed.")
+        bolt.record_outcome("skipped: " + str(e).removeprefix("[BOLT] "))
+        return False, None
+    return True, root
 
 
 def install_only(
@@ -526,6 +592,8 @@ def build_llvm_pgo_inner(
                 # with Pass 2/3/4 so the whole sequence uses one linker.
                 toolchain_variant="pgo_llvm",
                 record_variant=constants.INTERMEDIATE_VARIANT,
+                # Only stage1 is kept: no docs, unittests or check() (4.0.0-F3).
+                intermediate=True,
             )
             profdata.pgo_stage_instrumented(pgo_map, staging1, options.dry_run)
             _log.info("[PGO] 1/4 complete (staged to "
@@ -603,6 +671,7 @@ def build_llvm_pgo_inner(
                 cmake_llvm_dir=f"{staging1}/usr/lib/cmake/llvm",
                 toolchain_variant="pgo_llvm",
                 record_variant=constants.INTERMEDIATE_VARIANT,
+                intermediate=True,
             )
             profdata.extract_built_to_staging(non_pgo_map, staging1, options.dry_run)
             _log.info(f"[PGO] 2/4 complete (stage1 self-sufficient at {staging1})")
@@ -704,6 +773,9 @@ def build_llvm_pgo_inner(
                         toolchain_variant="pgo_llvm",
                         record_variant=constants.INTERMEDIATE_VARIANT,
                         tick=tick3,
+                        # The profile comes from compiling LLVM, not from its
+                        # docs, unittests or lit run (4.0.0-F3).
+                        intermediate=True,
                     )
                     # Training-corpus enrichment (mesa, …). Compiled by the SAME
                     # instrumented stage1 clang and SAME LLVM_PROFILE_FILE so their
@@ -745,6 +817,7 @@ def build_llvm_pgo_inner(
                                 toolchain_variant="pgo_llvm",
                                 pgo_reuse=False,
                                 tick=tick3,
+                                intermediate=True,
                             )
                         except Exception as e:
                             _log.warn(
@@ -928,6 +1001,9 @@ def build_llvm_pgo_inner(
                 reuse_ctx=_mk_reuse_ctx("build-pgo", []),
                 tick=tick4,
                 build_roots=roots_4a,
+                # Man pages only with [toolchain] build_docs (4.0.0-F3); the
+                # tests stay, since check() builds them when BUILDENV runs it.
+                llvm_skip=() if tcfg is not None and tcfg.build_docs else ("docs",),
             )
 
             # BOLT the 4a build tree, then repackage it, before anything is
@@ -943,10 +1019,16 @@ def build_llvm_pgo_inner(
                         pgo_env=build_pgo_env,
                     )
                 tick4.note("BOLT")
-                bolt.optimize_in_build(
-                    pgo_map, tcfg, options, repackage=_repackage_4a,
-                    build_root=roots_4a.get(Path(pgo_map["clang"]).parent)
-                    if "clang" in pgo_map else None)
+                clang_dir = Path(pgo_map["clang"]).parent if "clang" in pgo_map else None
+                root_4a = roots_4a.get(clang_dir) if clang_dir else None
+                go = True
+                if clang_dir is not None and root_4a is None and not options.dry_run:
+                    # 4a was reused (--reuse-built): nothing reported a tree.
+                    go, root_4a = _reused_4a_bolt_root(pgo_map, tcfg, options)
+                if go and bolt.optimize_in_build(
+                        pgo_map, tcfg, options, repackage=_repackage_4a,
+                        build_root=root_4a) and not options.dry_run:
+                    _refresh_bolted_cache(reuse_cache, reuse_cache_file, pgo_fps)
                 tick4.resume()
 
             # 4b's fingerprints feed 4c's Merkle chain; default empty so 4c is safe

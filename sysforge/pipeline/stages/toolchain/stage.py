@@ -25,6 +25,7 @@ from sysforge.primitives.makepkg_pgo import resolve_pgo_store
 from sysforge.primitives.stage_sentinel import Recovery, sentinel_scope
 
 from sysforge.pipeline.stages.toolchain import (
+    bolt,
     config,
     gates,
     identity,
@@ -78,14 +79,20 @@ class ToolchainStage(Stage):
         """Toolchain identity + flag delta (2.6.1-F26). Advisory; never raises."""
         from sysforge.primitives.change_report import ExtraBlock
 
-        if self._identity_before is None:
-            return []
-        lines = identity.toolchain_identity_lines(
-            self._identity_before, identity.probe_toolchain_identity(state, options)
-        )
-        return [ExtraBlock(label="Toolchain:", lines=lines)] if lines else []
+        blocks = []
+        if self._identity_before is not None:
+            lines = identity.toolchain_identity_lines(
+                self._identity_before, identity.probe_toolchain_identity(state, options)
+            )
+            if lines:
+                blocks.append(ExtraBlock(label="Toolchain:", lines=lines))
+        # Whether BOLT applied, at the end where it is read (4.0.1-B9).
+        if (bolt_outcome := bolt.outcome()) is not None:
+            blocks.append(ExtraBlock(label="BOLT:", lines=[bolt_outcome]))
+        return blocks
 
     def run(self, sysforge_config, state, options):
+        bolt.reset_outcome()
         self._identity_before = identity.probe_toolchain_identity(state, options)
         # Parsed once, here, into a frozen dataclass (3.2.0-F6): defaults
         # applied in one place, so no downstream read can invent its own.
@@ -408,15 +415,14 @@ class ToolchainStage(Stage):
             # after Gate 3 builds ordinary packages and keeps sandbox_builds.
             with build_sandbox.suppressed():
                 if pgo_enabled:
-                    # Opt-in input-fingerprint reuse (Pass 4): CLI --reuse-built >
-                    # toolchain.toml reuse_unchanged > off. config_digest folds the
-                    # flag-relevant config (profiles/rules) + the toolchain settings
-                    # (e.g. [llvm] targets, which drive the LLVM_TARGETS_TO_BUILD
-                    # cmake patch the upstream-PKGBUILD hash can't see) so a config
-                    # edit between runs invalidates the cache.
-                    reuse_built = bool(getattr(options, "reuse_built", False)) or bool(
-                        tcfg.reuse_unchanged
-                    )
+                    # Opt-in input-fingerprint reuse (Pass 4): CLI --reuse-built /
+                    # --no-reuse-built > toolchain.toml reuse_unchanged > off.
+                    # config_digest folds the flag-relevant config (profiles/rules)
+                    # + the toolchain settings (e.g. [llvm] targets, which drive the
+                    # LLVM_TARGETS_TO_BUILD cmake patch the upstream-PKGBUILD hash
+                    # can't see) so a config edit between runs invalidates the cache.
+                    reuse_built = prim_config.resolve_tristate_flag(
+                        getattr(options, "reuse_built", None), tcfg.reuse_unchanged)
                     config_digest = build_fingerprint.hash_obj({
                         "profiles": sysforge_config.get("profiles"),
                         "rules": sysforge_config.get("rules"),
@@ -599,11 +605,18 @@ class ToolchainStage(Stage):
                             "be inconsistent. Stage sentinel left in place; restore with: "
                             f"{gates.snapshot_recovery_cmd(snapshot, added=added)}"
                         )
-                    # Verify passed — safe to wipe the stage2/stage3 prefixes
-                    # (PGO only). stage3 held the optimized libLLVM that the
-                    # non-pgo sub-pass linked against; it is no longer needed.
+                    # Verify passed — safe to wipe the stage3 prefix (PGO only):
+                    # it held the optimized libLLVM that the non-pgo sub-pass
+                    # linked against and is no longer needed. stage2 is the
+                    # Pass-4a tree's compiler: CMake recorded its clang and
+                    # every object depends on its builtin headers, so without
+                    # it `makepkg --repackage` rebuilds the whole tree with a
+                    # compiler that is gone. With [bolt] enabled it is kept
+                    # until the next 4-pass run purges it, so `--bolt-only` and
+                    # a reused Pass 4a can still BOLT the tree (4.0.1-B5).
                     if pgo_enabled:
-                        profdata.remove_staging(staging, options.dry_run)
+                        if not tcfg.bolt.enabled:
+                            profdata.remove_staging(staging, options.dry_run)
                         profdata.remove_staging(staging3, options.dry_run)
 
         # Toolchain is installed and Gate-3-verified. Rebuild the libLLVM

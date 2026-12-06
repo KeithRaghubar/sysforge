@@ -96,7 +96,9 @@ _GLOBAL_HOIST_FLAGS = {
     "--timings": False,
     "--color": True,
     "--unattended": False,
+    "--no-unattended": False,
     "--no-throttle": False,
+    "--no-inhibit-sleep": False,
     "--turbo": False,
     "--frozen": False,
     "--no-frozen": False,
@@ -136,16 +138,16 @@ _ENV_TRUE = ("1", "true", "yes", "on")
 
 
 def _resolve_unattended(flag_value):
-    """Resolve whether this run may prompt (3.5.0-F21): ``--unattended`` >
-    ``SYSFORGE_UNATTENDED`` > ``[ui] unattended`` > off.
+    """Resolve whether this run may prompt (3.5.0-F21): ``--unattended`` /
+    ``--no-unattended`` > ``SYSFORGE_UNATTENDED`` > ``[ui] unattended`` > off.
 
     The env var works in both directions, so ``SYSFORGE_UNATTENDED=0`` gets
     prompts back for one run when the config turns them off; any value other
     than 1/true/yes/on (case-insensitive) counts as off. A non-bool config
     value is ignored, and an unreadable config never aborts startup.
     """
-    if flag_value:
-        return True
+    if flag_value is not None:
+        return bool(flag_value)
     env = os.environ.get("SYSFORGE_UNATTENDED")
     if env is not None:
         return env.strip().lower() in _ENV_TRUE
@@ -388,7 +390,7 @@ def _main():
     log.set_verbosity(_resolve_verbosity(args))
     log.set_color_mode(_resolve_color_mode(getattr(args, "color", None)))
     from sysforge.primitives import prompt
-    prompt.set_unattended(_resolve_unattended(getattr(args, "unattended", False)))
+    prompt.set_unattended(_resolve_unattended(getattr(args, "unattended", None)))
     # --json (3.4.0-F7): stdout carries only the verb's document, so the guard
     # starts before any startup logging (which --dry-run sends to stdout).
     from sysforge.primitives import json_out

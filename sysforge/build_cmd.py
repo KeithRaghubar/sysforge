@@ -12,16 +12,18 @@ build-specific concerns — the ``--cleansrc`` source purge and inline per-packa
 source sync (``update`` syncs up front instead). Dispatched through the Verb
 framework; the argparse surface is ``BuildVerb.add_parser``.
 """
+import argparse
 import sys
 from pathlib import Path
 
+from sysforge.primitives.sleep_inhibit import WHAT_SLEEP
 from sysforge import build_core, log
 from sysforge.primitives import journal
 from sysforge.primitives.aur import is_repo_package
 from sysforge.primitives.config import (
     find_pkgbuild,
     resolve_repo_mode,
-    resolve_flag_default,
+    resolve_tristate_flag,
     REPO_MODE_SOURCE,
     PKG_KEY_BUILD_FROM_SOURCE,
 )
@@ -239,6 +241,7 @@ class BuildVerb(Verb):
     """Build one or more packages using their matched profiles."""
 
     name = "build"
+    inhibit = WHAT_SLEEP  # a stack build can run for hours (4.0.0-F1)
     wants_run_log = True
     requires_sentinel = True
 
@@ -268,9 +271,11 @@ class BuildVerb(Verb):
                  "to makepkg's terminal so pacman conflict prompts and other "
                  "unbuffered interactive output appear immediately (disables "
                  "line-based output classification while set).")
-        p.add_argument("--persist-log", action="store_true", dest="persist_log",
+        p.add_argument("--persist-log", action=argparse.BooleanOptionalAction,
+            default=None, dest="persist_log",
             help="Keep the per-package log file after a successful build. "
-                 "Also settable via [build] persist_log = true in packages.toml.")
+                 "Default: [build] persist_log in packages.toml; --no-persist-log "
+                 "turns it off for this run.")
         p.add_argument("--no-pkg-log", action="store_true", dest="no_pkg_log",
             help="Disable per-package log files.")
         p.add_argument("--log-dir", metavar="DIR", dest="log_dir",
@@ -295,13 +300,17 @@ class BuildVerb(Verb):
             help="Override only CXX (C++ compiler) for this build, e.g. --cxx clang++-19.")
         p.add_argument("--ld", metavar="LINKER", dest="ld",
             help="Override linker for this build, e.g. --ld lld.")
-        p.add_argument("--cache-report", action="store_true", dest="cache_report",
+        p.add_argument("--cache-report", action=argparse.BooleanOptionalAction,
+            default=None, dest="cache_report",
             help="Print a structured cache summary (ccache/sccache hit rates) after the build. "
-                 "Also settable via [build] cache_report = true in packages.toml. Builds run "
-                 "in the build sandbox show n/a: they never use the host caches.")
-        p.add_argument("--abi-check", action="store_true", dest="abi_check",
+                 "Default: [build] cache_report in packages.toml; --no-cache-report turns it "
+                 "off for this run. Builds run in the build sandbox show n/a: they never use "
+                 "the host caches.")
+        p.add_argument("--abi-check", action=argparse.BooleanOptionalAction,
+            default=None, dest="abi_check",
             help="Run a post-build ABI compatibility check on built shared libraries. "
-                 "Also settable via [build] abi_check = true in packages.toml.")
+                 "Default: [build] abi_check in packages.toml; --no-abi-check turns it off "
+                 "for this run.")
         p.add_argument("--no-update", action="store_true", dest="no_update",
             help="Skip the source sync (fetch and fast-forward) and build the "
                  "PKGBUILD as checked out. --cleansrc still syncs.")
@@ -579,10 +588,13 @@ class BuildVerb(Verb):
             reset_toolchain=getattr(args, "reset_toolchain", False),
             state_dir=state_dir,
             pkg_log=not args.no_pkg_log,
-            persist_log=resolve_flag_default(args, "persist_log", build_cfg, "persist_log"),
+            persist_log=resolve_tristate_flag(
+                getattr(args, "persist_log", None), build_cfg.get("persist_log")),
             log_dir=Path(args.log_dir) if args.log_dir else None,
-            cache_report=resolve_flag_default(args, "cache_report", build_cfg, "cache_report"),
-            abi_check=resolve_flag_default(args, "abi_check", build_cfg, "abi_check"),
+            cache_report=resolve_tristate_flag(
+                getattr(args, "cache_report", None), build_cfg.get("cache_report")),
+            abi_check=resolve_tristate_flag(
+                getattr(args, "abi_check", None), build_cfg.get("abi_check")),
             extra_flags=extra_flags,
             active_variant=active_variant,
             toolchain_fingerprint=active_fingerprint,

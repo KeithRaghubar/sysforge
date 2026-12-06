@@ -6,6 +6,8 @@
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from sysforge.primitives import bolt
 
 
@@ -141,6 +143,25 @@ def test_training_commands_rewrite_the_compiler_and_outputs(tmp_path, monkeypatc
         assert Path(c[c.index("-o") + 1]).parent == tmp_path
 
 
+def test_training_commands_drop_the_precompiled_header(tmp_path, monkeypatch):
+    """4.0.1-B3: the PCH was made by Pass 4a's staged clang and names builtin
+    headers under the staging, which is gone by a later BOLT run, so every
+    compile loading it failed. The header it was made from stays included."""
+    pch = "/b/lib/Support/CMakeFiles/LLVMSupport.dir/cmake_pch.hxx"
+    _probe(monkeypatch,
+           "/usr/bin/clang++ -O2 -Xclang -include-pch -Xclang " + pch + ".pch "
+           "-Xclang -include -Xclang " + pch + " -c -o lib/a.o /s/llvm/lib/Support/A.cpp\n"
+           "/usr/bin/clang++ -include-pch /b/x.pch -c -o lib/b.o /s/llvm/lib/Support/B.cpp\n"
+           "/usr/bin/clang++ -include-pch=/b/y.pch -c -o lib/c.o /s/llvm/lib/Support/C.cpp\n")
+    cmds = bolt.training_commands(Path("/b"), Path("/b/bin/clang++"), tmp_path,
+                                  target="t", limit=10)
+    assert len(cmds) == 3
+    for c in cmds:
+        assert not any("include-pch" in a or a.endswith(".pch") for a in c), c
+    assert ["-Xclang", "-include", "-Xclang", pch] == cmds[0][2:6]
+    assert cmds[0][1] == "-O2"
+
+
 def test_training_commands_respect_the_limit(tmp_path, monkeypatch):
     _probe(monkeypatch, _NINJA_COMMANDS)
     assert len(bolt.training_commands(Path("/b"), Path("/b/bin/clang++"), tmp_path,
@@ -197,3 +218,133 @@ def test_is_bolted_reads_the_bolt_info_note(monkeypatch):
     assert bolt.is_bolted(Path("/x/libclang-cpp.so.23.1"))
     _probe(monkeypatch, "  [12] .rela.text RELA 0000 ...\n")
     assert not bolt.is_bolted(Path("/x/libclang-cpp.so.23.1"))
+
+
+# ---------------------------------------------------------------------------
+# A failed step names its cause (4.0.1-B1)
+# ---------------------------------------------------------------------------
+
+# merge-fdata's stderr from the 2026-12-04 run: a warning per truncated
+# profile, then the error that stopped it.
+_MERGE_FDATA_QUOTA = (
+    "WARNING: /w/prof/libclang-cpp.so.23.1.fdata.976326.fdata: ignoring "
+    "malformed entry with 5 fields (expected 8)\n" * 30
+    + "Profile from 400 files merged.\n"
+    "LLVM ERROR: IO failure on output stream: Disk quota exceeded\n"
+)
+
+
+def test_failure_detail_quotes_the_error_line_past_the_warnings():
+    assert bolt.failure_detail(_MERGE_FDATA_QUOTA) == (
+        "LLVM ERROR: IO failure on output stream: Disk quota exceeded")
+
+
+def test_failure_detail_without_an_error_keeps_whole_lines():
+    out = "".join(f"step {i} of a long log line that goes on\n" for i in range(40))
+    detail = bolt.failure_detail(out)
+    assert detail.startswith("step ")  # never starts mid-word
+    assert detail.endswith("step 39 of a long log line that goes on")
+    assert len(detail) <= 400
+
+
+def test_failure_detail_of_nothing_is_empty():
+    assert bolt.failure_detail("\n  \n") == ""
+
+
+def test_run_step_reports_the_error_line(monkeypatch):
+    monkeypatch.setattr(bolt.run, "probe", lambda argv, **kw:
+                        subprocess.CompletedProcess(argv, 1, "", _MERGE_FDATA_QUOTA))
+    try:
+        bolt.run_step(["merge-fdata"], what="merge 400 profile(s)")
+    except bolt.BoltError as e:
+        assert str(e) == ("merge 400 profile(s) failed (exit 1): LLVM ERROR: IO "
+                          "failure on output stream: Disk quota exceeded")
+    else:
+        raise AssertionError("run_step did not raise")
+
+
+def test_tree_compiler_reads_the_cmake_cache(tmp_path):
+    (tmp_path / "CMakeCache.txt").write_text(
+        "CMAKE_C_COMPILER:FILEPATH=/s/clang\nCMAKE_CXX_COMPILER:FILEPATH=/s/clang++\n")
+    assert bolt.tree_compiler(tmp_path) == Path("/s/clang++")
+
+
+def test_tree_compiler_without_a_cache_is_none(tmp_path):
+    assert bolt.tree_compiler(tmp_path) is None
+    (tmp_path / "CMakeCache.txt").write_text("CMAKE_CXX_COMPILER:FILEPATH=\n")
+    assert bolt.tree_compiler(tmp_path) is None
+
+
+def _ninja(monkeypatch, rc, out="", err=""):
+    calls = []
+
+    def probe(argv, **kw):
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, rc, out, err)
+    monkeypatch.setattr(bolt.run, "probe", probe)
+    return calls
+
+
+def test_tree_rebuild_reason_none_when_ninja_has_no_work(monkeypatch):
+    calls = _ninja(monkeypatch, 0, out="ninja: Entering directory `b'\nninja: no work to do.\n")
+    assert bolt.tree_rebuild_reason(Path("/b")) is None
+    assert calls == [["ninja", "-C", "/b", "-n", "-d", "explain"]]
+
+
+def test_tree_rebuild_reason_counts_steps_and_names_the_newer_input(monkeypatch):
+    """4.0.1-B9: the install rewrote the headers of the clang that built it."""
+    _ninja(monkeypatch, 0,
+           out="[1/3] Building CXX object a.o\n[2/3] Building CXX object b.o\n"
+               "[3/3] Linking CXX shared library lib/libclang-cpp.so.23.1\n",
+           err="ninja explain: output a.o older than most recent input "
+               "/usr/lib/clang/23/include/stddef.h (1 vs 2)\n")
+    assert bolt.tree_rebuild_reason(Path("/b")) == (
+        "3 build step(s) are out of date; /usr/lib/clang/23/include/stddef.h "
+        "changed after it was built")
+
+
+def test_tree_rebuild_reason_names_a_missing_input(monkeypatch):
+    """4.0.1-B5's shape: the stage-2 headers are gone."""
+    _ninja(monkeypatch, 0, out="[1/1] Building CXX object a.o\n",
+           err="ninja explain: /var/tmp/sysforge-llvm-stage2/usr/lib/clang/23/include/"
+               "stddef.h is dirty\n")
+    assert "sysforge-llvm-stage2" in bolt.tree_rebuild_reason(Path("/b"))
+
+
+# What `ninja -n -d explain` printed for a freshly built, BOLTed LLVM tree.
+_ALWAYS_RUN_ERR = (
+    "ninja explain: output runtimes/builtins-stamps/builtins-build doesn't exist\n"
+    "ninja explain: runtimes/builtins-stamps/builtins-build is dirty\n"
+    "ninja explain: output tools/lldb/source/API/CMakeFiles/"
+    "liblldb-header-staging.util doesn't exist\n"
+    "ninja explain: output tools/bolt/bolt_rt-stamps/bolt_rt-build doesn't exist\n"
+    "ninja explain: output tools/lldb/CMakeFiles/lldb-python doesn't exist\n"
+    "ninja explain: runtimes/runtimes-stamps/runtimes-configure is dirty\n")
+
+
+def test_tree_rebuild_reason_ignores_the_always_run_steps(monkeypatch):
+    """4.0.1-B9: an LLVM tree never reaches "no work to do"; its stamps don't count."""
+    _ninja(monkeypatch, 0,
+           out="[0/15] Performing build step for 'builtins'\n"
+               "[15/15] Completed 'runtimes'\n",
+           err=_ALWAYS_RUN_ERR)
+    assert bolt.tree_rebuild_reason(Path("/b")) is None
+
+
+@pytest.mark.parametrize("reason", [
+    "ninja explain: command line changed for lib/X/a.o\n",
+    "ninja explain: output lib/X/a.o doesn't exist\n",
+    "ninja explain: output lib/libclang-cpp.so.23.1 doesn't exist\n",
+])
+def test_tree_rebuild_reason_refuses_a_real_recompile_among_always_run_steps(
+        monkeypatch, reason):
+    _ninja(monkeypatch, 0, out="[1/2] Building CXX object a.o\n[2/2] x\n",
+           err=_ALWAYS_RUN_ERR + reason)
+    assert bolt.tree_rebuild_reason(Path("/b")) == "2 build step(s) are out of date"
+
+
+def test_tree_rebuild_reason_reports_a_failing_ninja_and_skips_a_missing_one(monkeypatch):
+    _ninja(monkeypatch, 1, err="ninja: error: loading 'build.ninja': No such file\n")
+    assert "ninja: error: loading 'build.ninja'" in bolt.tree_rebuild_reason(Path("/b"))
+    _ninja(monkeypatch, bolt.run.MISSING_BINARY_RC, err="ninja: command not found")
+    assert bolt.tree_rebuild_reason(Path("/b")) is None

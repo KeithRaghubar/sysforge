@@ -30,6 +30,11 @@ the sentinel record is written at the first system change (``arm_on_mutation``,
 after it was written. A verb that fails before changing anything, such as
 ``build`` on a missing ``pkgctl``, so leaves nothing for the next run to
 refuse on.
+
+Sleep inhibitor (only when ``verb.inhibit`` is set, pre_check proceeds, the
+run is not a dry run, and ``sleep_inhibit.enabled``): ``execute +
+post_validate`` run inside :func:`~sysforge.primitives.sleep_inhibit.hold`,
+so idle-suspend cannot cut a multi-hour build short (4.0.0-F1).
 """
 from __future__ import annotations
 
@@ -37,7 +42,7 @@ from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 from sysforge import log
-from sysforge.primitives import journal, json_out
+from sysforge.primitives import journal, json_out, sleep_inhibit
 from sysforge.primitives.stage_sentinel import sentinel_scope
 from sysforge.ui import progress
 from sysforge.verbs.base import Verb
@@ -101,7 +106,8 @@ def _run_verb_inner(verb: Verb, args, _log) -> int:
 
     logged = False
     try:
-        with _consolidated_log(verb, args, _log) as log_state, scope:
+        with _consolidated_log(verb, args, _log) as log_state, scope, \
+                _inhibitor(verb, args):
             try:
                 result = verb.execute(args, pre)
                 verb.post_validate(args, pre, result)
@@ -131,6 +137,14 @@ def _run_verb_inner(verb: Verb, args, _log) -> int:
     if verb.requires_sentinel:
         journal.record_verb(verb.name, verb.journal_target(args), result.exit_code)
     return result.exit_code
+
+
+def _inhibitor(verb: Verb, args):
+    """The verb's logind sleep inhibitor, or a no-op (see the module doc)."""
+    if (verb.inhibit is None or getattr(args, "dry_run", False)
+            or not sleep_inhibit.enabled(args)):
+        return nullcontext()
+    return sleep_inhibit.hold(verb.inhibit, f"sysforge {verb.name}")
 
 
 @contextmanager

@@ -31,8 +31,8 @@ color = "auto"
 # such as skipping the kernel config review, refusing an unreviewed PKGBUILD
 # change or importing no PGP key, and otherwise a refusal that names the flag
 # to pass (--yes for a removal). It never answers yes on your behalf.
-# --unattended turns it on for one run; SYSFORGE_UNATTENDED=1 or =0 overrides
-# this key either way.
+# --unattended turns it on for one run and --no-unattended off;
+# SYSFORGE_UNATTENDED=1 or =0 overrides this key either way.
 #unattended = false
 
 [log]
@@ -153,6 +153,16 @@ clone_timeout = 60
 # prompt, never blocks the build.
 #pre_build_snapshot = false
 
+# inhibit_sleep — hold a logind sleep inhibitor while a long verb works, so
+# idle-suspend cannot cut a multi-hour build short. build, update and the
+# build stages of `run` (packages, toolchain, kernel, pipeline) block both
+# idle-suspend and an explicit suspend; `bench` blocks idle-suspend only, since
+# a suspend there costs one round, not hours. The lock is released when the
+# command ends, however it ends. Without systemd-inhibit, or when polkit refuses
+# the lock (a session that is not the active one, such as SSH), the command runs
+# unprotected. --no-inhibit-sleep turns it off for one run.
+#inhibit_sleep = true
+
 [failure_handling]
 # What a build does when it meets each named problem. Every key is shown at its
 # default; a value a key does not accept takes that default, with a warning.
@@ -247,7 +257,8 @@ skew_warn_ratio = 0.5
 [update]
 # Standing defaults for `sysforge update` drift auto-rebuild. The matching
 # CLI flags (--rebuild-on-drift / --rebuild-on-toolchain-drift /
-# --rebuild-on-flag-drift) still win when passed.
+# --rebuild-on-flag-drift) still win when passed, and each --no- form turns
+# its kind off for one run.
 # rebuild_on_drift — umbrella: opts into both axes below
 rebuild_on_drift = false
 

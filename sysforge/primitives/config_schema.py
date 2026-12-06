@@ -92,6 +92,7 @@ KNOWN_TOP_KEYS: dict[str, set[str]] = {
                        "pgo_staging", "pgo_staging1", "pgo_staging3",
                        "pgo_store", "min_build_free_gb", "require_multilib",
                        "rebuild_soname_consumers", "reuse_unchanged",
+                       "build_docs",
                        # read by makepkg_pgo.resolve_profile_store_root; the
                        # list predates it (3.5.0-F18 found it missing)
                        "profile_store"},

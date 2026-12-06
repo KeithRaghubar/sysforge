@@ -67,14 +67,21 @@ assert_json() {
     python3 -c 'import json, sys; json.load(sys.stdin)' || fail "not valid JSON"
 }
 
+# installed PKG: PKG itself is installed. Exact name only: pacman -Q also
+# answers for a package that provides PKG (`pacman -Qq sh` prints bash), so a
+# drop-in would pass for the package it replaced.
+installed() {
+    [[ $(pacman -Qq "$1" 2>/dev/null) == "$1" ]]
+}
+
 assert_not_installed() {
-    if pacman -Qi "$1" >/dev/null 2>&1; then
+    if installed "$1"; then
         fail "$1 is still installed"
     fi
 }
 
 assert_installed() {
-    pacman -Qi "$1" >/dev/null 2>&1 || fail "$1 is not installed"
+    installed "$1" || fail "$1 is not installed"
 }
 
 # assert_built_here PKG: PKG's installed copy was built here by makepkg, not

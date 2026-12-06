@@ -7,12 +7,20 @@ ROADMAP.md), under the matching Keep a Changelog section — one of Added, Chang
 Deprecated, Removed, Fixed, Security, in that order. An entry leads with its
 roadmap ID, in the same shape ROADMAP.md entries use:
 
-    - **`1.2.0-F35` — <title sentence>.** <body>
+    - **`1.2.0-F35` — <title sentence>.** **Now:** <body>
 
     ---
 
     - **`1.2.0-F36` — …
 
+The title states the behaviour AFTER the change, never the defect (rewrite a
+bug's ROADMAP title). The body labels each part, so no sentence leaves the reader
+guessing whether it describes the old behaviour or the new one:
+
+    - **`1.2.0-B7` — <the behaviour now>.** **Before:** <what it did>. **Now:** <what it does>.
+
+`**Now:**` is required on every entry, `**Before:**` on every `B` entry (and on
+any other entry that replaces a behaviour); make check-standards enforces both.
 Entries are separated by a `---` rule and kept in ascending ID order within each
 section. Flag breaking changes with a **Breaking:** prefix opening the body, plus
 the migration path. At release time tools/release.sh (Phase 1) renames this file
@@ -22,6 +30,70 @@ finalize the one-line summary below (drop this comment). Keep a Changelog:
 https://keepachangelog.com/en/1.1.0/
 -->
 
+## Added
+
+- **`4.0.0-F1` — long-running commands keep the machine from suspending while they work.** **Before:** a multi-hour `run toolchain`, or a long `build` or `update`, could be cut short by idle-suspend unless you wrapped it in `systemd-inhibit` yourself. **Now:** `build`, `update`, `run packages`, `run toolchain`, `run kernel` and `run pipeline` hold a logind block lock on idle-suspend and suspend while they work, and `bench` holds one on idle-suspend only, since a suspend there costs one round rather than hours of build. `systemd-inhibit --list` shows it as `sysforge`. The lock ends with the command, however it ends, a crash included. Without `systemd-inhibit` (a container), or when polkit refuses the lock (a session that is not the active one, such as SSH), the command runs unprotected, as before. New config key `[build] inhibit_sleep` (default on) and new global flag `--no-inhibit-sleep` for one run.
+
+---
+
+- **`4.0.0-F3` — the PGO toolchain's intermediate passes build no docs or tests, and the shipped build skips docs by default.** **Before:** Passes 1 to 3 of `run toolchain`'s PGO build, which install nothing, each built LLVM's man pages and every unit-test program, and on a stock `makepkg.conf` also ran the whole test suite (Pass 1's under the instrumented clang). **Now:** they skip all three (`--nocheck`, with the documentation and unit-test builds turned off in the configure), as does the Pass-3 training corpus. The final pass keeps its tests and skips the man pages unless the new `toolchain.toml` key `build_docs` is `true`, so by default the installed clang, llvm, lld, lldb and polly carry no man pages. The device-runtime, libclc and wasi sub-builds still run in every pass. The live-mirror tier checks that the official `llvm` PKGBUILD still sets the options this turns off.
+
 ## Changed
 
-- **`4.0.1-DEV1` — every multi-line block of the release runbook is one `make` target.** Pasting Stage 7's `sysforge-git` AUR block broke its `git clone` line in the middle, so it cloned into `/tmp/aur-sysforge-`, and each later `cp` and `cd` failed against a directory that did not exist. `tools/release_steps.sh` now runs each block as a unit that stops at its first failure, behind `make release-hygiene`, `release-regen`, `release-static`, `release-coverage-restamp`, `release-container`, `release-vm-stable`, `release-vm-git`, `release-pr`, `release-merge`, `release-aur` (or `release-aur-stable` and `release-aur-git`) and `release-setup KEYID=`, and `docs/RELEASE-CHECKLIST.md` names them in place of the pasted commands. The AUR steps clone into a fresh temp dir they remove afterwards, read the version from `pyproject.toml`, refuse a `PKGBUILD` or gitignored `.SRCINFO` that is not at it, and push nothing on a second run. The checks that each have their own checklist box (`ci-local`, `coverage-ratchet` and `audit`, and the two container smokes) all run and are reported one per line, with a smoke's exit `3` shown as an unavailable harness, which `make`'s own exit `2` would hide. The VM steps stop the VM even when a test fails. The release script's closing message names the Stage 7 targets.
+- **`4.0.1-DEV1` — every multi-line block of the release runbook is one `make` target.** **Before:** the runbook's blocks were pasted into a shell, and pasting Stage 7's `sysforge-git` AUR block broke its `git clone` line in the middle, so it cloned into `/tmp/aur-sysforge-`, and each later `cp` and `cd` failed against a directory that did not exist. **Now:** `tools/release_steps.sh` runs each block as a unit that stops at its first failure, behind `make release-hygiene`, `release-regen`, `release-static`, `release-coverage-restamp`, `release-container`, `release-vm-stable`, `release-vm-git`, `release-pr`, `release-merge`, `release-aur` (or `release-aur-stable` and `release-aur-git`) and `release-setup KEYID=`, and `docs/RELEASE-CHECKLIST.md` names them in place of the pasted commands. The AUR steps clone into a fresh temp dir they remove afterwards, read the version from `pyproject.toml`, refuse a `PKGBUILD` or gitignored `.SRCINFO` that is not at it, and push nothing on a second run. The checks that each have their own checklist box (`ci-local`, `coverage-ratchet` and `audit`, and the two container smokes) all run and are reported one per line, with a smoke's exit `3` shown as an unavailable harness, which `make`'s own exit `2` would hide. The VM steps stop the VM even when a test fails. The release script's closing message names the Stage 7 targets.
+
+## Fixed
+
+- **`4.0.0-B5` — a drop-in in a batch no longer auto-confirms the other conflicts in it.** When a built package is a drop-in for an installed one (it `replaces` it, or conflicts with and provides it, as `wayland-git` does `wayland`), the install answers pacman's "Remove …?" question yes, and pacman gives that answer to every conflict question in the transaction. **Before:** an `update` that rebuilt a drop-in in the same batch as a package that merely conflicts with something installed removed that installed package without asking. **Now:** the yes is given only when every conflict the install raises is with a package one of the built packages declares it replaces. Otherwise pacman answers no and the install stops, as it would with no drop-in present, with a warning naming the unexpected conflict. A new end-to-end scenario, `46-dropin-batch`, installs a drop-in that also conflicts with an unrelated package and checks that the unrelated package survives.
+
+---
+
+- **`4.0.0-B13` — a cmake configure failure shows in the persisted failure tail, even behind a flood of repeated warnings.** When a build fails, the last 80 lines of its output are saved to the log, anchored on the last error marker. **Before:** a failed configure's `CMake Error at …` matched no marker, and on a PGO toolchain Pass 1 the instrumented clang prints the same `LLVM Profile Warning: … Running out of static counters` once per configure probe, so the saved lines were all that warning and the real error (`Could NOT find Threads`) needed a manual re-run to find. **Now:** `CMake Error` is a marker, and each run of an identical line is folded into one line ending `[repeated N times]` before the window is chosen, so a flood of one warning takes one line of it.
+
+---
+
+- **`4.0.0-B14` — build-failure auto-repair runs.** **Before:** the three repairs a failed build can trigger (`vendored_deps_missing`, `pgp_key_missing`, `checksum_mismatch`, with their `[failure_handling]` keys) never ran: they were checked one level above the function that runs makepkg, and that function had already turned the failure into a final error (batch) or opened the recovery menu (interactive). **Now:** the check runs inside that function, before either path, so a build these repairs cover is repaired and retried in both modes, including the toolchain stage's batch builds. Each repair still fires at most once per build. `srcinfo_drift`, a check made before the build, was not affected.
+
+---
+
+- **`4.0.0-B19` — the dependency review gate lists each dependency's changed files.** **Before:** the batched gate for AUR dependencies printed one `--shortstat` line per dependency (`3 files changed, 12 insertions(+)`), so seeing *which* files changed meant `[v]iew diffs`, which pages every dependency's full patch. **Now:** each dependency's `git diff --stat` is listed, indented, under its line before the single prompt, the way the per-target gate already shows it, so an install script that appeared, or a change that touched only `.SRCINFO`, shows at a glance. A first review lists every file in the tree.
+
+---
+
+- **`4.0.1-B1` — BOLT's profiles fit, and a failed BOLT step names its cause.** **Before:** with `[bolt] enabled`, the BOLT step worked in `/tmp`, which Arch mounts as a tmpfs with a per-user quota. Its training profiles outgrew the quota, so the last ones were cut short and the merged profile could not be written, and the toolchain installed without BOLT. The warning quoted the last 400 characters of the tool's output, which began mid-word in a complaint about a damaged profile, so it read as a profile-format problem rather than a full disk. **Now:** BOLT works in `sysforge-bolt` inside LLVM's build directory, on the filesystem the toolchain's free-space check covers, cleared before the step and removed after it. A failed step's warning quotes the first error line of the tool's output, such as `LLVM ERROR: IO failure on output stream: Disk quota exceeded`, or else its last whole lines.
+
+---
+
+- **`4.0.1-B2` — BOLT runs when `run toolchain` reuses the optimized LLVM build.** **Before:** with `[bolt] enabled` and `--reuse-built` (or `reuse_unchanged = true`), a run that reused the last optimized `llvm` build skipped BOLT with `no llvm build tree found`: the reused build reported no build directory, and the fallback looked in the system `makepkg.conf`'s `BUILDDIR`, not a profile's, where the build actually ran. **Now:** when the reused packages are already BOLT output, BOLT is skipped as having nothing to do. Otherwise it runs on the build tree that the build record names, after the same checks `--bolt-only` makes (the last optimized build of this version, linked for BOLT, and the packages built from that tree); a tree that fails them skips BOLT with the reason.
+
+---
+
+- **`4.0.1-B3` — BOLT's training compiles work on a build tree from an earlier run, and a failed training says why.** **Before:** BOLT trains by replaying LLVM's own compile commands, and most of them load a precompiled header that the optimized build's compiler made while its staging directory existed. That directory is removed after the install, so when BOLT ran on the tree later (`--bolt-only`, or a run that reused the optimized build), every compile loading one failed, about half of them, and BOLT skipped with `only 195 of 400 training compiles succeeded` and no reason. **Now:** the replayed compiles leave out the precompiled header and parse the header it was made from instead, and a training that fails anyway names its most common error.
+
+---
+
+- **`4.0.1-B4` — BOLT follows the `[build]` throttle.** **Before:** `run toolchain`'s BOLT step ran its own tools (`llvm-bolt`, `merge-fdata` and up to 400 training compiles) outside makepkg, so `nice`, `ionice`, `cpu_quota`, `jobs` and `mem_limit` did not apply: the training ran one compile per CPU at full priority. **Now:** every BOLT command runs under the configured `nice` and `ionice`, `jobs` caps how many training compiles run at once, and `cpu_quota` and `mem_limit` bound the BOLT step as a whole, through a temporary systemd user slice. If the ceilings cannot be set, a warning says so and BOLT runs under `nice` and `ionice` alone.
+
+---
+
+- **`4.0.1-B5` — `--bolt-only` and BOLT on a reused build work after a finished run.** **Before:** a finished `run toolchain` deleted the staging directory holding the compiler the optimized LLVM build was made with. Every object in that build depends on headers from it, so repackaging the build later turned `package()` into a full rebuild with a compiler that no longer existed: `--bolt-only` after any finished run, and BOLT on a run that reused the optimized build, failed in `package_llvm()` after minutes of BOLT, and the run installed nothing. **Now:** with `[bolt] enabled`, a finished run keeps that directory (an LLVM install's worth of disk) until the next full build replaces it. A build whose compiler is gone is refused before BOLT starts, with the reason and how to rebuild.
+
+---
+
+- **`4.0.1-B6` — `run toolchain --no-reuse-built` rebuilds everything for one run.** **Before:** `--reuse-built` could only turn Pass-4 build reuse on, so with `reuse_unchanged = true` in `toolchain.toml` the only way to rebuild the optimized LLVM for one run was to edit the config and change it back, or pass `--rebuild-profdata`, which also reruns the three training passes. Its help called the reused builds Pass-3 packages, and `--bolt-only`'s help said it runs even with `[bolt] enabled = false`, which a finished run makes untrue since `4.0.1-B5`. **Now:** the new `--no-reuse-built` flag rebuilds every Pass-4 package this run whatever `reuse_unchanged` says, and the build plan's `reuse:` row names it. Both help texts describe what the flags do.
+
+---
+
+- **`4.0.1-B7` — every flag a config default can turn on has a `--no-` form that turns it off for one run.** **Before:** `--abi-check`, `--cache-report` and `--persist-log` (`build`, and the last two on `update`), `update`'s `--rebuild-on-drift`, `--rebuild-on-toolchain-drift` and `--rebuild-on-flag-drift`, and the global `--unattended` could only turn their setting on. With the matching key set to `true` in `packages.toml [build]`, `sysforge.toml [update]` or `[ui]`, no single run could turn it off short of editing the config (`SYSFORGE_UNATTENDED=0` was the one way back for `--unattended`). **Now:** each has a `--no-` form (`--no-abi-check`, `--no-cache-report`, `--no-persist-log`, `--no-rebuild-on-drift`, `--no-rebuild-on-toolchain-drift`, `--no-rebuild-on-flag-drift`, `--no-unattended`) that wins over the config for one run. A drift kind's own flag wins over `--rebuild-on-drift`/`--no-rebuild-on-drift`, so `--no-rebuild-on-drift` turns off both kinds the config turns on. `make check-standards` now fails a flag that falls back to a config default without its opposite.
+
+---
+
+- **`4.0.1-B9` — `run toolchain`'s summary says whether BOLT applied, and BOLT refuses a build that repackaging would rebuild.** **Before:** BOLT's result was logged only when it ran, often an hour before the run ended, and the closing summary did not mention it. `--bolt-only`, and BOLT on a run that reused the optimized build, checked only that the compiler the build was made with still existed. When the profile is reused, that compiler is your installed clang, and installing the new toolchain replaces its headers, so the build was out of date: repackaging it would have recompiled all of LLVM with the new compiler, as in `4.0.1-B5`. A run that reused packages a previous run had already BOLTed did not recognize them (it looked for the record on `clang`, while BOLT records `clang-libs`, the package holding the library), so it checked the build again. **Now:** the summary has a `BOLT:` line: rewritten, already applied, or skipped with the reason. Before BOLT starts, ninja is asked whether repackaging would recompile anything (the steps every LLVM build reruns each time, such as the runtimes sub-builds, do not count). If it would, BOLT is refused with the first changed file and a pointer to `run toolchain --no-reuse-built` with `[bolt]` on. Reused BOLT output is recognized from any package of the `llvm` build.
+
+---
+
+- **`4.0.1-B10` — `--bolt-only` works after a full run that already applied BOLT.** **Before:** a full `run toolchain` with `[bolt] enabled` leaves BOLT's output in the llvm build, and BOLT's output has none of the relocations BOLT needs as input. `--bolt-only` checked that output for relocations, so it always refused, wrongly saying the build was left over from an interrupted run. **Now:** it checks the original library BOLT kept beside the build, which is what BOLT starts from when it runs again.
+
+---
+
+- **`4.0.1-B12` — a run after BOLT reuses the optimized llvm build.** **Before:** with `reuse_unchanged` on, `run toolchain` still rebuilt the optimized llvm (hours) after any run that applied BOLT. BOLT repackages llvm after the build is recorded for reuse, and the reuse check requires each recorded package to keep the exact size and timestamp it was recorded with, so it never matched again. **Now:** the reuse record is updated to the BOLTed packages when BOLT succeeds, so the next run with the same config reuses them and reports `BOLT: already applied`. After `--bolt-only`, the record is updated only when `[bolt] enabled` is set in the config; otherwise the next run rebuilds without BOLT, as the config asks.

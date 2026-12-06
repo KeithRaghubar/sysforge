@@ -187,6 +187,9 @@ profile. A `--cc`/`--cxx` pair that is exactly gcc/g++ or clang/clang++ counts a
 | `--rebuild-on-toolchain-drift` | toolchain-drifted packages |
 | `--rebuild-on-drift` | both |
 
+Each flag also has a `--no-` form, which skips that rebuild for one run when `[update]` in
+`sysforge.toml` turns it on. A kind's own flag beats `--rebuild-on-drift`/`--no-rebuild-on-drift`.
+
 A drift rebuild runs at an unchanged version, so sysforge forces makepkg to build even though
 a package with that version already sits in `PKGDEST`.
 

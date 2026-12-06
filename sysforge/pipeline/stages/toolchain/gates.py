@@ -797,8 +797,11 @@ def log_toolchain_resolution_summary(
         _log.ui("  corpus:     " + " + ".join(["llvm", *extras])
                 + " (Pass-3 profile training; extras are never installed)")
     if compiler == "llvm" and not mode:
-        if getattr(options, "reuse_built", False):
+        flag = getattr(options, "reuse_built", None)
+        if flag is True:
             reuse = "on (--reuse-built)"
+        elif flag is False:
+            reuse = "off (--no-reuse-built; every package rebuilds)"
         elif tcfg.reuse_unchanged:
             reuse = "on (reuse_unchanged)"
         else:

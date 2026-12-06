@@ -119,6 +119,17 @@ def _reset_narrated():
 
 
 @pytest.fixture(autouse=True)
+def _reset_bolt_outcome():
+    """Forget the last BOLT outcome (4.0.1-B9): a module global the toolchain
+    stage resets per run, so a test that runs BOLT would otherwise put a
+    ``BOLT:`` block in a later test's summary."""
+    from sysforge.pipeline.stages.toolchain import bolt
+    bolt.reset_outcome()
+    yield
+    bolt.reset_outcome()
+
+
+@pytest.fixture(autouse=True)
 def _reset_unattended(monkeypatch):
     """Start every test attended (3.5.0-F21): ``prompt.set_unattended`` is a
     module global, and a test that runs ``cli.main`` would otherwise leave it
