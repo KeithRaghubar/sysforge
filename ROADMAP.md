@@ -115,6 +115,7 @@ canonical ordering.
 | `4.0.1-F1` | apply the build throttle to the whole sysforge process | med | medium | minor |
 | `4.0.1-F2` | per-run flags for the config settings a run cannot change | med | medium | minor |
 | `3.5.0-DEV29` | the build sandbox end to end, in the VM tier | med | large | patch |
+| `4.0.1-DEV2` | an e2e scenario runs the BOLT sequence: full run, --bolt-only, plain run | med | large | patch |
 | `4.0.0-B20` | the PGO pass plan still describes, and falls back for, the split llvm layout | low | small | patch |
 | `4.0.1-B8` | the run commands follow the packages.toml [build] defaults for cache_report and persist_log | low | small | patch |
 | `4.0.1-B11` | the stage change summary reports a reinstall at the same version and size | low | small | patch |
@@ -352,6 +353,33 @@ canonical ordering.
   run. Add to it: `--frozen` refuses a clone with the config off, `--no-frozen` lets one through with
   it on, and `--thaw` behaves as the guide says, each asserting no checkout appears when refused.
   *Priority: low · Effort: small · Bump: patch* — documented flags on an already-covered command; a few lines in an existing scenario.
+
+---
+
+- **`4.0.1-DEV2` — an e2e scenario runs the BOLT sequence: full run, `--bolt-only`, plain run.**
+  Four BOLT bugs on 2026-12-05/06 (`4.0.1-B9`'s always-run steps, `B10`, `B11`, `B12`) each showed
+  only on the run after a successful one, since only a real run leaves the BOLTed tree, the kept
+  original in `lib/.sysforge-prebolt`, the repackaged PKGDEST archives, the reuse record in
+  `build_cache.json` and `clang-libs`' `bolt_llvm` in `build_state.toml`; the unit tests fake each
+  step from a clean start. Rubric row "state one command leaves for the next" (§Release Process),
+  so a `make e2e` scenario. It cannot build LLVM, so it brings a stand-in `llvm` PKGBUILD (pkgbase
+  `llvm`, split `llvm`/`clang`/`clang-libs`, a version matching what the plan expects) whose small
+  CMake/ninja project leaves the shape BOLT reads: `build/lib/libclang-cpp.so.<v>` linked with the
+  injected `-Wl,--emit-relocs`, a `build/bin/clang++` that loads it and can run the
+  `training_workload` compiles, `llvm-bolt`/`merge-fdata` in `build/bin` (from the repos'
+  `llvm-bolt`, or the scenario skips with the reason if the image lacks it), and one always-run
+  ExternalProject step so `ninja -n` never says "no work to do". It starts from a seeded
+  `clang.profdata` and sidecar so profdata reuse skips Passes 1 to 3. Steps, with `[bolt] enabled`
+  and `reuse_unchanged = true`: (1) `run toolchain`: summary `BOLT: … rewritten`, the tree's
+  library is BOLT output with its original kept, and the `build-pgo` reuse record matches the
+  archives on disk (`B12`); (2) `run toolchain --bolt-only`: passes `check_bolt_only_tree`
+  (`B9`, `B10`), the repackage compiles nothing, and the change summary names the reinstalled
+  packages (`B11`, until it is fixed an expected failure that names it); (3) `run toolchain`:
+  `reusing cached build of llvm`, no makepkg build, summary `BOLT: already applied` (`B2`, `B9`,
+  `B12`). A last leg sets `[bolt] enabled = false` and checks the run rebuilds without BOLT (the
+  fingerprint folds in `[bolt]`).
+  *Priority: med · Effort: large · Bump: patch* — the BOLT path's bugs live between runs, where
+  no test looks; the stand-in project and its PGO patching are most of the work.
 
 ---
 
