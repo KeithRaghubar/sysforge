@@ -93,3 +93,7 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.0.1-B10` — `--bolt-only` works after a full run that already applied BOLT.** **Before:** a full `run toolchain` with `[bolt] enabled` leaves BOLT's output in the llvm build, and BOLT's output has none of the relocations BOLT needs as input. `--bolt-only` checked that output for relocations, so it always refused, wrongly saying the build was left over from an interrupted run. **Now:** it checks the original library BOLT kept beside the build, which is what BOLT starts from when it runs again.
+
+---
+
+- **`4.0.1-B12` — a run after BOLT reuses the optimized llvm build.** **Before:** with `reuse_unchanged` on, `run toolchain` still rebuilt the optimized llvm (hours) after any run that applied BOLT. BOLT repackages llvm after the build is recorded for reuse, and the reuse check requires each recorded package to keep the exact size and timestamp it was recorded with, so it never matched again. **Now:** the reuse record is updated to the BOLTed packages when BOLT succeeds, so the next run with the same config reuses them and reports `BOLT: already applied`. After `--bolt-only`, the record is updated only when `[bolt] enabled` is set in the config; otherwise the next run rebuilds without BOLT, as the config asks.

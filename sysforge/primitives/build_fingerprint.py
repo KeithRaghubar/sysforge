@@ -329,6 +329,32 @@ def record_build(cache, key, fingerprint, search_dirs, pkgnames) -> list[Path]:
     return arts
 
 
+def refresh_artifacts(cache, key) -> bool:
+    """Re-stat the artifacts recorded under ``key``, keeping its fingerprint.
+
+    For a step that rewrites a build's packages in place after it was recorded,
+    the same inputs having produced them: BOLT repackaging the Pass-4a build
+    (4.0.1-B12). Without it the new size and mtime fail ``cache_hit`` and the
+    next run rebuilds what it could reuse. False, changing nothing, when there
+    is no entry or a recorded artifact is gone; the entry then misses as before.
+    """
+    entry = cache.get(key)
+    arts = entry.get("artifacts") if isinstance(entry, dict) else None
+    if not isinstance(arts, list) or not arts:
+        return False
+    fresh: list[dict] = []
+    for a in arts:
+        if not isinstance(a, dict) or not a.get("artifact"):
+            return False
+        try:
+            st = Path(a["artifact"]).stat()
+        except OSError:
+            return False
+        fresh.append({**a, "mtime": st.st_mtime_ns, "size": st.st_size})
+    entry["artifacts"] = fresh
+    return True
+
+
 def cache_hit(cache, key, fingerprint) -> list[Path] | None:
     """Return the cached artifacts iff still valid for ``fingerprint``, else None.
 

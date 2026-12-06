@@ -182,6 +182,23 @@ def _repackage_llvm(
     )
 
 
+def _refresh_bolted_cache(cache: dict, cache_file: Path, pkgbases) -> None:
+    """Point Pass 4a's reuse records at the packages BOLT just rewrote.
+
+    The repackage changes every llvm package's size and mtime after
+    ``record_build`` stored them, so without this the next run misses and
+    rebuilds 4a (4.0.1-B12). The fingerprint stays: it folds in the
+    ``[bolt]`` table (``config_digest``), so the BOLTed packages are what those
+    inputs produce, and a run with BOLT off misses and rebuilds un-BOLTed.
+    """
+    changed = False
+    for pkgbase in pkgbases:
+        changed |= build_fingerprint.refresh_artifacts(
+            cache, build_fingerprint.cache_key("build-pgo", pkgbase))
+    if changed:
+        build_fingerprint.save_cache(cache_file, cache)
+
+
 def bolt_only(
     pgo_map: dict[str, Path],
     non_pgo_map: dict[str, Path],
@@ -234,8 +251,16 @@ def bolt_only(
             "[TOOLCHAIN] sudo was not authorized, so BOLT did not run; "
             "rerun: sysforge run toolchain --bolt-only")
     with sudo_session.keepalive(tag="BOLT", enabled=not options.dry_run):
-        bolt.optimize_in_build(
+        changed = bolt.optimize_in_build(
             pgo_map, forced, options, repackage=_repackage, build_root=root, strict=True)
+    # Only when the config itself has BOLT on: that is the config the 4a
+    # record's fingerprint was taken under. --bolt-only forces BOLT on for
+    # this run, so with the config off the record must keep describing the
+    # un-BOLTed packages and miss.
+    if changed and tcfg.bolt.enabled and not options.dry_run:
+        cache_file = reuse.reuse_cache_path(pgo_store)
+        _refresh_bolted_cache(
+            build_fingerprint.load_cache(cache_file), cache_file, [pkgbase])
     return ({**pgo_map, **non_pgo_map, **lib32_map},
             "/usr/bin/clang", "/usr/bin/clang++", "lld", "pgo_llvm")
 
@@ -1000,10 +1025,10 @@ def build_llvm_pgo_inner(
                 if clang_dir is not None and root_4a is None and not options.dry_run:
                     # 4a was reused (--reuse-built): nothing reported a tree.
                     go, root_4a = _reused_4a_bolt_root(pgo_map, tcfg, options)
-                if go:
-                    bolt.optimize_in_build(
+                if go and bolt.optimize_in_build(
                         pgo_map, tcfg, options, repackage=_repackage_4a,
-                        build_root=root_4a)
+                        build_root=root_4a) and not options.dry_run:
+                    _refresh_bolted_cache(reuse_cache, reuse_cache_file, pgo_fps)
                 tick4.resume()
 
             # 4b's fingerprints feed 4c's Merkle chain; default empty so 4c is safe

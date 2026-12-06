@@ -1246,3 +1246,98 @@ def test_a_verified_install_keeps_stage2_only_for_bolt(tmp_path, monkeypatch, bo
                  toml_extra="[bolt]\nenabled = true\n" if bolt_on else "")
     assert "staging3" in removed
     assert ("staging" in removed) is (not bolt_on)
+
+
+# ---------------------------------------------------------------------------
+# 4.0.1-B12: BOLT's repackage keeps the 4a reuse record valid
+# ---------------------------------------------------------------------------
+
+def _seed_4a_record(pgo_store: Path) -> tuple[Path, Path, str]:
+    """A recorded Pass-4a build of llvm, as the 4a build pass leaves it."""
+    from sysforge.primitives import build_fingerprint as bf
+    from sysforge.pipeline.stages.toolchain import reuse
+    pkgdest = pgo_store.parent / "pkgdest"
+    pkgdest.mkdir()
+    art = pkgdest / "llvm-23.1.5-1-x86_64.pkg.tar"
+    art.write_bytes(b"4a package")
+    cache_file = reuse.reuse_cache_path(pgo_store)
+    cache_file.parent.mkdir(parents=True)
+    cache: dict = {}
+    key = bf.cache_key("build-pgo", "llvm")
+    bf.record_build(cache, key, "fp-4a", [pkgdest], ["llvm"])
+    bf.save_cache(cache_file, cache)
+    return art, cache_file, key
+
+
+def _rewrite(art: Path) -> None:
+    art.write_bytes(b"repackaged after BOLT, a different size")
+
+
+def test_a_full_run_bolt_keeps_the_4a_record_reusable(tmp_path):
+    from sysforge.primitives import build_fingerprint as bf
+    from tests.toolchain_helpers import toolchain_cfg
+    builds = tmp_path / "builds"
+    llvm = make_pkgbuild(builds, "llvm")
+    pgo_store = tmp_path / "pgo_store"
+    pgo_store.mkdir()
+    profdata = pgo_store / "clang.profdata"
+    profdata.write_bytes(b"fake")
+    art, cache_file, key = _seed_4a_record(pgo_store)
+    options = make_options(dry_run=False, rebuild_profdata=False,
+                           state_dir=tmp_path / "state")
+
+    def fake_build_pass(label, pkgbuild_map, options, **kw):
+        if kw.get("build_roots") is not None:
+            kw["build_roots"][llvm.parent] = builds / "root-llvm"
+            return {"llvm": "fp-4a"}
+        return {}
+
+    def fake_optimize(pgo_map, tcfg, options, *, repackage, build_root=None):
+        _rewrite(art)
+        return True
+
+    T = "sysforge.pipeline.stages.toolchain."
+    with patch(T + "profdata.validate_pgo_environment"), \
+         patch(T + "profdata.check_existing_profdata", return_value=("ready", str(profdata))), \
+         patch(T + "pgo.pgo_confirm"), \
+         patch(T + "passes.build_pass", side_effect=fake_build_pass), \
+         patch(T + "bolt.optimize_in_build", side_effect=fake_optimize), \
+         patch(T + "profdata.extract_built_to_staging"), \
+         patch(T + "profdata.assert_staging_has_llvm_cmake"), \
+         patch(T + "profdata.remove_staging"), \
+         patch("subprocess.run", return_value=MagicMock(returncode=0, stderr="")):
+        build_llvm_pgo_inner(
+            {"llvm": llvm, "clang": llvm}, {}, {},
+            tmp_path / "stage1", tmp_path / "stage2", tmp_path / "stage3", pgo_store,
+            options, tcfg=toolchain_cfg(bolt={"enabled": True}),
+        )
+
+    assert bf.cache_hit(bf.load_cache(cache_file), key, "fp-4a") == [art]
+
+
+@pytest.mark.parametrize("config_bolt, refreshed", [(True, True), (False, False)])
+def test_bolt_only_refreshes_the_4a_record_only_when_the_config_has_bolt_on(
+        tmp_path, monkeypatch, config_bolt, refreshed):
+    """With [bolt] off in the config, the record's fingerprint describes the
+    un-BOLTed packages, so it must keep missing after a forced --bolt-only."""
+    from sysforge.pipeline.stages.toolchain import pgo
+    from sysforge.primitives import build_fingerprint as bf
+    from sysforge.primitives import sudo_session
+    from tests.toolchain_helpers import toolchain_cfg
+    import contextlib
+    llvm = make_pkgbuild(tmp_path / "builds", "llvm")
+    pgo_store = tmp_path / "pgo_store"
+    pgo_store.mkdir()
+    art, cache_file, key = _seed_4a_record(pgo_store)
+    monkeypatch.setattr(sudo_session, "authenticate", lambda: True)
+    monkeypatch.setattr(sudo_session, "keepalive",
+                        lambda **k: contextlib.nullcontext())
+    options = make_options(dry_run=False, state_dir=tmp_path / "state")
+    T = "sysforge.pipeline.stages.toolchain."
+    with patch(T + "bolt.check_bolt_only_tree", return_value=None), \
+         patch(T + "bolt.optimize_in_build",
+               side_effect=lambda *a, **k: _rewrite(art) or True):
+        pgo.bolt_only({"llvm": llvm, "clang": llvm}, {}, {}, pgo_store,
+                      options, tcfg=toolchain_cfg(bolt={"enabled": config_bolt}))
+    hit = bf.cache_hit(bf.load_cache(cache_file), key, "fp-4a")
+    assert (hit == [art]) is refreshed
