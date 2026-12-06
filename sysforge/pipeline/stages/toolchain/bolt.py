@@ -258,17 +258,25 @@ def check_bolt_only_tree(pgo_map: dict, entry: dict | None, *, libllvm: bool,
     build = _bolt.build_tree_for(pkgbuild, build_root=root)
     if build is None:
         raise RuntimeError(f"[BOLT] {flag}: no llvm build tree found for {pkgbuild}")
-    # Repackaging reruns package(), whose `ninja install` finds every object
-    # out of date once the compiler's staging is gone and rebuilds the tree
-    # with it: refuse here, before minutes of BOLT, not in package() (4.0.1-B5).
+    # Repackaging reruns package(), whose install targets rebuild every object
+    # ninja finds out of date, with the compiler CMake recorded: refuse here,
+    # before minutes of BOLT, not in package(). The compiler being gone is the
+    # clearest case (4.0.1-B5); ninja's own dry run catches the rest, such as
+    # an install replacing the headers of the clang a reused profile built
+    # Pass 4a with (4.0.1-B9).
+    rebuild = ("rebuild the optimized llvm instead (`sysforge run toolchain "
+               "--no-reuse-built`, with [bolt] enabled)")
     compiler = _bolt.tree_compiler(build)
     if compiler is not None and not compiler.exists():
         raise RuntimeError(
             f"[BOLT] {flag}: {build} was built by {compiler}, which is gone (an "
             "install with [bolt] off removes the PGO staging), so repackaging it "
-            "would rebuild the whole tree; rebuild the optimized llvm instead "
-            "(`reuse_unchanged = false` in toolchain.toml, or `sysforge run "
-            "toolchain --rebuild-profdata`)")
+            f"would rebuild the whole tree; {rebuild}")
+    stale_tree = _bolt.tree_rebuild_reason(build)
+    if stale_tree is not None:
+        raise RuntimeError(
+            f"[BOLT] {flag}: repackaging {build} would rebuild it ({stale_tree}); "
+            f"{rebuild}")
     targets = _bolt.bolt_targets(build, libllvm=libllvm)
     if not targets:
         raise RuntimeError(f"[BOLT] {flag}: no libclang-cpp in {build / 'lib'}")
@@ -310,6 +318,27 @@ def _save_originals(targets: list[Path]) -> Path:
     return keep
 
 
+# What this run's BOLT step did, for the stage's end-of-run summary
+# (4.0.1-B9): its own lines are logged when it runs, often an hour before the
+# summary, and nothing at the end said whether it applied. Reset by
+# ToolchainStage.run; None when BOLT did not come up (off, dry run, gcc).
+_outcome: str | None = None
+
+
+def reset_outcome() -> None:
+    global _outcome
+    _outcome = None
+
+
+def record_outcome(text: str) -> None:
+    global _outcome
+    _outcome = text
+
+
+def outcome() -> str | None:
+    return _outcome
+
+
 def optimize_in_build(
     pgo_map: dict, tcfg: "config.ToolchainConfig", options, *,
     repackage: Callable[[], None], build_root: Path | None = None,
@@ -331,6 +360,7 @@ def optimize_in_build(
     turns every skip into a ``RuntimeError`` instead of a warning.
     """
     def skip(reason: str) -> bool:
+        record_outcome(f"skipped: {reason}")
         if strict:
             raise RuntimeError(f"[BOLT] {reason}; nothing was installed.")
         _log.warn(f"[BOLT] skipped: {reason}. The PGO toolchain installs un-BOLTed.")
@@ -385,6 +415,8 @@ def optimize_in_build(
                 "without BOLT.") from e
         _keep_profiles(tcfg, td, targets)
     stamped = _record_bolted(Path(pkgbuild), targets, options)
+    record_outcome(f"{names} rewritten"
+                   + (f" ({', '.join(stamped)} recorded {_bolt.BUILD_MODE})" if stamped else ""))
     _log.ui(f"[BOLT] {names} rewritten and repackaged"
             + (f"; recorded build_mode {_bolt.BUILD_MODE} for {', '.join(stamped)}"
                if stamped else ""))

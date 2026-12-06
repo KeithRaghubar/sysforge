@@ -247,8 +247,10 @@ def _reused_4a_bolt_root(pgo_map: dict[str, Path], tcfg, options) -> tuple[bool,
     the lookup fell back to the system ``makepkg.conf``'s ``BUILDDIR`` while
     the profile's held the tree: BOLT was skipped on every reuse (4.0.1-B1).
     The reused packages are whatever the last run left in PKGDEST. When that
-    run's BOLT succeeded (clang recorded as ``bolt_llvm``) they already are
-    BOLT output and there is nothing to do. Otherwise this is the
+    run's BOLT succeeded (a package of the llvm pkgbase recorded as
+    ``bolt_llvm``: ``clang-libs`` carries ``libclang-cpp`` today, not
+    ``clang``, which 4.0.1-B2 checked, 4.0.1-B9) they already are BOLT output
+    and there is nothing to do. Otherwise this is the
     ``--bolt-only`` case, checked the same way (``bolt.check_bolt_only_tree``:
     the record's ``BUILDDIR``, a Pass-4a tree, packages built from it); a
     failed check warns and installs the packages un-BOLTed, as any BOLT skip.
@@ -259,17 +261,22 @@ def _reused_4a_bolt_root(pgo_map: dict[str, Path], tcfg, options) -> tuple[bool,
 
     state_dir, _ = resolve_state_dir(options.state_dir)
     bs = BuildState(state_dir)
-    if (bs.get("clang") or {}).get("build_mode") == _bolt.BUILD_MODE:
+    pkgbase = Path(pgo_map["clang"]).parent.name
+    bolted = sorted(name for name, e in bs.all_packages().items()
+                    if (e.get("pkgbase") or name) == pkgbase
+                    and e.get("build_mode") == _bolt.BUILD_MODE)
+    if bolted:
         _log.ui("[BOLT] the reused Pass-4a packages are already BOLT output; "
                 "nothing to rewrite")
+        bolt.record_outcome(f"already applied ({', '.join(bolted)}, reused from the last run)")
         return False, None
-    pkgbase = Path(pgo_map["clang"]).parent.name
     try:
         root = bolt.check_bolt_only_tree(
             pgo_map, bs.get(pkgbase), libllvm=tcfg.bolt.libllvm,
             flag="reused Pass 4a")
     except RuntimeError as e:
         _log.warn(f"{e}. The PGO toolchain installs un-BOLTed.")
+        bolt.record_outcome("skipped: " + str(e).removeprefix("[BOLT] "))
         return False, None
     return True, root
 

@@ -271,3 +271,46 @@ def test_tree_compiler_without_a_cache_is_none(tmp_path):
     assert bolt.tree_compiler(tmp_path) is None
     (tmp_path / "CMakeCache.txt").write_text("CMAKE_CXX_COMPILER:FILEPATH=\n")
     assert bolt.tree_compiler(tmp_path) is None
+
+
+def _ninja(monkeypatch, rc, out="", err=""):
+    calls = []
+
+    def probe(argv, **kw):
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, rc, out, err)
+    monkeypatch.setattr(bolt.run, "probe", probe)
+    return calls
+
+
+def test_tree_rebuild_reason_none_when_ninja_has_no_work(monkeypatch):
+    calls = _ninja(monkeypatch, 0, out="ninja: Entering directory `b'\nninja: no work to do.\n")
+    assert bolt.tree_rebuild_reason(Path("/b")) is None
+    assert calls == [["ninja", "-C", "/b", "-n", "-d", "explain"]]
+
+
+def test_tree_rebuild_reason_counts_steps_and_names_the_newer_input(monkeypatch):
+    """4.0.1-B9: the install rewrote the headers of the clang that built it."""
+    _ninja(monkeypatch, 0,
+           out="[1/3] Building CXX object a.o\n[2/3] Building CXX object b.o\n"
+               "[3/3] Linking CXX shared library lib/libclang-cpp.so.23.1\n",
+           err="ninja explain: output a.o older than most recent input "
+               "/usr/lib/clang/23/include/stddef.h (1 vs 2)\n")
+    assert bolt.tree_rebuild_reason(Path("/b")) == (
+        "3 build step(s) are out of date; /usr/lib/clang/23/include/stddef.h "
+        "changed after it was built")
+
+
+def test_tree_rebuild_reason_names_a_missing_input(monkeypatch):
+    """4.0.1-B5's shape: the stage-2 headers are gone."""
+    _ninja(monkeypatch, 0, out="[1/1] Building CXX object a.o\n",
+           err="ninja explain: /var/tmp/sysforge-llvm-stage2/usr/lib/clang/23/include/"
+               "stddef.h is dirty\n")
+    assert "sysforge-llvm-stage2" in bolt.tree_rebuild_reason(Path("/b"))
+
+
+def test_tree_rebuild_reason_reports_a_failing_ninja_and_skips_a_missing_one(monkeypatch):
+    _ninja(monkeypatch, 1, err="ninja: error: loading 'build.ninja': No such file\n")
+    assert "ninja: error: loading 'build.ninja'" in bolt.tree_rebuild_reason(Path("/b"))
+    _ninja(monkeypatch, bolt.run.MISSING_BINARY_RC, err="ninja: command not found")
+    assert bolt.tree_rebuild_reason(Path("/b")) is None

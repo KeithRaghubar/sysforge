@@ -1128,7 +1128,8 @@ def test_toolchain_config_build_docs_defaults_off():
     assert ToolchainConfig.from_toml({"build_docs": True}).build_docs is True
 
 
-def _run_reused_4a_bolt(tmp_path, *, clang_mode="source_built", check=None):
+def _run_reused_4a_bolt(tmp_path, *, libs_mode="source_built", libs_pkgbase="llvm",
+                        check=None):
     """A PGO run whose Pass 4a is reused: build_pass reports no build root.
     Returns (roots optimize_in_build got, check_bolt_only_tree calls)."""
     from tests.toolchain_helpers import toolchain_cfg
@@ -1146,9 +1147,17 @@ def _run_reused_4a_bolt(tmp_path, *, clang_mode="source_built", check=None):
         def __init__(self, state_dir):
             pass
 
+        # Real state: every member names its pkgbase, and BOLT stamps the
+        # member carrying libclang-cpp (clang-libs today, 4.0.1-B9).
+        _entries = {"llvm": {"toolchain_variant": "pgo_llvm"},
+                    "clang": {"pkgbase": "llvm", "build_mode": "source_built"},
+                    "clang-libs": {"pkgbase": libs_pkgbase, "build_mode": libs_mode}}
+
         def get(self, name):
-            return {"llvm": {"toolchain_variant": "pgo_llvm"},
-                    "clang": {"build_mode": clang_mode}}.get(name)
+            return self._entries.get(name)
+
+        def all_packages(self):
+            return dict(self._entries)
 
     def fake_check(pgo_map, entry, *, libllvm, flag):
         checks.append((entry, flag))
@@ -1191,10 +1200,22 @@ def test_a_reused_4a_bolts_the_tree_its_record_names(tmp_path):
 
 
 def test_a_reused_4a_already_bolted_is_left_alone(tmp_path, capsys):
-    roots, checks = _run_reused_4a_bolt(tmp_path, clang_mode="bolt_llvm")
+    """4.0.1-B9: BOLT stamps clang-libs, not clang, so B2's check on clang
+    never fired and an already-BOLTed reuse went on to the tree check."""
+    from sysforge.pipeline.stages.toolchain import bolt
+    roots, checks = _run_reused_4a_bolt(tmp_path, libs_mode="bolt_llvm")
     assert roots == [] and checks == []
     cap = capsys.readouterr()
     assert "already BOLT output" in cap.out + cap.err
+    assert bolt.outcome() == "already applied (clang-libs, reused from the last run)"
+
+
+def test_a_bolted_package_of_another_pkgbase_does_not_count(tmp_path):
+    """Only the llvm pkgbase's members say whether the reused packages are BOLT
+    output: an entry with another pkgbase is someone else's build."""
+    _, checks = _run_reused_4a_bolt(tmp_path, libs_mode="bolt_llvm",
+                                    libs_pkgbase="llvm-git")
+    assert [flag for _, flag in checks] == ["reused Pass 4a"]  # went on to the tree check
 
 
 def test_a_reused_4a_whose_tree_fails_the_check_installs_un_bolted(tmp_path, capsys):
@@ -1205,6 +1226,8 @@ def test_a_reused_4a_whose_tree_fails_the_check_installs_un_bolted(tmp_path, cap
     err = capsys.readouterr()
     assert "no llvm build tree found for x. The PGO toolchain installs un-BOLTed." in (
         err.out + err.err)
+    from sysforge.pipeline.stages.toolchain import bolt
+    assert bolt.outcome() == "skipped: reused Pass 4a: no llvm build tree found for x"
 
 
 @pytest.mark.parametrize("bolt_on", [False, True])

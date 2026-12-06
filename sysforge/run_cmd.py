@@ -244,9 +244,10 @@ class RunToolchainVerb(_RunVerbBase):
             help="Build nothing: BOLT the llvm build tree the last run left, "
                  "repackage llvm, then audit, install and verify as usual. "
                  "Refuses unless that tree is the last Pass-4a build of the "
-                 "PKGBUILD's version and the compiler it was built with is still "
-                 "there, which a finished run keeps only with [bolt] enabled. The "
-                 "other [bolt] keys apply. Implies --no-update.")
+                 "PKGBUILD's version and repackaging it would rebuild nothing: true "
+                 "after a full 4-pass run with [bolt] enabled, not after one that "
+                 "reused the profile (use --no-reuse-built with [bolt] enabled "
+                 "then). The other [bolt] keys apply. Implies --no-update.")
         p.add_argument("--install-only", action="store_true", dest="install_only",
             help="Build nothing: install the packages the last run built (e.g. "
                  "after an install step failed or its sudo prompt timed out), "

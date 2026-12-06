@@ -5,7 +5,7 @@
 .nh
 .ad l
 .\" Begin generated content:
-.TH "sysforge" "1" "2026\-12\-05"
+.TH "sysforge" "1" "2026\-12\-06"
 .PP
 .PP
 .SH NAME
@@ -1354,7 +1354,7 @@ Skip rebuilding a final\-pass (Pass 4) PGO package whose inputs are unchanged (P
 .RE
 \fB\-\-bolt\-only\fR
 .RS 4
-Build nothing: BOLT the llvm build tree the last run left, repackage llvm, then audit, install and verify as usual.\& Refuses unless that tree is the last Pass\-4a build of the PKGBUILD'\&s version and the compiler it was built with is still there, which a finished run keeps only with [bolt] enabled.\& The other [bolt] keys apply.\& Implies \-\-no\-update.\&
+Build nothing: BOLT the llvm build tree the last run left, repackage llvm, then audit, install and verify as usual.\& Refuses unless that tree is the last Pass\-4a build of the PKGBUILD'\&s version and repackaging it would rebuild nothing: true after a full 4\-pass run with [bolt] enabled, not after one that reused the profile (use \-\-no\-reuse\-built with [bolt] enabled then).\& The other [bolt] keys apply.\& Implies \-\-no\-update.\&
 .PP
 .RE
 \fB\-\-install\-only\fR

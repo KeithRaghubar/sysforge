@@ -370,6 +370,8 @@ def _bolt_only_setup(tmp_path, monkeypatch, *, artifact_mtime=MTIME + 10, artifa
         arts.append(art)
     from sysforge.build import makepkg_wrapper
     monkeypatch.setattr(makepkg_wrapper, "_artifacts_for_pkgbuild", lambda d: arts)
+    # The fake tree has no build.ninja; an up-to-date tree is the default here.
+    monkeypatch.setattr(_bolt, "tree_rebuild_reason", lambda build: None)
     entry = {"pkgver": "23.1.3", "pkgrel": "3", "epoch": "0",
              "toolchain_variant": "pgo_llvm",
              "flags_string": f"CC=clang\nBUILDDIR={tmp_path / 'builds'}"}
@@ -427,6 +429,19 @@ def test_bolt_only_refuses_a_tree_whose_compiler_is_gone(tmp_path, monkeypatch):
         "CMAKE_CXX_COMPILER:FILEPATH=/var/tmp/gone-stage2/usr/bin/clang++\n")
     with pytest.raises(RuntimeError, match=r"built by /var/tmp/gone-stage2/usr/bin/clang\+\+, "
                                            r"which is gone"):
+        tc_bolt.check_bolt_only_tree(pgo_map, entry, libllvm=False)
+
+
+def test_bolt_only_refuses_a_tree_ninja_would_rebuild(tmp_path, monkeypatch):
+    """4.0.1-B9: Pass 4a built by the installed clang (profile reused), whose
+    headers the install then replaced: the compiler exists, but repackaging
+    would still rebuild the whole tree."""
+    build, pgo_map, entry = _bolt_only_setup(tmp_path, monkeypatch)
+    monkeypatch.setattr(_bolt, "tree_rebuild_reason", lambda b: (
+        "9538 build step(s) are out of date; /usr/lib/clang/23/include/stddef.h "
+        "changed after it was built"))
+    with pytest.raises(RuntimeError, match=r"would rebuild it \(9538 build step.*stddef\.h"
+                                           r".*--no-reuse-built"):
         tc_bolt.check_bolt_only_tree(pgo_map, entry, libllvm=False)
 
 
@@ -593,3 +608,37 @@ def test_the_cycle_runs_every_subprocess_behind_the_throttle(tmp_path, monkeypat
     # instrument, merge, optimize, smoke
     assert len(seen) == 4 and workers_seen == [3]
     assert real_step is not None and build.exists()
+
+
+# --- the run's BOLT outcome, for the end-of-run summary (4.0.1-B9) ---------
+
+def test_success_records_the_outcome_for_the_summary(tmp_path, monkeypatch):
+    _tree(tmp_path, monkeypatch)
+    _fake_cycle(monkeypatch)
+    _, opts = _stamp_setup(tmp_path, monkeypatch)
+    assert tc_bolt.optimize_in_build(
+        _pgo_map(tmp_path), toolchain_cfg(bolt={"enabled": True}), opts,
+        repackage=_repack([]))
+    assert tc_bolt.outcome() == (
+        f"libclang-cpp.so.23.1 rewritten (clang recorded {_bolt.BUILD_MODE})")
+
+
+def test_a_skip_records_its_reason_and_off_records_nothing(tmp_path, monkeypatch):
+    from sysforge.primitives import pacman
+    monkeypatch.setattr(pacman, "get_builddir", lambda: tmp_path / "nothing")
+    tc_bolt.optimize_in_build(_pgo_map(tmp_path), toolchain_cfg(), _bolt_opts(),
+                              repackage=_repack([]))
+    assert tc_bolt.outcome() is None
+    tc_bolt.optimize_in_build(_pgo_map(tmp_path), toolchain_cfg(bolt={"enabled": True}),
+                              _bolt_opts(), repackage=_repack([]))
+    assert tc_bolt.outcome().startswith("skipped: no llvm build tree found for ")
+
+
+def test_the_stage_summary_carries_the_bolt_outcome(monkeypatch):
+    from sysforge.pipeline.stages.toolchain import ToolchainStage
+    stage = ToolchainStage()
+    monkeypatch.setattr(stage, "_identity_before", None)
+    assert stage.change_extras({}, None, _bolt_opts()) == []
+    tc_bolt.record_outcome("libclang-cpp.so.23.1 rewritten")
+    [block] = stage.change_extras({}, None, _bolt_opts())
+    assert (block.label, block.lines) == ("BOLT:", ["libclang-cpp.so.23.1 rewritten"])

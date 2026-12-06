@@ -562,7 +562,9 @@ deleted when it finishes. It rewrites
 uses LLVM loads, so it is off by default. It needs the LLVM packages as the repos build
 them now (one `llvm` package), and it does not need `perf`. The build plan printed before
 the build starts (and by `--dry-run`) has a `bolt:` row showing which libraries it will
-rewrite, or why it won't run.
+rewrite, or why it won't run. The summary at the end of the run has a `BOLT:` line saying
+whether it applied: rewritten, already applied (a run that reused last run's BOLTed
+packages), or skipped with the reason.
 
 To try BOLT again without rebuilding LLVM (after changing `training_workload`, say, or
 when a run skipped it), run:
@@ -573,11 +575,15 @@ sysforge run toolchain --bolt-only
 
 It rewrites the build that the last `run toolchain` left in your build directory,
 repackages llvm, and installs through the same checks as a full run, in minutes rather
-than an hour. It needs the compiler that build was made with, which a finished run keeps
-only when `[bolt] enabled` is on, so turn it on before the run you want to BOLT later. It
-refuses when that build isn't the finished optimized build of the version you have checked
-out (for example after an interrupted run), or when its compiler is gone; run
-`sysforge run toolchain` first. SysForge keeps the original
+than an hour. It needs that build to be exactly as it was built, because repackaging
+rebuilds anything that has changed under it. That holds after a full four-pass run with
+`[bolt] enabled` on, which keeps the compiler the build was made with. It does not hold after
+a run that reused your existing profile: that build was made by your installed clang, and
+installing the new toolchain replaces it. In that case run
+`sysforge run toolchain --no-reuse-built` with `[bolt] enabled` on, which rebuilds the
+optimized LLVM and BOLTs it in the same run. `--bolt-only` refuses, saying why, when the
+build would be rebuilt, or isn't the finished optimized build of the version you have
+checked out (for example after an interrupted run). SysForge keeps the original
 libraries next to the build, so running `--bolt-only` again always starts from them. If
 BOLT can't run, nothing is installed.
 

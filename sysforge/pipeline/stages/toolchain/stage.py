@@ -25,6 +25,7 @@ from sysforge.primitives.makepkg_pgo import resolve_pgo_store
 from sysforge.primitives.stage_sentinel import Recovery, sentinel_scope
 
 from sysforge.pipeline.stages.toolchain import (
+    bolt,
     config,
     gates,
     identity,
@@ -78,14 +79,20 @@ class ToolchainStage(Stage):
         """Toolchain identity + flag delta (2.6.1-F26). Advisory; never raises."""
         from sysforge.primitives.change_report import ExtraBlock
 
-        if self._identity_before is None:
-            return []
-        lines = identity.toolchain_identity_lines(
-            self._identity_before, identity.probe_toolchain_identity(state, options)
-        )
-        return [ExtraBlock(label="Toolchain:", lines=lines)] if lines else []
+        blocks = []
+        if self._identity_before is not None:
+            lines = identity.toolchain_identity_lines(
+                self._identity_before, identity.probe_toolchain_identity(state, options)
+            )
+            if lines:
+                blocks.append(ExtraBlock(label="Toolchain:", lines=lines))
+        # Whether BOLT applied, at the end where it is read (4.0.1-B9).
+        if (bolt_outcome := bolt.outcome()) is not None:
+            blocks.append(ExtraBlock(label="BOLT:", lines=[bolt_outcome]))
+        return blocks
 
     def run(self, sysforge_config, state, options):
+        bolt.reset_outcome()
         self._identity_before = identity.probe_toolchain_identity(state, options)
         # Parsed once, here, into a frozen dataclass (3.2.0-F6): defaults
         # applied in one place, so no downstream read can invent its own.
