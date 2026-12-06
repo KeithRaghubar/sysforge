@@ -281,9 +281,14 @@ def check_bolt_only_tree(pgo_map: dict, entry: dict | None, *, libllvm: bool,
     if not targets:
         raise RuntimeError(f"[BOLT] {flag}: no libclang-cpp in {build / 'lib'}")
     lib = targets[0]
-    if not _bolt.has_relocations(lib):
+    # A tree a full run already BOLTed holds BOLT output, which has no
+    # relocations; optimize_in_build restores the kept original before it
+    # starts, so that is the library to judge (4.0.1-B10).
+    kept = lib.parent / PREBOLT_DIR / lib.name
+    unbolted = kept if kept.is_file() else lib
+    if not _bolt.has_relocations(unbolted):
         raise RuntimeError(
-            f"[BOLT] {flag}: {lib} has no relocations, so {build} is not a "
+            f"[BOLT] {flag}: {unbolted} has no relocations, so {build} is not a "
             "Pass-4a tree (an interrupted full run leaves an earlier pass's); "
             "run `sysforge run toolchain` to rebuild it")
     artifacts = makepkg_wrapper._artifacts_for_pkgbuild(pkgbuild.parent)

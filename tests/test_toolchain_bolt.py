@@ -403,6 +403,22 @@ def test_bolt_only_refuses_a_tree_without_relocations(tmp_path, monkeypatch):
         tc_bolt.check_bolt_only_tree(pgo_map, entry, libllvm=False)
 
 
+def test_bolt_only_judges_the_kept_original_of_a_bolted_tree(tmp_path, monkeypatch):
+    """4.0.1-B10: after a full run with [bolt] on, the tree holds BOLT output
+    (no relocations); the kept original, which the BOLT step restores, has them."""
+    build, pgo_map, entry = _bolt_only_setup(tmp_path, monkeypatch)
+    lib = build / "lib/libclang-cpp.so.23.1"
+    kept = lib.parent / tc_bolt.PREBOLT_DIR / lib.name
+    kept.parent.mkdir()
+    kept.write_bytes(b"ORIGINAL")
+    os.utime(kept, (MTIME, MTIME))
+    monkeypatch.setattr(_bolt, "has_relocations", lambda p: p == kept)
+    assert tc_bolt.check_bolt_only_tree(pgo_map, entry, libllvm=False) == build.parents[2]
+    monkeypatch.setattr(_bolt, "has_relocations", lambda p: False)
+    with pytest.raises(RuntimeError, match="sysforge-prebolt.*no relocations"):
+        tc_bolt.check_bolt_only_tree(pgo_map, entry, libllvm=False)
+
+
 @pytest.mark.parametrize("kw, match", [
     ({"artifact_mtime": MTIME - 10}, "older than"),
     ({"artifacts": False}, "no built llvm package"),
