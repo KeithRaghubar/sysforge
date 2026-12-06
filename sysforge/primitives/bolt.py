@@ -153,6 +153,15 @@ def build_tree_for(pkgbuild_path: Path, *, build_root: Path | None = None) -> Pa
 
 _EXPLAIN_NEWER_RE = re.compile(r"older than most recent input (\S+)")
 _EXPLAIN_DIRTY_RE = re.compile(r"ninja explain: (/\S+) is dirty")
+# Reasons that mean a real recompile. An LLVM tree also lists always-run steps
+# on every `ninja -n` (ExternalProject stamps for builtins/runtimes/bolt_rt,
+# lldb utility targets: "output ... doesn't exist" on a relative stamp path,
+# then "... is dirty"), so a step count alone never reaches "no work to do".
+_EXPLAIN_STALE_RE = re.compile(
+    r"older than most recent input"
+    r"|command line changed for"
+    r"|ninja explain: /\S+ is dirty"
+    r"|output \S+\.(?:o|a|so(?:\.[\d.]+)?) doesn't exist")
 
 
 def tree_rebuild_reason(build: Path) -> str | None:
@@ -165,8 +174,10 @@ def tree_rebuild_reason(build: Path) -> str | None:
     (4.0.1-B5), or, when Pass 4a reused the profile and so was built by the
     installed clang, the install rewriting ``/usr/lib/clang/<v>/include`` with
     newer mtimes (4.0.1-B9). ``ninja -n -d explain`` asks ninja itself rather
-    than guessing the cause. A missing ``ninja`` returns None and leaves it to
-    the build.
+    than guessing the cause. Only an explain reason that means recompiling
+    counts: the always-run steps every LLVM tree lists are cheap no-ops at
+    repackage time (4.0.1-B9). A missing ``ninja`` returns None and leaves it
+    to the build.
     """
     result = run.probe(["ninja", "-C", str(build), "-n", "-d", "explain"],
                        stdin=subprocess.DEVNULL)
@@ -175,7 +186,7 @@ def tree_rebuild_reason(build: Path) -> str | None:
     out, err = result.stdout or "", result.stderr or ""
     if result.returncode != 0:
         return f"`ninja -n` fails in it ({failure_detail(err + out)})"
-    if "no work to do" in out:
+    if "no work to do" in out or not _EXPLAIN_STALE_RE.search(err):
         return None
     steps = sum(1 for line in out.splitlines() if line.startswith("["))
     m = _EXPLAIN_NEWER_RE.search(err) or _EXPLAIN_DIRTY_RE.search(err)

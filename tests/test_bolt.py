@@ -6,6 +6,8 @@
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from sysforge.primitives import bolt
 
 
@@ -307,6 +309,38 @@ def test_tree_rebuild_reason_names_a_missing_input(monkeypatch):
            err="ninja explain: /var/tmp/sysforge-llvm-stage2/usr/lib/clang/23/include/"
                "stddef.h is dirty\n")
     assert "sysforge-llvm-stage2" in bolt.tree_rebuild_reason(Path("/b"))
+
+
+# What `ninja -n -d explain` printed for a freshly built, BOLTed LLVM tree.
+_ALWAYS_RUN_ERR = (
+    "ninja explain: output runtimes/builtins-stamps/builtins-build doesn't exist\n"
+    "ninja explain: runtimes/builtins-stamps/builtins-build is dirty\n"
+    "ninja explain: output tools/lldb/source/API/CMakeFiles/"
+    "liblldb-header-staging.util doesn't exist\n"
+    "ninja explain: output tools/bolt/bolt_rt-stamps/bolt_rt-build doesn't exist\n"
+    "ninja explain: output tools/lldb/CMakeFiles/lldb-python doesn't exist\n"
+    "ninja explain: runtimes/runtimes-stamps/runtimes-configure is dirty\n")
+
+
+def test_tree_rebuild_reason_ignores_the_always_run_steps(monkeypatch):
+    """4.0.1-B9: an LLVM tree never reaches "no work to do"; its stamps don't count."""
+    _ninja(monkeypatch, 0,
+           out="[0/15] Performing build step for 'builtins'\n"
+               "[15/15] Completed 'runtimes'\n",
+           err=_ALWAYS_RUN_ERR)
+    assert bolt.tree_rebuild_reason(Path("/b")) is None
+
+
+@pytest.mark.parametrize("reason", [
+    "ninja explain: command line changed for lib/X/a.o\n",
+    "ninja explain: output lib/X/a.o doesn't exist\n",
+    "ninja explain: output lib/libclang-cpp.so.23.1 doesn't exist\n",
+])
+def test_tree_rebuild_reason_refuses_a_real_recompile_among_always_run_steps(
+        monkeypatch, reason):
+    _ninja(monkeypatch, 0, out="[1/2] Building CXX object a.o\n[2/2] x\n",
+           err=_ALWAYS_RUN_ERR + reason)
+    assert bolt.tree_rebuild_reason(Path("/b")) == "2 build step(s) are out of date"
 
 
 def test_tree_rebuild_reason_reports_a_failing_ninja_and_skips_a_missing_one(monkeypatch):
