@@ -1512,6 +1512,63 @@ def test_sync_sources_skips_vcs_without_devel(tmp_path, monkeypatch):
     assert failures == {}
 
 
+def test_sync_sources_reports_a_running_tally(tmp_path, monkeypatch):
+    """4.0.0-F2: the `source sync` tracker hears the absolute (ok, failed)
+    counts after each request; a blocking status is a failure."""
+    import contextlib
+    from sysforge.primitives import source_sync
+    from sysforge.primitives.source_sync import (
+        STATUS_FAILED, STATUS_UP_TO_DATE, SyncResult,
+    )
+    from sysforge.ui import progress as ui_progress
+
+    names = ("aa", "bb", "cc")
+    for name in names:
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "PKGBUILD").write_text(f"pkgname={name}\n")
+
+    class _FakeScheduler:
+        offline = cleansrc = cleansrc_force = False
+        cache = MagicMock()
+        def _ensure_rpc(self, bases, members=None):  # noqa: ARG002
+            pass
+        def request(self, req):
+            status = STATUS_FAILED if req.pkgbase == "bb" else STATUS_UP_TO_DATE
+            return SyncResult(pkgbase=req.pkgbase, status=status)
+        def close(self):
+            pass
+
+    events = []
+
+    class _SpyTick:
+        def __call__(self, label):
+            events.append(("tick", label))
+        def note(self, text):
+            pass
+        def resume(self):
+            pass
+        def tally(self, ok, failed):
+            events.append(("tally", ok, failed))
+
+    @contextlib.contextmanager
+    def spy_tracker(total, prefix, expected=None):  # noqa: ARG001
+        yield _SpyTick()
+
+    monkeypatch.setattr(source_sync, "_scheduler", _FakeScheduler())
+    monkeypatch.setattr(ui_progress, "tracker", spy_tracker)
+    args = _make_args(offline=False, cleansrc=False, cleansrc_force=False,
+                      devel=False, state_dir=str(tmp_path))
+    _sync_sources({n: [n] for n in names},
+                  {n: {"pkgbuild_dir": str(tmp_path / n), "source": "aur"}
+                   for n in names}, args)
+
+    assert events == [
+        ("tick", "aa"), ("tally", 1, 0),
+        ("tick", "bb"), ("tally", 1, 1),
+        ("tick", "cc"), ("tally", 2, 1),
+    ]
+
+
 def test_sync_sources_includes_vcs_under_devel(tmp_path, monkeypatch):
     """With ``--devel`` the VCS filter is bypassed — both pkgbases are synced."""
     from sysforge.primitives import source_sync

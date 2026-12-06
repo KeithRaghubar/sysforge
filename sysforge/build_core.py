@@ -1004,6 +1004,17 @@ def _keep_credentials_for_the_build() -> None:
     stack.enter_context(sudo_session.keepalive(tag="BUILD"))
 
 
+def _report_tally(tick, outcome: BuildOutcome) -> None:
+    """Tell the `building` tracker the outcomes so far (4.0.0-F2).
+
+    Read from the outcome lists, which every success and failure site already
+    writes, as absolute counts: reporting once before each tick and once after
+    the loop covers every exit from an item (``continue`` included) without
+    touching a single failure site.
+    """
+    tick.tally(len(set(outcome.built_pkgs)), len(set(outcome.failed_pkgs)))
+
+
 @_holds_build_credentials
 def build_and_install(
     targets,
@@ -1290,6 +1301,8 @@ def build_and_install(
             # Between packages is a safe stop: a first Ctrl-C inside the
             # verb's sentinel scope ends the run here (3.5.0-B44).
             interrupt.checkpoint()
+            if _idx:
+                _report_tally(_tick, outcome)
             _tick(target.pkgbase)
             # ── Just-in-time install of intra-batch deps ──────────────────
             # Deferred bulk install would leave this target configuring
@@ -1476,6 +1489,7 @@ def build_and_install(
                     _log.error(f"Build failed for {target.pkgbase!r}: {e}")
                     outcome.failed_pkgs.append(target.pkgbase)
                     _record_build_failure(state_dir, target, e)
+        _report_tally(_tick, outcome)
 
     # Post-build feedback: estimated vs actual (only when history existed).
     if _est_known > 0:

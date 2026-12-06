@@ -30,6 +30,22 @@ checking against.
 
 ---
 
+- **`4.0.1-DEV6` — test kernel AutoFDO/Propeller capture in a VM — decided against 2026-12-06.**
+  `run kernel --autofdo=capture` prints a `perf record -b` command, and branch-stack sampling needs
+  the CPU's branch-recording hardware: Intel LBR, AMD BRS (some Zen 3 parts) or AMD LbrExtV2 (Zen 4
+  and newer). The reference box is a client Zen 3 with none of them
+  (`kernel_fdo.detect_branch_sampling` refuses it, `3.3.0-B22`), so the capture leg has never run
+  there, and the idea was to run it in a VM. A VM cannot supply what the host lacks: KVM's virtual
+  PMU passes through the host's counters and offers a guest no branch stack the host does not have,
+  and TCG emulates no PMU at all. The `record` and `use` legs need no sampling hardware and are not
+  affected. Recorded so the VM route is not proposed again; the detection side is covered by
+  `4.0.1-DEV4` (recorded Intel and Zen 4 hosts through `detect_branch_sampling`). **Reopens** when
+  the maintainer has an Intel or Zen 4+ machine (a real one, or bare metal whose PMU reaches the
+  OS), or a user reports a capture → `use` round on one, at which point it becomes a
+  release-checklist run like `3.5.0-DEV26`.
+
+---
+
 - **`3.5.0-B73` — packages added to `packages.toml` after a pipeline's first run are skipped on
   resume — closed as a duplicate 2026-10-19.** Filed in the 2026-10-18 whole-repo review against
   `PipelineState.init_package_list`, which seeded `remaining` only on a first run. `3.5.0-B40`,
