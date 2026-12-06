@@ -117,6 +117,7 @@ canonical ordering.
 | `3.5.0-DEV29` | the build sandbox end to end, in the VM tier | med | large | patch |
 | `4.0.0-B20` | the PGO pass plan still describes, and falls back for, the split llvm layout | low | small | patch |
 | `4.0.1-B8` | the run commands follow the packages.toml [build] defaults for cache_report and persist_log | low | small | patch |
+| `4.0.1-B11` | the stage change summary reports a reinstall at the same version and size | low | small | patch |
 | `3.5.0-DEV33` | an end-to-end scenario for unattended runs | low | small | patch |
 | `3.5.0-DEV34` | an end-to-end scenario for the --frozen and --thaw flags | low | small | patch |
 | `4.0.0-F2` | a running pass/fail tally on the progress bar | low | small | minor |
@@ -269,6 +270,25 @@ canonical ordering.
   each `run` verb picks up a configured `true`, and its `--no-` form overrides it.
   *Priority: low · Effort: small · Bump: patch* — a log kept or a summary printed; the fix is
   three resolver calls per verb and the flag declarations.
+
+---
+
+- **`4.0.1-B11` — the stage change summary reports a reinstall at the same version and
+  size.** `change_report.diff` (`sysforge/primitives/change_report.py`) compares only
+  `PkgFacts(version, isize)` from the local DB, so a stage that reinstalls packages whose version
+  and installed size did not move gets no rows, and `classify` returns `NO_CHANGES`: the run
+  prints `Toolchain stage: no package changes (nothing to apply).` right after pacman reinstalled
+  them. Seen on 2026-12-05 with `run toolchain --bolt-only` over an already-BOLTed install (12
+  packages reinstalled, every version and size unchanged); any repackage or same-pkgrel rebuild
+  that lands at the same size hits it too. Fix: add the package's build date, which a repackage changes,
+  to `PkgFacts` from `pacman.get_installed_facts` on all three of its paths (pyalpm
+  `pkg.builddate`, `%BUILDDATE%` in the local DB's `desc` for `root=`, `Build Date` in the
+  `pacman -Qi` fallback), so `diff` sees the rebuild
+  and `_is_rebuild` shows it as one; check the rebuild row's text still makes sense when the
+  size is unchanged. Tests: a same-version, same-size snapshot pair with a newer build date
+  classifies `COMPLETE` with one rebuild row; an identical pair stays `NO_CHANGES`.
+  *Priority: low · Effort: small · Bump: patch* — a wrong one-line summary right after the
+  pacman output that shows the truth; nothing acts on it.
 
 ---
 
