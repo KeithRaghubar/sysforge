@@ -114,15 +114,18 @@ canonical ordering.
 |----|------|----------|--------|------|
 | `4.0.1-B13` | a target whose AUR dependency failed to build is skipped, named with the dependency that failed | med | small | patch |
 | `4.0.1-B15` | a gcc build links with the gcc bundle's default linker, even when the installed toolchain is LLVM | med | small | patch |
+| `4.0.1-F3` | a Pass-4 reuse miss names the fingerprint inputs that changed | med | small | patch |
 | `4.0.1-DEV4` | a corpus of recorded hosts runs hardware detection for the CPUs, GPUs and architectures the maintainer does not own | med | medium | patch |
 | `4.0.1-F1` | apply the build throttle to the whole sysforge process | med | medium | minor |
 | `4.0.1-F2` | per-run flags for the config settings a run cannot change | med | medium | minor |
+| `4.0.1-F4` | toolchain.toml reuse_dep_match: choose strict or loose dependency matching for Pass-4 reuse | med | medium | minor |
 | `3.5.0-DEV29` | the build sandbox end to end, in the VM tier | med | large | patch |
 | `4.0.1-DEV2` | an e2e scenario runs the BOLT sequence: full run, --bolt-only, plain run | med | large | patch |
 | `4.0.0-B20` | the PGO pass plan still describes, and falls back for, the split llvm layout | low | small | patch |
 | `4.0.1-B8` | the run commands follow the packages.toml [build] defaults for cache_report and persist_log | low | small | patch |
 | `4.0.1-B11` | the stage change summary reports a reinstall at the same version and size | low | small | patch |
 | `4.0.1-B14` | a missing dependency that is not in any repo is reported as an unbuilt AUR dependency, not as version skew | low | small | patch |
+| `4.0.1-B16` | every log-file line is stamped with its date as well as its time | low | small | patch |
 | `3.5.0-DEV33` | an end-to-end scenario for unattended runs | low | small | patch |
 | `3.5.0-DEV34` | an end-to-end scenario for the --frozen and --thaw flags | low | small | patch |
 | `4.0.1-DEV3` | make vm-fetch-iso downloads the current Arch installer ISO into the VM directory | low | small | patch |
@@ -212,6 +215,55 @@ canonical ordering.
   earns a flag is the first design point; `--[no-]bolt` is the one a user has asked for.
   *Priority: med · Effort: medium · Bump: minor* — six small flags on one seam; the BOLT one
   needs the plan's `bolt:` row and `check_bolt_only_tree`'s message to name it.
+
+---
+
+- **`4.0.1-F3` — a Pass-4 reuse miss names the fingerprint inputs that changed.** With
+  `reuse_unchanged` on, a package whose fingerprint differs from its cache entry is rebuilt
+  without saying why: `build_cache.json` keeps only the final hash (`record_build`,
+  `sysforge/primitives/build_fingerprint.py`), so nothing can be compared after the fact. On
+  2026-12-07 a `run toolchain` that only spirv-llvm-translator's 23.1.3-1 → 23.1.4-1 bump had
+  triggered re-optimized llvm/llvm-libs (a full Pass-4a build). Finding the cause took
+  pacman.log: libffi 3.8.1-1 → 3.8.3-1 and xz 5.8.4-1 → 5.8.5-1, both in llvm's depends, had
+  moved `makedep_versions` (`pkg_fingerprint`, `sysforge/pipeline/stages/toolchain/reuse.py`).
+  Store the component dict that `pkg_fingerprint` builds next to the hash in each cache entry
+  (bump `_SCHEMA`, which invalidates every cache once), and on a miss log which top-level
+  components differ. For `makedep_versions` and `staged_dep_fps`, also name the entries that
+  changed (`llvm: rebuilding, inputs changed: makedep_versions (libffi 3.8.1-1 → 3.8.3-1, xz
+  5.8.4-1 → 5.8.5-1)`). Hashes such as `profdata_sha` and `config_digest` are reported by name
+  only. A missing entry or a changed or missing artifact (the other `cache_hit` misses) gets its
+  own reason. The reason is narration at `info()`, and the line that announces the rebuild stays
+  at its current level. Unit tier: the boundary is the cache dict and the log line.
+  *Priority: med · Effort: small · Bump: patch* — a silent miss costs an LLVM rebuild and leaves
+  the user to reconstruct the cause from logs, which is why a miss on a minor dependency bump went
+  unexplained.
+
+---
+
+- **`4.0.1-F4` — `toolchain.toml reuse_dep_match`: choose strict or loose dependency matching
+  for Pass-4 reuse.** `makedep_versions` in the Pass-4 fingerprint (`pkg_fingerprint`,
+  `sysforge/pipeline/stages/toolchain/reuse.py`) is each dependency's exact installed
+  `pkgver-pkgrel`. Any repo rebuild of a dependency therefore invalidates the cache entry of
+  every toolchain package that lists it, even when the change does not reach the build output.
+  This is what re-optimized llvm on 2026-12-07 after libffi and xz patch bumps (`4.0.1-F3`).
+  A new key, `reuse_dep_match = "strict" | "loose"`:
+  - `"strict"` (the default) keeps today's behaviour: exact `pkgver-pkgrel` for every dependency.
+  - `"loose"` keys a dependency on what a rebuild of the consumer actually sees. For a library
+    the consumer links, that is the sonames it provides (`libffi.so=8-64`, from `pacman -Qi`
+    Provides), so a patch release that keeps the soname still hits. Other dependencies (build
+    tools such as cmake, ninja, python-sphinx) keep their exact version.
+
+  Design points: how a dependency is classified (soname provides present vs a fixed list), and
+  whether loose ignores `pkgrel` alone for packages without soname provides. Editing the key
+  changes `config_digest`, which hashes the raw `[toolchain]` table, so switching modes rebuilds
+  Pass 4 once. That is acceptable; the shipped comment should say so. The `reuse:` plan row names
+  the mode. Ships the `etc/sysforge/toolchain.toml` comment and fixture parity, the
+  `_KNOWN_TOP_KEYS` allowlist, the DESIGN §Config Layer row, the PGO guide's reuse section, and
+  tests for each mode: strict misses on a `pkgrel` bump, loose hits on a same-soname bump and
+  misses on a soname change.
+  *Priority: med · Effort: medium · Bump: minor* — a user who updates often loses most reuse to
+  dependency patch bumps. Opt-in, because loose matching trades a small false-hit risk (a header or
+  inline change in a same-soname release) for skipping an hours-long rebuild.
 
 ---
 
@@ -345,6 +397,24 @@ canonical ordering.
   *Priority: med · Effort: small · Bump: patch* — every gcc build on an LLVM-toolchain host links
   with lld without saying so, and the recovery menu's gcc swap cannot route around an lld-only
   link failure.
+
+---
+
+- **`4.0.1-B16` — every log-file line is stamped with its date as well as its time.** `_stamp`
+  (`sysforge/log.py`, `3.5.0-F5`) prefixes each file line with `HH:MM:SS` only. The date appears
+  in the session header and in a `# date:` marker when midnight passes. A line pulled out of
+  context (`grep`, `tail`, `sysforge log` filtering) cannot be placed on a day, and the
+  per-verb logs append across runs and days (`sysforge-run-toolchain.log` holds over 100k lines
+  spanning weeks). On 2026-12-07 a grep for the last Pass-4 reuse hit returned `09:31:10 …
+  reusing cached build of llvm`. That was read as that morning when it was the previous day,
+  which put the search for the cause of a reuse miss in a 3-hour window instead of a 27-hour one.
+  Stamp `YYYY-MM-DD HH:MM:SS` on every file line and drop the `# date:` marker (and the
+  `_last_stamp_date` tracking it needs, unless the session header still uses it). The terminal
+  copy stays unstamped. Update `_STAMPED` and the date-marker test in `tests/test_log.py`, and
+  the logging (`docs/design/12-logging.md`) and primitives (`09-primitives-layer.md`) design
+  passages that describe the time-only stamp. Unit tier.
+  *Priority: low · Effort: small · Bump: patch* — wrong conclusions from a grepped log line are
+  cheap to cause and expensive to unwind.
 
 ---
 
