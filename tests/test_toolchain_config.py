@@ -349,3 +349,15 @@ def test_bench_after_build_parsed_and_defaulted_off():
     assert on.bench_after_build is True
     # build-inert like the rest of [bench]: never part of the reuse digest
     assert "bench" not in on.reuse_digest_raw
+
+
+def test_reuse_dep_match_defaults_to_strict():
+    assert ToolchainConfig.from_toml({}).reuse_dep_match == "strict"
+    assert ToolchainConfig.from_toml({"reuse_dep_match": "loose"}).reuse_dep_match == "loose"
+
+
+def test_unknown_reuse_dep_match_warns_and_falls_back_to_strict(capsys):
+    """4.0.1-F4: strict is the fail-safe direction (it can only over-invalidate)."""
+    cfg = ToolchainConfig.from_toml({"reuse_dep_match": "lose"})
+    assert cfg.reuse_dep_match == "strict"
+    assert "Unknown reuse_dep_match" in capsys.readouterr().err

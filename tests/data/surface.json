@@ -774,6 +774,7 @@
     "profile_store",
     "rebuild_soname_consumers",
     "require_multilib",
+    "reuse_dep_match",
     "reuse_unchanged",
     "skip_build"
    ],

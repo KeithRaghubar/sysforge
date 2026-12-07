@@ -806,6 +806,8 @@ def log_toolchain_resolution_summary(
             reuse = "on (reuse_unchanged)"
         else:
             reuse = "off (every package rebuilds)"
+        if reuse.startswith("on"):
+            reuse += f", deps={tcfg.reuse_dep_match} (reuse_dep_match)"
         _log.ui(f"  reuse:      {reuse}")
     soname = (getattr(options, "rebuild_soname_consumers", None)
               or tcfg.rebuild_soname_consumers)

@@ -22,6 +22,7 @@ from pathlib import Path
 
 from sysforge.primitives import build_fingerprint
 from sysforge.primitives import llvm_std_exports
+from sysforge.primitives import pacman
 
 from sysforge.pipeline.stages.toolchain import verify
 
@@ -79,10 +80,13 @@ class ReuseCtx:
     consult: bool
     staged_dep_fps: list[str] = field(default_factory=list)
     exclude_deps: frozenset[str] = frozenset()
+    # toolchain.toml reuse_dep_match (4.0.1-F4): "strict" | "loose".
+    dep_match: str = "strict"
 
 
 def _dep_versions_from_globals(
     globals_: dict, exclude: frozenset[str] | set[str] = frozenset(),
+    *, match: str = "strict",
 ) -> dict[str, str | None]:
     """Installed versions of a PKGBUILD's build deps, for fingerprinting.
 
@@ -98,6 +102,14 @@ def _dep_versions_from_globals(
     version in here would flip every consumer's fingerprint the instant the suite
     is self-installed, defeating cache reuse on a post-install re-run (2.5.1-B2).
     External deps (cmake, ninja, glibc, …) do come from ``/usr`` and stay.
+
+    ``match="loose"`` (``reuse_dep_match``, 4.0.1-F4) keys a dependency that
+    provides sonames on those sonames instead of its version, so a patch
+    release that keeps ``libffi.so=8-64`` no longer invalidates the entry. A
+    dependency without soname provides (cmake, ninja, python-sphinx) keeps its
+    exact version, ``pkgrel`` included: nothing visible to pacman says which of
+    a build tool's changes reach the output. When the provides query fails,
+    every dependency keeps its version (strict is the fail-safe direction).
     """
     from sysforge.primitives.aur_resolve import _looks_unresolved, _strip_version
 
@@ -111,7 +123,13 @@ def _dep_versions_from_globals(
                 names.add(bare)
     if not names:
         return {}
-    return dict(sorted(verify.query_pacman_versions(tuple(sorted(names))).items()))
+    versions = verify.query_pacman_versions(tuple(sorted(names)))
+    if match == "loose":
+        sonames = pacman.installed_soname_provides(names)
+        for name, provides in sonames.items():
+            if provides and versions.get(name) is not None:
+                versions[name] = "sonames:" + " ".join(provides)
+    return dict(sorted(versions.items()))
 
 
 def pkg_fingerprint(
@@ -161,7 +179,8 @@ def pkg_fingerprint(
         "extra_flags": list(extra_flags or []),
         "config_digest": ctx.config_digest,
         "profdata_sha": ctx.profdata_sha,
-        "makedep_versions": _dep_versions_from_globals(globals_, ctx.exclude_deps),
+        "makedep_versions": _dep_versions_from_globals(
+            globals_, ctx.exclude_deps, match=ctx.dep_match),
         "staged_dep_fps": sorted(ctx.staged_dep_fps),
         # The std:: export parity block (3.5.0-F4) reaches only the patched
         # PKGBUILD, so pkgbuild_sha never sees an STD_EXPORTS edit.

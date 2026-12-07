@@ -65,6 +65,10 @@ drift_detect = "fingerprint"
 #   override: --reuse-built / --no-reuse-built.
 # reuse_unchanged = false
 
+# reuse_dep_match — "strict" (default: exact dep versions) | "loose" (library
+#   deps compared by soname provides). See etc/sysforge/toolchain.toml.
+# reuse_dep_match = "strict"
+
 # build_docs — default false. Man pages in the PGO build's final pass; off, the
 # installed clang/llvm/lld/lldb/polly carry none. See etc/sysforge/toolchain.toml.
 # build_docs = false

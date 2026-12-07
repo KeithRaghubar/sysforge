@@ -118,7 +118,6 @@ canonical ordering.
 | `4.0.1-DEV4` | a corpus of recorded hosts runs hardware detection for the CPUs, GPUs and architectures the maintainer does not own | med | medium | patch |
 | `4.0.1-F1` | apply the build throttle to the whole sysforge process | med | medium | minor |
 | `4.0.1-F2` | per-run flags for the config settings a run cannot change | med | medium | minor |
-| `4.0.1-F4` | toolchain.toml reuse_dep_match: choose strict or loose dependency matching for Pass-4 reuse | med | medium | minor |
 | `3.5.0-DEV29` | the build sandbox end to end, in the VM tier | med | large | patch |
 | `4.0.1-DEV2` | an e2e scenario runs the BOLT sequence: full run, --bolt-only, plain run | med | large | patch |
 | `4.0.0-B20` | the PGO pass plan still describes, and falls back for, the split llvm layout | low | small | patch |
@@ -237,33 +236,6 @@ canonical ordering.
   *Priority: med · Effort: small · Bump: patch* — a silent miss costs an LLVM rebuild and leaves
   the user to reconstruct the cause from logs, which is why a miss on a minor dependency bump went
   unexplained.
-
----
-
-- **`4.0.1-F4` — `toolchain.toml reuse_dep_match`: choose strict or loose dependency matching
-  for Pass-4 reuse.** `makedep_versions` in the Pass-4 fingerprint (`pkg_fingerprint`,
-  `sysforge/pipeline/stages/toolchain/reuse.py`) is each dependency's exact installed
-  `pkgver-pkgrel`. Any repo rebuild of a dependency therefore invalidates the cache entry of
-  every toolchain package that lists it, even when the change does not reach the build output.
-  This is what re-optimized llvm on 2026-12-07 after libffi and xz patch bumps (`4.0.1-F3`).
-  A new key, `reuse_dep_match = "strict" | "loose"`:
-  - `"strict"` (the default) keeps today's behaviour: exact `pkgver-pkgrel` for every dependency.
-  - `"loose"` keys a dependency on what a rebuild of the consumer actually sees. For a library
-    the consumer links, that is the sonames it provides (`libffi.so=8-64`, from `pacman -Qi`
-    Provides), so a patch release that keeps the soname still hits. Other dependencies (build
-    tools such as cmake, ninja, python-sphinx) keep their exact version.
-
-  Design points: how a dependency is classified (soname provides present vs a fixed list), and
-  whether loose ignores `pkgrel` alone for packages without soname provides. Editing the key
-  changes `config_digest`, which hashes the raw `[toolchain]` table, so switching modes rebuilds
-  Pass 4 once. That is acceptable; the shipped comment should say so. The `reuse:` plan row names
-  the mode. Ships the `etc/sysforge/toolchain.toml` comment and fixture parity, the
-  `_KNOWN_TOP_KEYS` allowlist, the DESIGN §Config Layer row, the PGO guide's reuse section, and
-  tests for each mode: strict misses on a `pkgrel` bump, loose hits on a same-soname bump and
-  misses on a soname change.
-  *Priority: med · Effort: medium · Bump: minor* — a user who updates often loses most reuse to
-  dependency patch bumps. Opt-in, because loose matching trades a small false-hit risk (a header or
-  inline change in a same-soname release) for skipping an hours-long rebuild.
 
 ---
 

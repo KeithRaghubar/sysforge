@@ -5,6 +5,8 @@
 """
 toolchain/passes.py + reuse.py — one package, one pass, and Pass-4 reuse.
 """
+import pytest
+
 from sysforge.pipeline.stages.toolchain.passes import build_pass
 from sysforge.pipeline.stages.toolchain.pgo import build_llvm_single
 from sysforge.pipeline.stages.toolchain.reuse import pkg_fingerprint
@@ -358,6 +360,68 @@ def test_pkg_fingerprint_changes_when_external_dep_bumps(tmp_path, monkeypatch):
                         lambda names: {n: {"cmake": "3.1-1"}.get(n, "0") for n in names})
     _, fp_new = pkg_fingerprint(ctx, "clang", pb, None, None, None, None, [])
     assert fp_old != fp_new
+
+def _fp_with_deps(tmp_path, monkeypatch, *, match, versions, sonames):
+    """Fingerprint clang's PKGBUILD under ``reuse_dep_match = match`` with the
+    given installed dep versions and soname provides (4.0.1-F4)."""
+    from sysforge.pipeline.stages import toolchain
+
+    pb = tmp_path / "clang" / "PKGBUILD"
+    pb.parent.mkdir(parents=True, exist_ok=True)
+    pb.write_text("pkgname=clang\npkgver=1.0\npkgrel=1\n"
+                  "depends=('llvm-libs' 'libffi')\nmakedepends=('cmake' 'llvm')\n")
+    ctx = _reuse_ctx(tmp_path, pass_id="build-nonpgo", staged_dep_fps=["fp-llvm"])
+    ctx.exclude_deps = frozenset({"llvm", "llvm-libs", "clang"})
+    ctx.dep_match = match
+    monkeypatch.setattr(toolchain.verify, "query_pacman_versions",
+                        lambda names: {n: versions.get(n, "0-1") for n in names})
+    monkeypatch.setattr(toolchain.reuse.pacman, "installed_soname_provides",
+                        lambda names: {n: sonames.get(n, []) for n in names})
+    return pkg_fingerprint(ctx, "clang", pb, None, None, None, None, [])[1]
+
+
+@pytest.mark.parametrize("match", ["strict", "loose"])
+def test_reuse_dep_match_pkgrel_bump_of_a_soname_dep(tmp_path, monkeypatch, match):
+    """4.0.1-F4: a same-soname libffi rebuild misses under strict, hits under loose."""
+    sonames = {"libffi": ["libffi.so=8-64"]}
+    before = _fp_with_deps(tmp_path, monkeypatch, match=match,
+                           versions={"libffi": "3.8.1-1"}, sonames=sonames)
+    after = _fp_with_deps(tmp_path, monkeypatch, match=match,
+                          versions={"libffi": "3.8.3-1"}, sonames=sonames)
+    assert (before == after) is (match == "loose")
+
+
+def test_reuse_dep_match_loose_misses_on_a_soname_change(tmp_path, monkeypatch):
+    before = _fp_with_deps(tmp_path, monkeypatch, match="loose",
+                           versions={"libffi": "3.8.3-1"},
+                           sonames={"libffi": ["libffi.so=8-64"]})
+    after = _fp_with_deps(tmp_path, monkeypatch, match="loose",
+                          versions={"libffi": "3.9.0-1"},
+                          sonames={"libffi": ["libffi.so=9-64"]})
+    assert before != after
+
+
+def test_reuse_dep_match_loose_keeps_the_version_of_a_build_tool(tmp_path, monkeypatch):
+    """A dep with no soname provides (cmake) keys on its exact version, pkgrel
+    included, in loose mode too."""
+    before = _fp_with_deps(tmp_path, monkeypatch, match="loose",
+                           versions={"cmake": "4.1.0-1"}, sonames={})
+    after = _fp_with_deps(tmp_path, monkeypatch, match="loose",
+                          versions={"cmake": "4.1.0-2"}, sonames={})
+    assert before != after
+
+
+def test_reuse_dep_match_loose_falls_back_to_versions_when_query_fails(monkeypatch):
+    from sysforge.pipeline.stages import toolchain
+
+    monkeypatch.setattr(toolchain.verify, "query_pacman_versions",
+                        lambda names: {n: "1.0-1" for n in names})
+    monkeypatch.setattr(toolchain.reuse.pacman, "installed_soname_provides",
+                        lambda names: {})
+    got = toolchain.reuse._dep_versions_from_globals(
+        {"depends": ["libffi"]}, match="loose")
+    assert got == {"libffi": "1.0-1"}
+
 
 def test_reuse_cache_path_survives_pgo_store_purge(tmp_path):
     """The reuse cache must live outside pgo_store so a fresh 4-pass run's

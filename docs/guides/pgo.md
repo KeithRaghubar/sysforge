@@ -232,6 +232,16 @@ Best practices:
 - **If a late package fails**, rerun with `--reuse-built` to skip re-optimizing the packages
   that already succeeded. If you set `reuse_unchanged = true` to make that the default,
   `--no-reuse-built` rebuilds everything for one run.
+- **Reuse survives small library updates only if you ask.** By default a cached build is
+  reused only when every build dependency is at the exact version it was built against, so
+  a routine repo update of a library llvm links (libffi, xz) re-optimizes llvm. To compare
+  those libraries by the shared-library versions they provide instead, which a patch
+  release keeps, set:
+  ```toml
+  reuse_dep_match = "loose"
+  ```
+  Build tools such as cmake still need their exact version. The plan's `reuse:` line shows
+  the mode, and switching it rebuilds the final pass once.
 - **Other LLVM packages are replaced too.** The repos build clang, lld, lldb, libclc and the
   rest from one `llvm` package, so the toolchain build produces all of them. SysForge
   installs the ones you configured plus any of the others you already have (lldb, for

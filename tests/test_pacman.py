@@ -1712,3 +1712,23 @@ def test_get_all_package_fields_one_pass(tmp_path):
     assert out == {"vulkan-swrast": {"%BASE%": ["mesa"],
                                      "%DEPENDS%": ["llvm-libs", "libdrm"],
                                      "%PROVIDES%": ["vulkan-driver"]}}
+
+
+def test_installed_soname_provides_keeps_only_library_provides(monkeypatch):
+    """4.0.1-F4: only `lib*.so[=…]` provides count; other provides are dropped."""
+    from types import SimpleNamespace
+    from sysforge.primitives import pacman
+
+    out = (
+        "Name            : libffi\nVersion         : 3.8.3-1\n"
+        "Provides        : libffi.so=8-64\nConflicts With  : None\nReplaces        : None\n\n"
+        "Name            : cmake\nVersion         : 4.1.0-1\n"
+        "Provides        : None\nConflicts With  : None\nReplaces        : None\n\n"
+        "Name            : xz\nVersion         : 5.8.5-1\n"
+        "Provides        : liblzma.so=5-64  lzma\n"
+        "Conflicts With  : None\nReplaces        : None\n\n"
+    )
+    monkeypatch.setattr(pacman.run, "probe",
+                        lambda argv, **kw: SimpleNamespace(returncode=0, stdout=out, stderr=""))
+    assert pacman.installed_soname_provides(["libffi", "cmake", "xz"]) == {
+        "libffi": ["libffi.so=8-64"], "cmake": [], "xz": ["liblzma.so=5-64"]}
