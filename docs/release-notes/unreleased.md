@@ -36,7 +36,7 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
-- **`4.0.0-F2` — the progress bar keeps a running count of packages built and failed.** **Before:** during a batch `build` or `update`, a failed package showed only in the scrollback (quiet at default verbosity) or in the final summary, so a long run gave no sign that something had already failed. **Now:** once the first package finishes, the bar shows `✓ 7  ✗ 1` at its right edge, the fail count red when it is not zero; on a narrow terminal the package name is shortened so the counts stay visible. The source sync in `update` counts the same way, a sync that blocks a package (failed, rate-limited, refused, frozen, AUR disabled) counting as failed. Without a terminal (piped output, `CI`, `NO_COLOR`) each progress line ends ` · 7 ok, 1 failed` instead. Progress lines that count nothing, such as the version check, are unchanged.
+- **`4.0.0-F2` — the progress bar keeps a running count of packages built and failed.** **Before:** during a batch `build` or `update`, a failed package showed only in the scrollback (quiet at default verbosity) or in the final summary, so a long run gave no sign that something had already failed. **Now:** once the first package finishes, the bar shows `✓ 7  ✗ 1` at its right edge (on the AUR dependency builds too), the fail count red when it is not zero; on a narrow terminal the package name is shortened so the counts stay visible. The source sync in `update` counts the same way, a sync that blocks a package (failed, rate-limited, refused, frozen, AUR disabled) counting as failed. Without a terminal (piped output, `CI`, `NO_COLOR`) each progress line ends ` · 7 ok, 1 failed` instead. Progress lines that count nothing, such as the version check, are unchanged.
 
 ---
 

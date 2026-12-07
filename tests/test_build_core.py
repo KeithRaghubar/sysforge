@@ -255,6 +255,45 @@ def test_build_resolved_deps_builds_split_members_once(tmp_path):
     assert len(builds) == 1 and installs == [dep_dir]
 
 
+def test_build_resolved_deps_reports_a_running_tally(tmp_path):
+    """4.0.0-F2: the `AUR dep` tracker shows the tally too, one count per
+    PKGBUILD (a split pkgbase is one step), reported as each one installs."""
+    from sysforge.build import aur_deps as aur_deps_mod
+    from sysforge.ui import progress as ui_progress
+    deps = []
+    for name in ("liba", "libb"):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "PKGBUILD").write_text(f"pkgname={name}\n")
+        deps.append(SimpleNamespace(name=name, source="aur", pkgbuild_path=d / "PKGBUILD",
+                                    required_by=["app"]))
+    events = []
+
+    class SpyTick:
+        def __call__(self, label):
+            events.append(("tick", label))
+
+        def note(self, text):
+            pass
+
+        def resume(self):
+            pass
+
+        def tally(self, ok, failed):
+            events.append(("tally", ok, failed))
+
+    @contextlib.contextmanager
+    def spy_tracker(total, prefix, expected=None):
+        yield SpyTick()
+
+    with patch.object(ui_progress, "tracker", spy_tracker), \
+         patch("sysforge.build.makepkg_wrapper.run"), \
+         patch("sysforge.build.makepkg_wrapper.install_built_packages"):
+        aur_deps_mod.build_resolved_deps(deps)
+    assert events == [("tick", "liba"), ("tally", 1, 0),
+                      ("tick", "libb"), ("tally", 2, 0)]
+
+
 def test_prepare_deps_excludes_aur_makedeps_from_pacman(tmp_path):
     """Regression for the proton-cachyos exit-8 failure: AUR-only makedeps must
     never be passed to ``pacman -S`` — mixing them in makes pacman abort the

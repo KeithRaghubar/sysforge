@@ -102,6 +102,9 @@ def build_resolved_deps(
                 dep_pkgbuild.parent, noconfirm=not interactive)
             _tick.resume()
             built.extend(names)
+            # One count per PKGBUILD (one bar step). A failure raises out of
+            # the loop and closes the bar, so failed is always 0 here (4.0.0-F2).
+            _tick.tally(i + 1, 0)
             # Under the build sandbox a dep installed on the host is invisible
             # to the next container; register its artifacts so the seam can
             # hand them back in as ``-I``. Inert while the sandbox is off.
