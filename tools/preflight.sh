@@ -266,7 +266,7 @@ else
     # smoke.sh's version gate is liveness-only: it accepts ANY version, so a VM
     # holding a build of an older release still passes every check. Compare the
     # reported version against pyproject to catch that staleness.
-    elif printf '%s\n' "$SMOKE_OUT" | grep -q "sysforge --version runs (.*$PYVER"; then
+    elif grep -q "sysforge --version runs (.*$PYVER" <<<"$SMOKE_OUT"; then
         pass "vm-smoke passed against an installed v$PYVER"
     else
         warn "vm-smoke passed, but the VM's installed sysforge is not v$PYVER — the result covers an older build. Re-run 'make vm-test' to build and install the current tree first."
@@ -307,7 +307,7 @@ else
     elif [[ $DISTRO_RC -ne 0 ]]; then
         printf '%s\n' "$DISTRO_OUT" | sed 's/^/      /'
         fail "derivative portability failed — a Standards row 23 invariant does not hold on the derivative (see above)"
-    elif printf '%s\n' "$DISTRO_OUT" | grep -q "sysforge --version runs (.*$PYVER"; then
+    elif grep -q "sysforge --version runs (.*$PYVER" <<<"$DISTRO_OUT"; then
         pass "derivative portability passed against an installed v$PYVER"
     else
         warn "derivative portability passed, but the container's installed sysforge is not v$PYVER — the result covers an older build. Re-run 'make vm-pkg-stable' first."
