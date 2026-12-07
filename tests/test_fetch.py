@@ -31,7 +31,7 @@ def _scheduler(monkeypatch, status):
 
 
 def _args():
-    return argparse.Namespace(pkgs=["foo-git"], no_update=False, no_llvm_preflight=True)
+    return argparse.Namespace(pkgs=["foo-git"], no_update=False, llvm_preflight=False)
 
 
 def test_renamed_checkout_syncs_under_its_pkgbase(renamed_checkout, monkeypatch):

@@ -259,3 +259,21 @@ def test_ensure_dry_run_names_the_plan(monkeypatch):
     cfg, shown = _enabled(monkeypatch, snapper_cfg="root")
     snapshot.ensure_pre_build_snapshot(cfg, dry_run=True)
     assert shown == ["  [dry-run] would take a pre-build snapper snapshot (config 'root')"]
+
+
+def test_run_override_wins_over_the_config(monkeypatch):
+    """4.0.1-F2: --snapshot takes one with the key off; --no-snapshot skips it."""
+    calls = []
+    monkeypatch.setattr(snapshot, "root_is_btrfs", lambda *a: True)
+    monkeypatch.setattr(snapshot, "snapper_config_for_root", lambda *a: None)
+    monkeypatch.setattr(snapshot, "create_raw_snapshot",
+                        lambda: (calls.append("raw"), __import__("pathlib").Path("/x"))[1])
+    snapshot.reset_guard()
+    snapshot.set_run_override(False)
+    snapshot.ensure_pre_build_snapshot({"build": {"pre_build_snapshot": True}})
+    assert calls == []
+    snapshot.reset_guard()
+    snapshot.set_run_override(True)
+    snapshot.ensure_pre_build_snapshot({"build": {}})
+    assert calls == ["raw"]
+    snapshot.reset_guard()

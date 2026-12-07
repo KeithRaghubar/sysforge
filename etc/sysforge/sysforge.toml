@@ -150,7 +150,8 @@ clone_timeout = 60
 # that sysforge does NOT auto-reap (you own its cleanup). The snapper path runs
 # as you, so it needs that config's ALLOW_USERS to include you. No-op on
 # non-btrfs roots and under --dry-run. A snapshot failure, or a declined sudo
-# prompt, never blocks the build.
+# prompt, never blocks the build. `build`/`update --snapshot` or
+# `--no-snapshot` decide it for one run.
 #pre_build_snapshot = false
 
 # inhibit_sleep — hold a logind sleep inhibitor while a long verb works, so
@@ -160,7 +161,8 @@ clone_timeout = 60
 # a suspend there costs one round, not hours. The lock is released when the
 # command ends, however it ends. Without systemd-inhibit, or when polkit refuses
 # the lock (a session that is not the active one, such as SSH), the command runs
-# unprotected. --no-inhibit-sleep turns it off for one run.
+# unprotected. --no-inhibit-sleep turns it off for one run (--inhibit-sleep
+# turns it on for one run when this is false).
 #inhibit_sleep = true
 
 [failure_handling]
@@ -206,7 +208,8 @@ clone_timeout = 60
 #   output.
 # llvm_preflight — when false, suppress the informational pre-flight
 #   table for fetch / update / build (--no-llvm-preflight does the same
-#   per run). The toolchain stage
+#   per run; --llvm-preflight shows it for one run when this is false). The
+#   toolchain stage
 #   always runs the pre-flight regardless of this setting (it's a safety
 #   gate, not just informational there).
 llvm_strict_toolchain = true
@@ -314,7 +317,8 @@ freeze_sources = false
 # Requires devtools and a clean chroot root: mkarchroot ~/chroot/root base-devel
 # Default off — the host path is the tested default. When on, a build that
 # cannot be isolated fails rather than quietly running unsandboxed.
-# Overridable per profile with `sandbox_builds` in profiles.toml.
+# Overridable per profile with `sandbox_builds` in profiles.toml, and for one
+# run with `build`/`update --sandbox` or `--no-sandbox`, which outrank both.
 # Not applied to `run toolchain` / `run kernel`: both build against, and
 # install into, the host they are upgrading.
 sandbox_builds = false

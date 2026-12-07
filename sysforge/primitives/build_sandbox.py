@@ -246,10 +246,14 @@ class SandboxPolicy:
     # read-only local repo the chroot lists first. False here so a hand-built
     # policy does nothing new; resolve_sandbox applies the shipped default.
     local_repo: bool = False
+    # 4.0.1-F2: ``--sandbox``/``--no-sandbox`` for this run. Not None → it is
+    # ``enabled`` and outranks a profile's ``sandbox_builds`` (for_profile).
+    run_override: bool | None = None
 
     def describe(self) -> str:
         if not self.enabled:
-            return "off (builds run on the host)"
+            why = " (--no-sandbox)" if self.run_override is False else ""
+            return f"off (builds run on the host){why}"
         bits = [f"chroot={self.chroot_dir}"]
         if self.clean:
             bits.append("clean")
@@ -257,6 +261,8 @@ class SandboxPolicy:
             bits.append("update")
         if self.local_repo:
             bits.append("local-repo")
+        if self.run_override is True:
+            bits.append("--sandbox")
         return "on (" + ", ".join(bits) + ")"
 
 
@@ -274,16 +280,20 @@ _policy: SandboxPolicy = _PERMISSIVE
 DEFAULT_CHROOT_DIR = "~/chroot"
 
 
-def resolve_sandbox(cfg: dict) -> SandboxPolicy:
+def resolve_sandbox(cfg: dict, run_override: bool | None = None) -> SandboxPolicy:
     """Resolve the run's policy from the ``[security]`` config section.
 
     The switch itself can still be overridden per profile — see
     :func:`for_profile`, which is applied at the invocation seam, because the
-    profile is only resolved once a specific package is in hand.
+    profile is only resolved once a specific package is in hand. A
+    ``run_override`` (``build``/``update --[no-]sandbox``, 4.0.1-F2) decides the
+    switch for every package of the run, profiles included.
     """
     raw_dir = str(cfg.get("sandbox_chroot_dir") or DEFAULT_CHROOT_DIR)
     return SandboxPolicy(
-        enabled=bool(cfg.get("sandbox_builds", False)),
+        enabled=(bool(cfg.get("sandbox_builds", False)) if run_override is None
+                 else bool(run_override)),
+        run_override=run_override,
         chroot_dir=Path(raw_dir).expanduser(),
         clean=bool(cfg.get("sandbox_clean", True)),
         update=bool(cfg.get("sandbox_update", True)),
@@ -300,6 +310,8 @@ def for_profile(policy: SandboxPolicy, resolved_profile: dict | None) -> Sandbox
     can opt out of the cost, and a profile used for untrusted AUR packages can
     opt in while the global default stays off.
     """
+    if policy.run_override is not None:
+        return policy  # the run's --[no-]sandbox outranks the profile (4.0.1-F2)
     if not resolved_profile or "sandbox_builds" not in resolved_profile:
         return policy
     return replace(policy, enabled=bool(resolved_profile["sandbox_builds"]))

@@ -2643,10 +2643,7 @@ def check_design_flags(repo: Path) -> list[Finding]:
 # Flags resolved through config.resolve_flag_default (the store_true form) that
 # may stay on-only, each with the reason. A default-on setting whose config can
 # turn it off has no per-run way back on; 4.0.1-F2 decides those.
-_ON_ONLY_FLAGS = {
-    "--no-llvm-preflight": "config can turn the preflight off; a per-run "
-                           "--llvm-preflight is 4.0.1-F2",
-}
+_ON_ONLY_FLAGS: dict[str, str] = {}
 
 
 def _negation(flag: str) -> str:

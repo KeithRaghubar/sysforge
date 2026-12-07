@@ -13,6 +13,7 @@ Prints the resulting PKGBUILD directory for each package.
 Public API:
     cmd_fetch(args)
 """
+import argparse
 from pathlib import Path
 
 from sysforge import log
@@ -145,8 +146,10 @@ class FetchVerb(Verb):
                  "commits, or no upstream tracking branch.")
         p.add_argument("--cleansrc-force", action="store_true", dest="cleansrc_force",
             help=CLEANSRC_FORCE_HELP)
-        p.add_argument("--no-llvm-preflight", action="store_true", dest="no_llvm_preflight",
-            help="Suppress the LLVM source pre-flight summary.")
+        p.add_argument("--llvm-preflight", action=argparse.BooleanOptionalAction,
+            default=None, dest="llvm_preflight",
+            help="Show (or, with --no-llvm-preflight, suppress) the LLVM source "
+                 "pre-flight summary. Overrides [safety] llvm_preflight.")
         p.add_argument("--profile-conf", metavar="FILE", dest="profile_conf",
             help="Path to a profiles.toml to use instead of the default.")
         p.set_defaults(verb_cls=cls)

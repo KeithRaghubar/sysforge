@@ -811,8 +811,14 @@ def log_toolchain_resolution_summary(
         _log.ui(f"  reuse:      {reuse}")
     soname = (getattr(options, "rebuild_soname_consumers", None)
               or tcfg.rebuild_soname_consumers)
-    _log.ui(f"  after:      soname-consumers={soname} "
-            f"bench={'on' if tcfg.bench_after_build else 'off'}")
+    bench = "on" if tcfg.bench_after_build else "off"
+    bench_src = tcfg.decided_by("bench_after_build", "")
+    if bench_src:
+        bench += f" ({bench_src})"
+    _log.ui(f"  after:      soname-consumers={soname} bench={bench}")
+    if compiler == "llvm" and pgo and not mode:
+        docs = "on" if tcfg.build_docs else "off"
+        _log.ui(f"  docs:       {docs} ({tcfg.decided_by('build_docs', 'build_docs')})")
     _log.ui(f"  gates:      {gates}")
     _log.ui(f"  snapshot:   {cached}/{len(snapshot)} suite package(s) cached for offline rollback")
 
@@ -832,12 +838,14 @@ def _bolt_plan(tcfg: "config.ToolchainConfig", *, pgo: bool, pgo_pkgs, mode) -> 
         return f"{libs} in the last Pass-4a build tree, then repackage (training={training})"
     if mode == "--install-only":
         return "off (nothing is built)"
+    src = tcfg.decided_by("bolt", "[bolt] enabled")
     if not bcfg.enabled:
-        return "off ([bolt] enabled = false)"
+        return f"off ({'[bolt] enabled = false' if src.startswith('[') else src})"
     if not pgo:
-        return "not applied ([bolt] enabled, but BOLT runs only in the pgo build)"
+        return f"not applied ({src}, but BOLT runs only in the pgo build)"
     if "clang" not in pgo_pkgs:
         return ("skipped (clang is not built by the pgo PKGBUILD, so libclang-cpp "
                 "is not in its build tree)")
+    via = f", {src}" if src.startswith("--") else ""
     return (f"{libs} after Pass-4a, in the build tree before install "
-            f"(training={training})")
+            f"(training={training}{via})")

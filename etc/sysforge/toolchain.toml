@@ -156,6 +156,7 @@ drift_detect = "fingerprint"
 #   On costs a Sphinx run in that pass. The intermediate passes (1 to 3) never
 #   build docs, unittests or run check(), since nothing they build is
 #   installed. Changing it rebuilds Pass 4 even with reuse_unchanged.
+#   `run toolchain --docs` / `--no-docs` decide it for one run.
 #build_docs = false
 
 # ---------------------------------------------------------------------------
@@ -174,7 +175,8 @@ drift_detect = "fingerprint"
 # through a full toolchain build.
 #
 [bolt]
-# enabled — opt-in; BOLT libclang-cpp inside the llvm build
+# enabled — opt-in; BOLT libclang-cpp inside the llvm build.
+#   `run toolchain --bolt` / `--no-bolt` decide it for one run.
 enabled = false
 
 # libllvm — also BOLT libLLVM.so. Every program that uses LLVM loads it
@@ -206,6 +208,7 @@ enabled = false
 #   Opt-in because right after a long build the machine is at its noisiest,
 #   and the bench may download the stock packages. A bench that cannot run
 #   is reported and never fails the toolchain stage.
+#   `run toolchain --bench` / `--no-bench` decide it for one run.
 #after_build = false
 # ---------------------------------------------------------------------------
 

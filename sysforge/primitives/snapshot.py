@@ -30,12 +30,21 @@ from sysforge.primitives import privilege, run, sudo_session
 
 _log = log.get_logger("SNAPSHOT")
 _done = False
+# 4.0.1-F2: ``build``/``update --[no-]snapshot``; None defers to the config.
+_run_override: bool | None = None
+
+
+def set_run_override(value: bool | None) -> None:
+    """Install this run's ``--[no-]snapshot`` (None: ``[build] pre_build_snapshot``)."""
+    global _run_override
+    _run_override = value
 
 
 def reset_guard() -> None:
-    """Test helper: clear the once-per-process guard."""
-    global _done
+    """Test helper: clear the once-per-process guard and the run override."""
+    global _done, _run_override
     _done = False
+    _run_override = None
 
 
 def root_is_btrfs(mounts_path: str = "/proc/mounts") -> bool:
@@ -105,7 +114,9 @@ def ensure_pre_build_snapshot(config: dict, *, dry_run: bool = False,
     global _done
     if _done:
         return
-    if not config.get("build", {}).get("pre_build_snapshot", False):
+    from sysforge.primitives.config import resolve_tristate_flag
+    if not resolve_tristate_flag(
+            _run_override, config.get("build", {}).get("pre_build_snapshot", False)):
         return
     _done = True  # a single decision per process, even when we skip below
 

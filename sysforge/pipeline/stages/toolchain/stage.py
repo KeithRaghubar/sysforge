@@ -97,6 +97,8 @@ class ToolchainStage(Stage):
         # Parsed once, here, into a frozen dataclass (3.2.0-F6): defaults
         # applied in one place, so no downstream read can invent its own.
         tcfg = config.load()
+        if tcfg is not None:
+            tcfg = tcfg.with_run_overrides(options)
         if tcfg is None or not tcfg.enabled:
             _log.ui(
                 "toolchain.toml absent or disabled: stage is a no-op"

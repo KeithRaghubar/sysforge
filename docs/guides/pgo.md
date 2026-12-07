@@ -253,6 +253,7 @@ Best practices:
   ```toml
   build_docs = true
   ```
+  or pass `--docs` for one run (`--no-docs` skips them for one run when the key is on).
 
 ### Did it help?
 
@@ -304,6 +305,8 @@ the bench. To have it run the bench by itself at that point instead, opt in:
 [bench]
 after_build = true
 ```
+
+For one run, `sysforge run toolchain --bench` (or `--no-bench`) decides it instead.
 
 It is off by default because right after a long build the machine is at its busiest, which
 makes for a noisier measurement, and the bench may need to download the stock packages. If
@@ -562,6 +565,9 @@ in `toolchain.toml`:
 enabled = true
 ```
 
+To try it once without editing the file, pass `sysforge run toolchain --bolt` (and
+`--no-bolt` skips it for one run when it is on). The other `[bolt]` keys apply either way.
+
 It runs during `sysforge run toolchain`, right after the optimized LLVM is built: SysForge
 compiles a sample of LLVM's own source with an instrumented copy of clang's libraries,
 rewrites them from that profile, checks the result still compiles, and packages it. If any
@@ -587,10 +593,10 @@ It rewrites the build that the last `run toolchain` left in your build directory
 repackages llvm, and installs through the same checks as a full run, in minutes rather
 than an hour. It needs that build to be exactly as it was built, because repackaging
 rebuilds anything that has changed under it. That holds after a full four-pass run with
-`[bolt] enabled` on, which keeps the compiler the build was made with. It does not hold after
+`[bolt] enabled` on or `--bolt`, which keeps the compiler the build was made with. It does not hold after
 a run that reused your existing profile: that build was made by your installed clang, and
 installing the new toolchain replaces it. In that case run
-`sysforge run toolchain --no-reuse-built` with `[bolt] enabled` on, which rebuilds the
+`sysforge run toolchain --no-reuse-built --bolt`, which rebuilds the
 optimized LLVM and BOLTs it in the same run. `--bolt-only` refuses, saying why, when the
 build would be rebuilt, or isn't the finished optimized build of the version you have
 checked out (for example after an interrupted run). SysForge keeps the original

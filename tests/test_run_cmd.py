@@ -238,3 +238,49 @@ def test_keep_hotplug_drivers_reaches_the_kernel_stage(monkeypatch):
         args = build_parser().parse_args(["run", "kernel", *argv])
         run_cmd.RunKernelVerb().execute(args, None)
         assert seen["o"].keep_hotplug_drivers is want
+
+
+# --- 4.0.1-F2: per-run flags for config settings -----------------------------
+
+def test_run_toolchain_forwards_bolt_docs_bench(monkeypatch):
+    opts = _run_toolchain(["--bolt", "--no-docs", "--bench"], monkeypatch)
+    assert (opts.bolt, opts.build_docs, opts.bench_after_build) == (True, False, True)
+
+
+def test_run_toolchain_bolt_docs_bench_default_to_the_config(monkeypatch):
+    opts = _run_toolchain([], monkeypatch)
+    assert (opts.bolt, opts.build_docs, opts.bench_after_build) == (None, None, None)
+
+
+def _blocker(*argv):
+    args = _build_parser().parse_args(["run", "toolchain", *argv])
+    return args.verb_cls().pre_check(args).blocker
+
+
+def test_bolt_only_accepts_bolt_but_not_no_bolt_or_docs():
+    assert _blocker("--bolt-only", "--bolt") is None
+    assert "--no-bolt" in _blocker("--bolt-only", "--no-bolt")
+    assert "--docs" in _blocker("--bolt-only", "--docs")
+
+
+def test_install_only_refuses_bolt_and_docs_in_either_spelling():
+    assert "--bolt" in _blocker("--install-only", "--bolt")
+    assert "--no-docs" in _blocker("--install-only", "--no-docs")
+    assert _blocker("--install-only", "--bench") is None  # a bench needs no build
+
+
+def test_build_and_update_parse_sandbox_and_snapshot():
+    for verb in ("build", "update"):
+        extra = ["foo"] if verb == "build" else []
+        args = _build_parser().parse_args([verb, "--no-sandbox", "--snapshot", *extra])
+        assert (args.sandbox, args.pre_build_snapshot) == (False, True)
+        args = _build_parser().parse_args([verb, *extra])
+        assert (args.sandbox, args.pre_build_snapshot) == (None, None)
+
+
+def test_global_inhibit_sleep_pair_parses_and_hoists():
+    from sysforge.cli import _hoist_global_flags
+    argv = _hoist_global_flags(["build", "foo", "--inhibit-sleep"])
+    assert _build_parser().parse_args(argv).inhibit_sleep is True
+    argv = _hoist_global_flags(["build", "foo", "--no-inhibit-sleep"])
+    assert _build_parser().parse_args(argv).inhibit_sleep is False

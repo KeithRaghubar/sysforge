@@ -265,7 +265,7 @@ def check_bolt_only_tree(pgo_map: dict, entry: dict | None, *, libllvm: bool,
     # an install replacing the headers of the clang a reused profile built
     # Pass 4a with (4.0.1-B9).
     rebuild = ("rebuild the optimized llvm instead (`sysforge run toolchain "
-               "--no-reuse-built`, with [bolt] enabled)")
+               "--no-reuse-built --bolt`)")
     compiler = _bolt.tree_compiler(build)
     if compiler is not None and not compiler.exists():
         raise RuntimeError(

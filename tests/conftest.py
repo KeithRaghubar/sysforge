@@ -1154,7 +1154,7 @@ def update_scenario(fake_run, state_dir, tmp_path, monkeypatch):
                 args.profile_conf = str(profiles_path)
             if not getattr(args, "packages", None):
                 args.packages = str(packages_path)
-            args.no_llvm_preflight = getattr(args, "no_llvm_preflight", True)
+            args.llvm_preflight = getattr(args, "llvm_preflight", False)
             fake_run.respond(["pacman", "-Qm"],
                              stdout="".join(f"{n} {v}\n" for n, v in foreign.items()))
             fake_run.respond(["pacman", "-Q"],

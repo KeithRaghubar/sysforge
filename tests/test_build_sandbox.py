@@ -2557,3 +2557,22 @@ def test_copy_compiler_resolves_under_the_chroot(tmp_path):
 def test_copy_compiler_without_chroot_dir_names_the_problem():
     with pytest.raises(ValueError, match="no chroot_dir"):
         bs.copy_compiler(bs.SandboxPolicy(enabled=False), "clang")
+
+
+@pytest.mark.parametrize("override, key, profile, want", [
+    (None, False, None, False),
+    (None, False, True, True),      # a profile opts in
+    (True, False, None, True),      # --sandbox
+    (True, False, False, True),     # --sandbox beats a profile opt-out
+    (False, True, True, False),     # --no-sandbox beats key and profile
+])
+def test_run_override_decides_every_package(override, key, profile, want):
+    """4.0.1-F2: build/update --[no-]sandbox outranks [security] and profiles."""
+    policy = bs.resolve_sandbox({"sandbox_builds": key}, run_override=override)
+    resolved = None if profile is None else {"sandbox_builds": profile}
+    assert bs.for_profile(policy, resolved).enabled is want
+
+
+def test_describe_names_the_run_flag():
+    assert "--no-sandbox" in bs.resolve_sandbox({}, run_override=False).describe()
+    assert "--sandbox" in bs.resolve_sandbox({}, run_override=True).describe()

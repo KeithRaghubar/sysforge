@@ -58,7 +58,7 @@ _sysforge() {
 
     if [[ -z $verb ]]; then
         if [[ $cur == -* ]]; then
-            COMPREPLY=( $(compgen -W "-h --help -v --verbose --quiet --py-profile --py-profile-out --timings --color --unattended --no-unattended --no-throttle --turbo --no-inhibit-sleep --frozen --no-frozen --thaw" -- "$cur") )
+            COMPREPLY=( $(compgen -W "-h --help -v --verbose --quiet --py-profile --py-profile-out --timings --color --unattended --no-unattended --no-throttle --turbo --inhibit-sleep --no-inhibit-sleep --frozen --no-frozen --thaw" -- "$cur") )
         else
             COMPREPLY=( $(compgen -W "$commands" -- "$cur") )
         fi
@@ -209,7 +209,8 @@ _sysforge_build() {
     local flags="-m --makepkg --interactive --failed --profile-conf \
         --toolchain --save-toolchain --reset-toolchain --cc --cxx --ld \
         --no-pkg-log --log-dir --persist-log --no-persist-log --cache-report --no-cache-report --abi-check --no-abi-check \
-        --no-update --cleansrc --cleansrc-force --no-llvm-preflight \
+        --no-update --cleansrc --cleansrc-force --llvm-preflight --no-llvm-preflight \
+        --sandbox --no-sandbox --snapshot --no-snapshot \
         --review --no-review --force --rebuild --pgo --state-dir"
     if [[ $cur == -* ]]; then
         COMPREPLY=( $(compgen -W "$flags" -- "$cur") )
@@ -220,7 +221,7 @@ _sysforge_build() {
 
 _sysforge_fetch() {
     _sysforge_flag_arg && return
-    local flags="--no-update --cleansrc --cleansrc-force --no-llvm-preflight --profile-conf"
+    local flags="--no-update --cleansrc --cleansrc-force --llvm-preflight --no-llvm-preflight --profile-conf"
     if [[ $cur == -* ]]; then
         COMPREPLY=( $(compgen -W "$flags" -- "$cur") )
     else
@@ -231,7 +232,8 @@ _sysforge_fetch() {
 _sysforge_update() {
     _sysforge_flag_arg && return
     local flags="--packages --dry-run --json --devel --offline --install-only --interactive \
-        --no-cleanbuild --cleansrc --cleansrc-force --no-llvm-preflight \
+        --no-cleanbuild --cleansrc --cleansrc-force --llvm-preflight --no-llvm-preflight \
+        --sandbox --no-sandbox --snapshot --no-snapshot \
         --review --no-review --yes --sysupgrade --no-sysupgrade \
         --no-sysupgrade-report \
         --no-toolchain-preflight --include-stage-owned \
@@ -452,7 +454,8 @@ _sysforge_run() {
         toolchain)
             [[ $cur == -* ]] && COMPREPLY=( $(compgen -W "\
                 --dry-run --no-update -m --makepkg --persist-log --cache-report \
-                --abi-check --state-dir --rebuild-profdata --reuse-built --no-reuse-built --bolt-only --install-only --yes \
+                --abi-check --state-dir --rebuild-profdata --reuse-built --no-reuse-built \
+                --bolt --no-bolt --docs --no-docs --bench --no-bench --bolt-only --install-only --yes \
                 --allow-dirty-llvm --allow-version-skew --allow-low-build-space \
                 --rebuild-soname-consumers --cleansrc --cleansrc-force" -- "$cur") )
             ;;

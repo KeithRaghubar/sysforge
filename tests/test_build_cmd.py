@@ -351,7 +351,7 @@ def _pgo_args(pgo_mode):
         no_pkg_log=False,
         log_dir=None,
         dry_run=False,
-        no_llvm_preflight=True,
+        llvm_preflight=False,
         pkgbuilds=["mesa"],
     )
 

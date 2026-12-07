@@ -58,8 +58,13 @@ class RunOptions:
     allow_boot_audit_failure: bool = False
     # kernel: build -headers subpackage; None → kernel.toml (default on)
     build_headers: bool | None = None
-    # kernel: build -docs subpackage; None → kernel.toml (default off)
+    # kernel: build -docs subpackage; None → kernel.toml (default off).
+    # toolchain: --[no-]docs; None → toolchain.toml build_docs (4.0.1-F2)
     build_docs: bool | None = None
+    # toolchain: --[no-]bolt; None → toolchain.toml [bolt] enabled (4.0.1-F2)
+    bolt: bool | None = None
+    # toolchain: --[no-]bench; None → toolchain.toml [bench] after_build (4.0.1-F2)
+    bench_after_build: bool | None = None
     # kernel: --[no-]keep-hotplug-drivers; None → kernel.toml (3.5.0-B129)
     keep_hotplug_drivers: bool | None = None
     # kernel: sample-based FDO step ("record"|"capture"|"use"); LLVM-only

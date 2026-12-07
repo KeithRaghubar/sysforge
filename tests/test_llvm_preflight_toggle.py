@@ -13,14 +13,15 @@ from sysforge.primitives import llvm_state
 
 
 @pytest.mark.parametrize("flag, key, suppressed", [
-    (False, None, False),   # unset: the table shows
-    (False, True, False),
-    (False, False, True),   # the key turns it off
-    (True, True, True),     # the flag wins over the key
+    (None, None, False),    # unset: the table shows
+    (None, True, False),
+    (None, False, True),    # the key turns it off
+    (False, True, True),    # --no-llvm-preflight wins over the key
+    (True, False, False),   # --llvm-preflight wins over the key (4.0.1-F2)
 ])
 def test_preflight_suppressed_precedence(flag, key, suppressed):
     safety = {} if key is None else {"llvm_preflight": key}
-    args = argparse.Namespace(no_llvm_preflight=flag)
+    args = argparse.Namespace(llvm_preflight=flag)
     assert llvm_state.preflight_suppressed(args, {"safety": safety}) is suppressed
 
 
@@ -47,7 +48,7 @@ def test_fetch_honours_the_key(preflight_off, monkeypatch, tmp_path):
     called = []
     monkeypatch.setattr(fetch, "collect_llvm_state", lambda *a: called.append(a))
     fetch.cmd_fetch(argparse.Namespace(pkgs=["foo-git"], no_update=False,
-                                       no_llvm_preflight=False))
+                                       llvm_preflight=None))
     assert called == []
 
 
@@ -57,7 +58,7 @@ def test_build_honours_the_key(preflight_off, monkeypatch):
     called = []
     monkeypatch.setattr(build_cmd, "_render_llvm_preflight", lambda *a: called.append(a))
     args = types.SimpleNamespace(pgo_mode=None, no_pkg_log=False, log_dir=None,
-                                 dry_run=False, no_llvm_preflight=False,
+                                 dry_run=False, llvm_preflight=None,
                                  pkgbuilds=["mesa"])
     BuildVerb().pre_check(args)
     assert called == []
@@ -68,7 +69,7 @@ def test_update_honours_the_key(preflight_off, monkeypatch):
     monkeypatch.setattr(update, "collect_llvm_state", lambda *a: called.append(a))
     sched = types.SimpleNamespace(cache=types.SimpleNamespace(all=lambda: {}))
     monkeypatch.setattr(update, "get_scheduler", lambda: sched)
-    run = types.SimpleNamespace(args=argparse.Namespace(no_llvm_preflight=False),
+    run = types.SimpleNamespace(args=argparse.Namespace(llvm_preflight=None),
                                 pkgbase_map={"llvm": None}, config={})
     update._phase_llvm_preflight(run)
     assert called == []

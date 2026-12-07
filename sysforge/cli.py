@@ -98,6 +98,7 @@ _GLOBAL_HOIST_FLAGS = {
     "--unattended": False,
     "--no-unattended": False,
     "--no-throttle": False,
+    "--inhibit-sleep": False,
     "--no-inhibit-sleep": False,
     "--turbo": False,
     "--frozen": False,
@@ -418,7 +419,11 @@ def _main_after_parse(args) -> None:
         resolve_sandbox,
         set_policy as set_sandbox_policy,
     )
-    set_sandbox_policy(resolve_sandbox(_security_cfg))
+    set_sandbox_policy(resolve_sandbox(
+        _security_cfg, run_override=getattr(args, "sandbox", None)))
+    # build/update --[no-]snapshot (4.0.1-F2), read where the snapshot is taken.
+    from sysforge.primitives import snapshot as _snapshot
+    _snapshot.set_run_override(getattr(args, "pre_build_snapshot", None))
     # Keyserver key fetches (3.1.0-F8): confirm by default, fail closed off-TTY.
     from sysforge.primitives.build_prep import set_key_fetch_policy
     set_key_fetch_policy(auto=bool(_security_cfg.get("auto_fetch_pgp_keys", False)))

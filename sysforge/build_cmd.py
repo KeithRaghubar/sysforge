@@ -320,8 +320,19 @@ class BuildVerb(Verb):
                  "ahead-of-upstream commits, or no upstream tracking branch.")
         p.add_argument("--cleansrc-force", action="store_true", dest="cleansrc_force",
             help=CLEANSRC_FORCE_HELP)
-        p.add_argument("--no-llvm-preflight", action="store_true", dest="no_llvm_preflight",
-            help="Suppress the LLVM source pre-flight summary.")
+        p.add_argument("--llvm-preflight", action=argparse.BooleanOptionalAction,
+            default=None, dest="llvm_preflight",
+            help="Show (or, with --no-llvm-preflight, suppress) the LLVM source "
+                 "pre-flight summary. Overrides [safety] llvm_preflight.")
+        p.add_argument("--sandbox", action=argparse.BooleanOptionalAction,
+            default=None, dest="sandbox",
+            help="Build every package of this run in (or, with --no-sandbox, "
+                 "outside) the clean-chroot build sandbox. Overrides [security] "
+                 "sandbox_builds and any profile's sandbox_builds.")
+        p.add_argument("--snapshot", action=argparse.BooleanOptionalAction,
+            default=None, dest="pre_build_snapshot",
+            help="Take (or, with --no-snapshot, skip) the btrfs snapshot before "
+                 "building. Overrides [build] pre_build_snapshot.")
         review_group = p.add_mutually_exclusive_group()
         review_group.add_argument("--review", action="store_true", dest="review",
             help="Review changed sources of every type, including those trusted by "

@@ -5,7 +5,7 @@
 .nh
 .ad l
 .\" Begin generated content:
-.TH "sysforge" "1" "2026\-12\-06"
+.TH "sysforge" "1" "2026\-12\-07"
 .PP
 .PP
 .SH NAME
@@ -186,16 +186,16 @@ Print one JSON document (schema 1) on stdout instead of the report: each axis'\&
 Used by: \fBdoctor system\fR, \fBdoctor pkg\fR.\&
 .PP
 .RE
+\fB\-\-llvm\-preflight\fR, \fB\-\-no\-llvm\-preflight\fR
+.RS 4
+Show (or, with \-\-no\-llvm\-preflight, suppress) the LLVM source pre\-flight summary.\& Overrides [safety] llvm_preflight.\&
+Used by: \fBbuild\fR, \fBupdate\fR, \fBfetch\fR.\&
+.PP
+.RE
 \fB\-\-log\-dir\fR \fIDIR\fR
 .RS 4
 Directory for log files.\&
 Used by: \fBrun pipeline\fR, \fBrun packages\fR, \fBrun kernel\fR.\&
-.PP
-.RE
-\fB\-\-no\-llvm\-preflight\fR
-.RS 4
-Suppress the LLVM source pre\-flight summary.\&
-Used by: \fBbuild\fR, \fBupdate\fR, \fBfetch\fR.\&
 .PP
 .RE
 \fB\-\-no\-pager\fR
@@ -232,6 +232,18 @@ Used by: \fBbuild\fR, \fBupdate\fR, \fBfetch\fR, \fBresolve\fR, \fBrun pipeline\
 .RS 4
 Retry all failed packages without prompting.\&
 Used by: \fBrun pipeline\fR, \fBrun packages\fR.\&
+.PP
+.RE
+\fB\-\-sandbox\fR, \fB\-\-no\-sandbox\fR
+.RS 4
+Build every package of this run in (or, with \-\-no\-sandbox, outside) the clean\-chroot build sandbox.\& Overrides [security] sandbox_builds and any profile'\&s sandbox_builds.\&
+Used by: \fBbuild\fR, \fBupdate\fR.\&
+.PP
+.RE
+\fB\-\-snapshot\fR, \fB\-\-no\-snapshot\fR
+.RS 4
+Take (or, with \-\-no\-snapshot, skip) the btrfs snapshot before building.\& Overrides [build] pre_build_snapshot.\&
+Used by: \fBbuild\fR, \fBupdate\fR.\&
 .PP
 .RE
 \fB\-\-state\-dir\fR \fIDIR\fR
@@ -359,7 +371,7 @@ Force makepkg to rebuild even when a matching package already exists in PKGDEST 
 Instrumentation PGO (LLVM toolchain only).\& \-\-pgo=record builds+installs an instrumented package that writes profile data to the sysforge store as you run its workloads; \-\-pgo=use merges the collected profiles and rebuilds an optimized <pkg>\-sysforge (conflicts/replaces the stock package).\& Aimed at mesa; any other target warns unless listed in sysforge.\&toml [pgo] allow.\&
 .PP
 .RE
-\fBShared options:\fR \fB\-\-no\-pkg\-log\fR, \fB\-\-profile\-conf\fR, \fB\-\-cleansrc\-force\fR, \fB\-\-no\-llvm\-preflight\fR, \fB\-\-state\-dir\fR (see SHARED OPTIONS)
+\fBShared options:\fR \fB\-\-no\-pkg\-log\fR, \fB\-\-profile\-conf\fR, \fB\-\-cleansrc\-force\fR, \fB\-\-llvm\-preflight\fR, \fB\-\-no\-llvm\-preflight\fR, \fB\-\-sandbox\fR, \fB\-\-no\-sandbox\fR, \fB\-\-snapshot\fR, \fB\-\-no\-snapshot\fR, \fB\-\-state\-dir\fR (see SHARED OPTIONS)
 .PP
 \fBConfiguration:\fR profiles.\&toml, packages.\&toml ([build]), sysforge.\&toml ([git])
 .PP
@@ -501,7 +513,7 @@ Treat flag drift as an upgrade trigger: profiled packages whose flags now resolv
 Umbrella for both \-\-rebuild\-on\-toolchain\-drift and \-\-rebuild\-on\-flag\-drift: rebuild anything that has drifted.\& Also settable via [update] rebuild_on_drift = true in sysforge.\&toml.\&
 .PP
 .RE
-\fBShared options:\fR \fB\-\-packages\fR, \fB\-\-state\-dir\fR, \fB\-\-profile\-conf\fR, \fB\-\-no\-pkg\-log\fR, \fB\-\-cleansrc\-force\fR, \fB\-\-no\-llvm\-preflight\fR (see SHARED OPTIONS)
+\fBShared options:\fR \fB\-\-packages\fR, \fB\-\-state\-dir\fR, \fB\-\-profile\-conf\fR, \fB\-\-no\-pkg\-log\fR, \fB\-\-cleansrc\-force\fR, \fB\-\-llvm\-preflight\fR, \fB\-\-no\-llvm\-preflight\fR, \fB\-\-sandbox\fR, \fB\-\-no\-sandbox\fR, \fB\-\-snapshot\fR, \fB\-\-no\-snapshot\fR (see SHARED OPTIONS)
 .PP
 \fBConfiguration:\fR profiles.\&toml, packages.\&toml, sysforge.\&toml ([git], failure_handling)
 .PP
@@ -528,7 +540,7 @@ Skip the source sync (fetch and fast\-forward) for packages that are already clo
 Purge each package'\&s src dir and re\-clone.\& Refuses (per package) if the existing clone has uncommitted changes, ahead\-of\-upstream commits, or no upstream tracking branch.\&
 .PP
 .RE
-\fBShared options:\fR \fB\-\-cleansrc\-force\fR, \fB\-\-no\-llvm\-preflight\fR, \fB\-\-profile\-conf\fR (see SHARED OPTIONS)
+\fBShared options:\fR \fB\-\-cleansrc\-force\fR, \fB\-\-llvm\-preflight\fR, \fB\-\-no\-llvm\-preflight\fR, \fB\-\-profile\-conf\fR (see SHARED OPTIONS)
 .PP
 \fBConfiguration:\fR profiles.\&toml ([paths]), sysforge.\&toml ([git])
 .PP
@@ -1352,9 +1364,24 @@ Force a full 4\-pass PGO build even if compatible profdata already exists.\&
 Skip rebuilding a final\-pass (Pass 4) PGO package whose inputs are unchanged (PKGBUILD, source commit, profdata, flags, compiler, dep versions) and whose built artifact is still on disk, e.\&g.\& to rerun after a late\-package failure without rebuilding llvm.\& Default: toolchain.\&toml reuse_unchanged.\& \-\-no\-reuse\-built rebuilds everything this run even when reuse_unchanged = true.\&
 .PP
 .RE
+\fB\-\-bolt\fR, \fB\-\-no\-bolt\fR
+.RS 4
+BOLT libclang\-cpp in this run'\&s PGO build (or, with \-\-no\-bolt, do not).\& Overrides toolchain.\&toml [bolt] enabled; the other [bolt] keys apply.\& A changed setting rebuilds Pass 4 even with reuse_unchanged.\&
+.PP
+.RE
+\fB\-\-docs\fR, \fB\-\-no\-docs\fR
+.RS 4
+Build the man pages in the PGO build'\&s final pass (or, with \-\-no\-docs, do not).\& Overrides toolchain.\&toml build_docs.\&
+.PP
+.RE
+\fB\-\-bench\fR, \fB\-\-no\-bench\fR
+.RS 4
+Run `sysforge bench toolchain` once a from\-source build is installed and verified (or, with \-\-no\-bench, do not).\& Overrides toolchain.\&toml [bench] after_build.\&
+.PP
+.RE
 \fB\-\-bolt\-only\fR
 .RS 4
-Build nothing: BOLT the llvm build tree the last run left, repackage llvm, then audit, install and verify as usual.\& Refuses unless that tree is the last Pass\-4a build of the PKGBUILD'\&s version and repackaging it would rebuild nothing: true after a full 4\-pass run with [bolt] enabled, not after one that reused the profile (use \-\-no\-reuse\-built with [bolt] enabled then).\& The other [bolt] keys apply.\& Implies \-\-no\-update.\&
+Build nothing: BOLT the llvm build tree the last run left, repackage llvm, then audit, install and verify as usual.\& Refuses unless that tree is the last Pass\-4a build of the PKGBUILD'\&s version and repackaging it would rebuild nothing: true after a full 4\-pass run with [bolt] enabled or \-\-bolt, not after one that reused the profile (use \-\-no\-reuse\-built \-\-bolt then).\& The other [bolt] keys apply.\& Implies \-\-no\-update.\&
 .PP
 .RE
 \fB\-\-install\-only\fR
