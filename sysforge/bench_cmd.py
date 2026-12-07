@@ -31,6 +31,17 @@ def cmd_bench_toolchain(args) -> int:
     )
 
 
+def cmd_bench_package(args) -> int:
+    from sysforge.primitives.paths import resolve_state_dir
+
+    state_dir = resolve_state_dir(getattr(args, "state_dir", None))[0]
+    return bench_core.run_package_bench(
+        args.pkg, state_dir,
+        runs=int(getattr(args, "runs", bench_core.PACKAGE_RUNS)),
+        offline=bool(getattr(args, "offline", False)),
+    )
+
+
 def _positive_int(value: str) -> int:
     try:
         n = int(value)
@@ -72,10 +83,45 @@ class BenchToolchainVerb(Verb):
         return ExecResult(exit_code=cmd_bench_toolchain(args))
 
 
+class BenchPackageVerb(Verb):
+    """Time an installed package's build with the stock and the sysforge clang
+    (3.5.0-F24)."""
+
+    name = "bench-package"
+    # Idle only, as bench toolchain: a deliberate suspend costs one round.
+    inhibit = WHAT_IDLE
+    requires_sentinel = False
+
+    @classmethod
+    def add_parser(cls, sub):
+        p = sub.add_parser("package",
+            help="Build an installed package's build() with its resolved profile, "
+                 "once with the stock repo clang and once with the installed "
+                 "sysforge clang per round, interleaved; report the median, spread "
+                 "and ratio. Runs the PKGBUILD's build() like `sysforge build`, "
+                 "but installs nothing.")
+        p.add_argument("pkg", metavar="PKG", help="An installed package to build.")
+        p.add_argument("--runs", type=_positive_int, default=bench_core.PACKAGE_RUNS,
+            metavar="N",
+            help=f"Timed builds per compiler (default {bench_core.PACKAGE_RUNS}).")
+        p.add_argument("--offline", action="store_true", dest="offline",
+            help="Use the stock clang only from the pacman cache; never download.")
+        p.add_argument("--state-dir", metavar="DIR", dest="state_dir",
+            help="Override state directory (where bench.toml is recorded).")
+        p.set_defaults(verb_cls=cls)
+        return p
+
+    def pre_check(self, args) -> PreCheckResult:
+        return PreCheckResult()
+
+    def execute(self, args, pre: PreCheckResult) -> ExecResult:
+        return ExecResult(exit_code=cmd_bench_package(args))
+
+
 BENCH_GROUP = VerbGroup(
     name="bench",
     help="Measure whether an optimized build is faster than stock (report only).",
     dest="bench_target",
     metavar="TARGET",
-    members=(BenchToolchainVerb,),
+    members=(BenchToolchainVerb, BenchPackageVerb),
 )

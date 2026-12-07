@@ -32,6 +32,10 @@ https://keepachangelog.com/en/1.1.0/
 
 ## Added
 
+- **`3.5.0-F24` — `bench package <pkg>` times an installed package's build with the stock and the sysforge clang.** **Now:** `sysforge bench package <pkg>` builds the package from its PKGBUILD with its resolved profile, once with the stock repo clang (fetched and unpacked as `bench toolchain` does) and once with the installed sysforge clang per round, interleaved, and reports each median, the spread and the stock/sysforge ratio. `prepare()` runs once, and every timed build starts from a pristine copy of the prepared tree, with ccache and sccache off, no download, no checks and no archive. Nothing is installed and the work tree under `BUILDDIR` is removed afterwards. The result is recorded in `bench.toml` under the package. `--runs` (default 3), `--offline` and `--state-dir` work as on `bench toolchain`. Kernel-mode packages build with `kernel.toml`'s compiler. The package must be installed, have its PKGBUILD downloaded and build with clang (exit 2 otherwise); a package the build sandbox would build is refused for now. Surface: new command `bench package` with `--runs`, `--offline`, `--state-dir`.
+
+---
+
 - **`4.0.0-F1` — long-running commands keep the machine from suspending while they work.** **Before:** a multi-hour `run toolchain`, or a long `build` or `update`, could be cut short by idle-suspend unless you wrapped it in `systemd-inhibit` yourself. **Now:** `build`, `update`, `run packages`, `run toolchain`, `run kernel` and `run pipeline` hold a logind block lock on idle-suspend and suspend while they work, and `bench` holds one on idle-suspend only, since a suspend there costs one round rather than hours of build. `systemd-inhibit --list` shows it as `sysforge`. The lock ends with the command, however it ends, a crash included. Without `systemd-inhibit` (a container), or when polkit refuses the lock (a session that is not the active one, such as SSH), the command runs unprotected, as before. New config key `[build] inhibit_sleep` (default on) and new global flag `--no-inhibit-sleep` for one run.
 
 ---

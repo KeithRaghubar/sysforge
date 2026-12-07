@@ -970,6 +970,32 @@ Use the stock package only from the pacman cache; never download.\&
 Override state directory (where bench.\&toml is recorded).\&
 .PP
 .RE
+.SS bench package
+.PP
+\fBsysforge bench package\fR [\fIOPTIONS\fR] \fIPKG\fR
+.PP
+Build an installed package'\&s build() with its resolved profile, once with the stock repo clang and once with the installed sysforge clang per round, interleaved; report the median, spread and ratio.\& Runs the PKGBUILD'\&s build() like `sysforge build`, but installs nothing.\&
+.PP
+\fBPKG\fR
+.RS 4
+An installed package to build.\&
+.PP
+.RE
+\fB\-\-runs\fR \fIN\fR
+.RS 4
+Timed builds per compiler (default 3).\&
+.PP
+.RE
+\fB\-\-offline\fR
+.RS 4
+Use the stock clang only from the pacman cache; never download.\&
+.PP
+.RE
+\fB\-\-state\-dir\fR \fIDIR\fR
+.RS 4
+Override state directory (where bench.\&toml is recorded).\&
+.PP
+.RE
 .SS artifact
 .PP
 \fBsysforge artifact\fR \fISUBCOMMAND\fR

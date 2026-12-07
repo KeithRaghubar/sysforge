@@ -323,6 +323,25 @@ If the stock and installed clang versions differ, the report says so, because th
 then includes upstream changes as well as the optimization. Across a major-version gap it
 shows no ratio at all.
 
+To see what the faster clang means for a package you build, time that package's own
+build instead:
+
+```sh
+sysforge bench package mesa            # 3 builds per compiler
+sysforge bench package linux --runs 1  # one each, for a long build
+```
+
+It builds the package from its PKGBUILD with the flags sysforge would use, once with the
+stock clang and once with yours per round, from the same prepared source tree, with ccache
+off, and reports the same median, spread and ratio. Nothing is installed, and the build
+tree is deleted afterwards, but it does run the PKGBUILD's build like `sysforge build`
+would, and each round is a full build, so a large package takes a while. The package must
+be installed, built with clang, and have its PKGBUILD downloaded (`sysforge fetch <pkg>`).
+A package your configuration builds in the [build sandbox](sandbox.md) is refused for now.
+A package that is mostly Rust or Go shows about 1.00x, since clang is not what does most
+of its work. Whether the package then *runs* faster is a separate question the bench
+doesn't answer.
+
 ---
 
 ## Kernel AutoFDO / Propeller

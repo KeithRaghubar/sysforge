@@ -526,6 +526,7 @@ _sysforge_bench() {
     args)
       case $words[1] in
         toolchain) _sysforge_bench_toolchain ;;
+        package)   _sysforge_bench_package ;;
       esac
       ;;
   esac
@@ -534,6 +535,7 @@ _sysforge_bench() {
 _sysforge_bench_targets() {
   local targets=(
     'toolchain:time the installed clang against the stock repo clang'
+    'package:time one package build with the stock and sysforge clang'
   )
   _describe 'target' targets
 }
@@ -543,6 +545,14 @@ _sysforge_bench_toolchain() {
     '--runs[timed rounds per compiler (default 5)]:runs:' \
     '--offline[use the stock package only from the pacman cache]' \
     '--state-dir[override state directory]:dir:_directories'
+}
+
+_sysforge_bench_package() {
+  _arguments \
+    '--runs[timed builds per compiler (default 3)]:runs:' \
+    '--offline[use the stock clang only from the pacman cache]' \
+    '--state-dir[override state directory]:dir:_directories' \
+    '1:installed package:_sysforge_installed_pkg_names'
 }
 
 _sysforge_state_list() {

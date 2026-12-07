@@ -154,7 +154,8 @@ Mechanism lives in the cited §DESIGN section.
     `bolt.replace_keep_mtime` (a changed mtime makes ninja relink and undo it). Targets
     `libclang-cpp` (+ `libLLVM` behind `[bolt] libllvm`), never the clang driver.
   - §CLI Verb / §Flag-Profile / §`pkgbuild_patcher.py`.
-- **Bench engine**: `bench_core.run_toolchain_bench` is the one home, called by `bench_cmd` (the
+- **Bench engine**: `bench_core.run_toolchain_bench` (and `run_package_bench`, sharing its
+  `_sysforge_clang`/`_stock_prefix`) is the one home, called by `bench_cmd` (the
   verb), `state_cmd` (GAIN, via `bench_core.current_fingerprint`) and the toolchain stage
   (`toolchain/measure.py::after_install`, `[bench] after_build`). Never import `bench_cmd` from
   another verb or the pipeline. `bench.toml` only via `primitives/bench_state.py`. §CLI Verb.

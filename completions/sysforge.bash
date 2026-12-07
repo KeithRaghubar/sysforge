@@ -359,10 +359,19 @@ _sysforge_packages() {
 _sysforge_bench() {
     _sysforge_flag_arg && return
     if [[ -z $subverb ]]; then
-        COMPREPLY=( $(compgen -W "toolchain" -- "$cur") )
+        COMPREPLY=( $(compgen -W "toolchain package" -- "$cur") )
         return
     fi
     case "$subverb" in
+        package)
+            [[ $prev == "--runs" ]] && { COMPREPLY=(); return; }
+            [[ $prev == "--state-dir" ]] && { COMPREPLY=( $(compgen -d -- "$cur") ); return; }
+            if [[ $cur == -* ]]; then
+                COMPREPLY=( $(compgen -W "--runs --offline --state-dir" -- "$cur") )
+            else
+                _sysforge_local_pkg_names
+            fi
+            ;;
         toolchain)
             [[ $prev == "--runs" ]] && { COMPREPLY=(); return; }
             [[ $prev == "--state-dir" ]] && { COMPREPLY=( $(compgen -d -- "$cur") ); return; }
@@ -508,7 +517,7 @@ _sysforge_help() {
         packages) subs="list add add-group remove" ;;
         run)      subs="pipeline hardware reconfigure toolchain packages kernel" ;;
         state)    subs="list repair orphans profiles boot-entries failed forget" ;;
-        bench)    subs="toolchain" ;;
+        bench)    subs="toolchain package" ;;
     esac
     COMPREPLY=( $(compgen -W "$subs" -- "$cur") )
 }

@@ -75,6 +75,16 @@
    },
    "positionals": {}
   },
+  "bench package": {
+   "flags": {
+    "--offline": null,
+    "--runs": null,
+    "--state-dir": null
+   },
+   "positionals": {
+    "PKG": null
+   }
+  },
   "bench toolchain": {
    "flags": {
     "--offline": null,

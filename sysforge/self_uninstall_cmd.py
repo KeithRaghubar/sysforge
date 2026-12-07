@@ -13,7 +13,7 @@ nothing half-done:
    since there is nothing to revert it to;
 2. take ``sf-build`` out of ``IgnoreGroup`` in ``/etc/pacman.conf`` and the
    local repo block out of the sandbox chroot's ``pacman.conf``;
-3. remove the sysforge package, then its state, caches, profiles and config
+3. remove SysForge's own package, then its state, caches, profiles and config
    and the ``sysforge`` group, in one escalated command.
 
 Step 3 runs last and as one ``sudo sh -c``: once pacman has removed the

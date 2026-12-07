@@ -17,6 +17,7 @@ make raises ``OSError``, which the caller reports as a warning.
 """
 from __future__ import annotations
 
+import re
 import tomllib
 from dataclasses import asdict, dataclass, fields
 from datetime import datetime, timezone
@@ -85,10 +86,18 @@ def _scalar(value) -> str:
     return f'"{_esc(str(value))}"'
 
 
+_BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
+
+
+def _table_name(target: str) -> str:
+    """``toolchain`` stays bare; ``package:mesa`` (3.5.0-F24) is quoted."""
+    return target if _BARE_KEY.fullmatch(target) else f'"{_esc(target)}"'
+
+
 def _serialize(data: dict) -> str:
     out = ["# Written by `sysforge bench`; one table per target. Safe to delete."]
     for target in sorted(data):
-        out.append(f"\n[{target}]")
+        out.append(f"\n[{_table_name(target)}]")
         for key, value in data[target].items():
             if value is not None:
                 out.append(f"{key} = {_scalar(value)}")
