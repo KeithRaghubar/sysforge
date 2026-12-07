@@ -113,6 +113,7 @@ canonical ordering.
 | ID | Item | Priority | Effort | Bump |
 |----|------|----------|--------|------|
 | `4.0.1-B13` | a target whose AUR dependency failed to build is skipped, named with the dependency that failed | med | small | patch |
+| `4.0.1-B15` | a gcc build links with the gcc bundle's default linker, even when the installed toolchain is LLVM | med | small | patch |
 | `4.0.1-DEV4` | a corpus of recorded hosts runs hardware detection for the CPUs, GPUs and architectures the maintainer does not own | med | medium | patch |
 | `4.0.1-F1` | apply the build throttle to the whole sysforge process | med | medium | minor |
 | `4.0.1-F2` | per-run flags for the config settings a run cannot change | med | medium | minor |
@@ -315,6 +316,35 @@ canonical ordering.
   `sandbox_builds` is on.
   *Priority: low · Effort: small · Bump: patch* — wrong advice on a failure that already says what
   is missing; the probe it needs exists.
+
+---
+
+- **`4.0.1-B15` — a gcc build links with the gcc bundle's default linker, even when the installed
+  toolchain is LLVM.** `emit_makepkg_conf` (`sysforge/primitives/makepkg_conf.py`, the
+  `[VARIANT_LD]` branch) adds `-fuse-ld=lld` to any `LDFLAGS` that declares no linker whenever
+  `toolchain_variant` is `stock_llvm` or `pgo_llvm`. `toolchain_variant` describes the LLVM
+  toolchain installed on the host, not the compiler this build uses, so the default also fires for
+  gcc builds. The recovery menu's gcc swap is where this shows: `swap_toolchain` correctly strips
+  `-fuse-ld=lld` from the profile (`3.5.0-F12`), then `_reemit_for_swap`
+  (`sysforge/build/makepkg_wrapper.py`) re-emits with the original `_conf_kwargs`, whose
+  `toolchain_variant="pgo_llvm"` puts lld back, and with it lld-only `--icf=all`. The menu then
+  reports `LD=(toolchain default)` for a retry that linked with `ld.lld`. On 2026-12-07
+  `linux-steam-integration` failed with `ld.lld: error: version script assignment of 'global' to
+  symbol 'getpwuid' failed: symbol not defined` (its `sym.map` exports a symbol that is compiled
+  only with snap support). The gcc swap hit the same lld error under `collect2`, when the bundle's
+  `ld.bfd` would likely have accepted the stale version script. Reproduced directly: a gcc-swapped
+  profile emits `LDFLAGS="-Wl,-O1,…"` with `toolchain_variant=None` and `"-fuse-ld=lld -Wl,-O1,…,
+  --icf=all"` with `pgo_llvm`. The same branch applies to a `[package_compiler_overrides]` row with
+  `toolchain = "gcc"` and to any gcc profile without a declared linker, which is consistent with the
+  `-fuse-ld=lld` on the gcc-built rows in `build_state.toml`. The default should fire only when the
+  effective compiler is clang (`toolchain_for_compilers` on the CC/CXX after overrides). Gate it in
+  `emit_makepkg_conf` so the recovery swap, override rows and profiles share one fix, and make the
+  recovery menu's `LD=` line report the linker the emitted conf actually declares. Tests (both
+  toolchain paths): a gcc CC under `pgo_llvm` emits no `-fuse-ld=` and strips `--icf=`; a clang CC
+  under `pgo_llvm` still gets `-fuse-ld=lld`. Unit tier: the boundary is the emitted conf text.
+  *Priority: med · Effort: small · Bump: patch* — every gcc build on an LLVM-toolchain host links
+  with lld without saying so, and the recovery menu's gcc swap cannot route around an lld-only
+  link failure.
 
 ---
 
