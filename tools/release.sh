@@ -334,7 +334,7 @@ preflight_fresh() {
     fi
     # Fetch latest tags from origin so the duplicate-on-remote check is honest.
     git fetch --tags origin >/dev/null 2>&1 || true
-    if git ls-remote --tags origin "refs/tags/$TAG" 2>/dev/null | grep -q "refs/tags/$TAG$"; then
+    if grep -q "refs/tags/$TAG$" < <(git ls-remote --tags origin "refs/tags/$TAG" 2>/dev/null); then
         echo "ERROR: tag $TAG already exists on origin" >&2
         exit 1
     fi
@@ -671,7 +671,7 @@ fi
 # ---------------------------------------------------------------------------
 
 TAG_ON_REMOTE=0
-if git ls-remote --tags origin "refs/tags/$TAG" 2>/dev/null | grep -q "refs/tags/$TAG$"; then
+if grep -q "refs/tags/$TAG$" < <(git ls-remote --tags origin "refs/tags/$TAG" 2>/dev/null); then
     TAG_ON_REMOTE=1
 fi
 
@@ -688,7 +688,7 @@ if [[ "$TAG_ON_REMOTE" -eq 0 ]]; then
         read -r -p "    Press ENTER once pushed (or Ctrl-C to abort): " _
         # Verify (one retry).
         for _attempt in 1 2; do
-            if git ls-remote --tags origin "refs/tags/$TAG" 2>/dev/null | grep -q "refs/tags/$TAG$"; then
+            if grep -q "refs/tags/$TAG$" < <(git ls-remote --tags origin "refs/tags/$TAG" 2>/dev/null); then
                 TAG_ON_REMOTE=1
                 break
             fi

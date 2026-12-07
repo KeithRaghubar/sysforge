@@ -68,7 +68,7 @@ provision_runtime_dirs() {
     sudo groupadd -r sysforge
   fi
   local user="${SUDO_USER:-$USER}"
-  if [[ -n "$user" && "$user" != "root" ]] && ! id -nG "$user" | tr ' ' '\n' | grep -qx sysforge; then
+  if [[ -n "$user" && "$user" != "root" ]] && ! grep -qx sysforge < <(id -nG "$user" | tr ' ' '\n'); then
     echo "+ usermod -aG sysforge $user (takes effect next login)"
     sudo usermod -aG sysforge "$user"
   fi

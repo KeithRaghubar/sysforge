@@ -117,6 +117,6 @@ assert_no_sentinel() {
 stage_pkg() {
     mkdir -p ~/e2e
     rm -rf ~/e2e/"$1"
-    cp -r "$E2E_DIR/pkgs/$1" ~/e2e/"$1"
+    cp -R "$E2E_DIR/pkgs/$1" ~/e2e/"$1"
     echo ~/e2e/"$1"
 }

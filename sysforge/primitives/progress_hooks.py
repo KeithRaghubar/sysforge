@@ -103,6 +103,9 @@ class _NoOpTick:
     def resume(self) -> None:
         pass
 
+    def tally(self, ok: int, failed: int) -> None:
+        pass
+
 
 class _NoOpHooks:
     """The default: correct behaviour with no display attached."""

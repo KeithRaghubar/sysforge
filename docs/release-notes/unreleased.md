@@ -36,11 +36,19 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
+- **`4.0.0-F2` — the progress bar keeps a running count of packages built and failed.** **Before:** during a batch `build` or `update`, a failed package showed only in the scrollback (quiet at default verbosity) or in the final summary, so a long run gave no sign that something had already failed. **Now:** once the first package finishes, the bar shows `✓ 7  ✗ 1` at its right edge (on the AUR dependency builds too), the fail count red when it is not zero; on a narrow terminal the package name is shortened so the counts stay visible. The source sync in `update` counts the same way, a sync that blocks a package (failed, rate-limited, refused, frozen, AUR disabled) counting as failed. Without a terminal (piped output, `CI`, `NO_COLOR`) each progress line ends ` · 7 ok, 1 failed` instead. Progress lines that count nothing, such as the version check, are unchanged.
+
+---
+
 - **`4.0.0-F3` — the PGO toolchain's intermediate passes build no docs or tests, and the shipped build skips docs by default.** **Before:** Passes 1 to 3 of `run toolchain`'s PGO build, which install nothing, each built LLVM's man pages and every unit-test program, and on a stock `makepkg.conf` also ran the whole test suite (Pass 1's under the instrumented clang). **Now:** they skip all three (`--nocheck`, with the documentation and unit-test builds turned off in the configure), as does the Pass-3 training corpus. The final pass keeps its tests and skips the man pages unless the new `toolchain.toml` key `build_docs` is `true`, so by default the installed clang, llvm, lld, lldb and polly carry no man pages. The device-runtime, libclc and wasi sub-builds still run in every pass. The live-mirror tier checks that the official `llvm` PKGBUILD still sets the options this turns off.
 
 ## Changed
 
 - **`4.0.1-DEV1` — every multi-line block of the release runbook is one `make` target.** **Before:** the runbook's blocks were pasted into a shell, and pasting Stage 7's `sysforge-git` AUR block broke its `git clone` line in the middle, so it cloned into `/tmp/aur-sysforge-`, and each later `cp` and `cd` failed against a directory that did not exist. **Now:** `tools/release_steps.sh` runs each block as a unit that stops at its first failure, behind `make release-hygiene`, `release-regen`, `release-static`, `release-coverage-restamp`, `release-container`, `release-vm-stable`, `release-vm-git`, `release-pr`, `release-merge`, `release-aur` (or `release-aur-stable` and `release-aur-git`) and `release-setup KEYID=`, and `docs/RELEASE-CHECKLIST.md` names them in place of the pasted commands. The AUR steps clone into a fresh temp dir they remove afterwards, read the version from `pyproject.toml`, refuse a `PKGBUILD` or gitignored `.SRCINFO` that is not at it, and push nothing on a second run. The checks that each have their own checklist box (`ci-local`, `coverage-ratchet` and `audit`, and the two container smokes) all run and are reported one per line, with a smoke's exit `3` shown as an unavailable harness, which `make`'s own exit `2` would hide. The VM steps stop the VM even when a test fails. The release script's closing message names the Stage 7 targets.
+
+---
+
+- **`4.0.1-DEV7` — dev scripts pass shellcheck 0.12.0.** **Before:** shellcheck 0.12.0 (now in the Arch repos CI installs from) added SC2337 and SC2336, which failed the `lint` gate on six `cmd | grep -q` pipes in `tools/dev_install.sh`, `tools/preflight.sh` and `tools/release.sh`, and on a `cp -r` in `tools/e2e/lib.sh`. Under `pipefail`, `grep -q` can exit before the command feeding it is done, and that command's SIGPIPE then turns a match into a failure, so `release.sh` could decide a tag already on the remote was missing. **Now:** each check feeds `grep -q` from a here-string or a process substitution, so only grep's exit status counts, and the copy uses `cp -R`.
 
 ## Fixed
 

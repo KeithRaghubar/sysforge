@@ -87,12 +87,15 @@ class Tick(Protocol):
 
     Calling it (``tick(label)``) advances the counter and repaints. ``note``
     and ``resume`` overlay a transient sub-step onto the same ``[i/total]``
-    counter without advancing it.
+    counter without advancing it. ``tally(ok, failed)`` reports the outcomes so
+    far as absolute counts (4.0.0-F2), so a missed or repeated call cannot
+    drift; the tally stays hidden until first reported.
     """
 
     def __call__(self, label: str) -> None: ...
     def note(self, text: str) -> None: ...
     def resume(self) -> None: ...
+    def tally(self, ok: int, failed: int) -> None: ...
 
 _ESC = "\x1b"
 _SAVE = _ESC + "7"
@@ -101,6 +104,9 @@ _INDEX = _ESC + "D"
 _RESET_REGION = _ESC + "[r"
 _CLEAR_LINE = _ESC + "[2K"
 _ERASE_BELOW = _ESC + "[J"
+
+_SGR_RED = _ESC + "[31m"
+_SGR_RESET = _ESC + "[0m"
 
 _TTY_PREFIX = "[SYSFORGE][PROGRESS] "
 _PLAIN_PREFIX = "[PROGRESS] "
@@ -130,6 +136,7 @@ class _Tracker:
     expected: Optional[list[Optional[int]]] = None  # per-item seconds, tick order (3.3.0-F1)
     paused_total: float = 0.0          # wall seconds spent paused since entry
     paused_since: Optional[float] = None  # set while paused
+    tally: Optional[tuple[int, int]] = None  # (ok, failed); None until reported (4.0.0-F2)
 
 
 @dataclass
@@ -361,7 +368,7 @@ def _compose(bar: _Bar, now: float) -> Optional[str]:
     if s is not None and 0 <= s.index < len(s.names):
         text = _compose_steps(bar, s, now)
         prefix = _PLAIN_PREFIX if bar.mode == "plain" else _TTY_PREFIX
-        return prefix + text
+        return prefix + text + _plain_tally(bar)
     if t is not None and t.total > 0:
         if t.note is not None:
             body = t.note
@@ -379,7 +386,43 @@ def _compose(bar: _Bar, now: float) -> Optional[str]:
     if bar.detail:
         text = f"{text} · {bar.detail}"
     prefix = _PLAIN_PREFIX if bar.mode == "plain" else _TTY_PREFIX
-    return prefix + text
+    return prefix + text + _plain_tally(bar)
+
+
+def _current_tally(bar: _Bar) -> Optional[tuple[int, int]]:
+    t = bar.tracker
+    return t.tally if t is not None and t.total > 0 else None
+
+
+def _plain_tally(bar: _Bar) -> str:
+    """Plain mode's tally: ' · 7 ok, 1 failed' on the line, or ''."""
+    tally = _current_tally(bar)
+    if bar.mode != "plain" or tally is None:
+        return ""
+    return f" · {tally[0]} ok, {tally[1]} failed"
+
+
+def _layout(text: str, tally: Optional[tuple[int, int]], cols: int) -> str:
+    """The TTY bar row: *text* clamped to the width, the tally right-aligned.
+
+    The tally keeps its place on a narrow terminal and the label is truncated
+    before it. Widths are counted on the glyph-downgraded, colour-free text;
+    the fail count is coloured only after the arithmetic (4.0.0-F2).
+    """
+    width = max(0, cols - 1)
+    text = log.downgrade_glyphs(text)
+    if tally is None:
+        return text[:width]
+    ok_part = log.downgrade_glyphs(f"✓ {tally[0]}")
+    fail_part = log.downgrade_glyphs(f"✗ {tally[1]}")
+    right = f"{ok_part}  {fail_part}"
+    if len(right) >= width:
+        return right[:width]
+    left = text[: max(0, width - len(right) - 1)]
+    pad = " " * (width - len(left) - len(right))
+    if tally[1]:
+        fail_part = f"{_SGR_RED}{fail_part}{_SGR_RESET}"
+    return f"{left}{pad}{ok_part}  {fail_part}"
 
 
 # ---------------------------------------------------------------------------
@@ -487,14 +530,10 @@ def _blank_seq() -> str:
     return f"{_SAVE}{_ESC}[{_bar.rows};1H{_CLEAR_LINE}{_RESTORE}"
 
 
-def _paint_seq(text: str) -> str:
-    if _bar.cols <= 0:
-        _refresh_size()
-    # Downgrade decorative glyphs (·, block-bar fills) before width-truncating —
-    # ASCII fallbacks change length, so this must precede the column clamp.
-    truncated = log.downgrade_glyphs(text)[: max(0, _bar.cols - 1)]
-    _trace(f"paint row={_bar.rows} text={truncated!r}")
-    return f"{_SAVE}{_ESC}[{_bar.rows};1H{_CLEAR_LINE}{truncated}{_RESTORE}"
+def _paint_seq(line: str) -> str:
+    """Write *line*, already laid out by :func:`_layout`, on the bar row."""
+    _trace(f"paint row={_bar.rows} text={line!r}")
+    return f"{_SAVE}{_ESC}[{_bar.rows};1H{_CLEAR_LINE}{line}{_RESTORE}"
 
 
 def _draw() -> None:
@@ -520,12 +559,17 @@ def _draw() -> None:
         if frame:
             _write(frame)
         return
-    if text == bar.drawn:
+    if bar.cols <= 0:
+        _refresh_size()
+    # Downgrade decorative glyphs (·, ✓) before width-clamping — ASCII
+    # fallbacks change length, so _layout does both, in that order.
+    line = _layout(text, _current_tally(bar), bar.cols)
+    if line == bar.drawn:
         return
     frame += _establish_seq()
     if bar.reserved:
-        frame += _paint_seq(text)
-        bar.drawn = text
+        frame += _paint_seq(line)
+        bar.drawn = line
         _ensure_ticker()
     if frame:
         _write(frame)
@@ -925,6 +969,13 @@ class _TrackerTick:
                 return
             self._t.note = None
             _bar.detail = None
+            _changed()
+
+    def tally(self, ok: int, failed: int) -> None:
+        with _lock:
+            if _bar.tracker is not self._t:
+                return
+            self._t.tally = (ok, failed)
             _changed()
 
 
