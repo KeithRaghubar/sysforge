@@ -101,8 +101,10 @@ def _throttled() -> Generator[_Throttle]:
 
     makepkg gets the throttle through its wrapper, but the cycle runs
     ``llvm-bolt``, ``merge-fdata`` and the training compiles itself, so they
-    ran at full priority with one compile per CPU (4.0.1-B4). Here ``nice``
-    and ``ionice`` prefix every command, ``jobs`` sets how many training
+    ran at full priority with one compile per CPU (4.0.1-B4). Since 4.0.1-F1
+    they inherit the process's nice/ionice/cpu_quota; here whatever the
+    process could not take prefixes every command (``nice``/``ionice``),
+    ``jobs`` sets how many training
     compiles run at once, and the hard ceilings (``cpu_quota``,
     ``mem_limit``) go on one transient ``--user`` slice that each command's
     scope joins, so they bound the cycle as a whole rather than each compile.
@@ -111,7 +113,13 @@ def _throttled() -> Generator[_Throttle]:
     """
     throttle = build_throttle.resolve_throttle(None)
     front = build_throttle.wrapper_argv(throttle, scope=False)
-    props = build_throttle.cgroup_properties(throttle)
+    # What the process already runs under is inherited (4.0.1-F1): only a
+    # ceiling it lacks (mem_limit, or a cpu_quota it could not take) needs the
+    # slice, which then carries every ceiling, since it is not inside the
+    # process's scope.
+    props = (build_throttle.cgroup_properties(throttle)
+             if build_throttle.cgroup_properties(build_throttle.child_throttle(throttle))
+             else [])
     if not props:
         yield _Throttle(front, throttle.jobs)
         return

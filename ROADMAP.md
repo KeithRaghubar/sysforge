@@ -116,7 +116,6 @@ canonical ordering.
 | `4.0.1-B15` | a gcc build links with the gcc bundle's default linker, even when the installed toolchain is LLVM | med | small | patch |
 | `4.0.1-F3` | a Pass-4 reuse miss names the fingerprint inputs that changed | med | small | patch |
 | `4.0.1-DEV4` | a corpus of recorded hosts runs hardware detection for the CPUs, GPUs and architectures the maintainer does not own | med | medium | patch |
-| `4.0.1-F1` | apply the build throttle to the whole sysforge process | med | medium | minor |
 | `3.5.0-DEV29` | the build sandbox end to end, in the VM tier | med | large | patch |
 | `4.0.1-DEV2` | an e2e scenario runs the BOLT sequence: full run, --bolt-only, plain run | med | large | patch |
 | `4.0.0-B20` | the PGO pass plan still describes, and falls back for, the split llvm layout | low | small | patch |
@@ -160,32 +159,6 @@ canonical ordering.
   cutoff tuned on one machine means nothing on another. Promoted from `3.5.0-Q1`.
   *Priority: low · Effort: medium · Bump: minor* — a new verb that reuses the stock fetch, harness
   and record; the pristine-tree reset and wrapper are the new work.
-
----
-
-- **`4.0.1-F1` — apply the build throttle to the whole sysforge process.** The throttle reaches a
-  child only through a channel: `makepkg_invoke`'s `wrapper_argv` prefix, the `MAKEFLAGS` rewrite,
-  the sandbox's devtools slice, and since `4.0.1-B4` the BOLT cycle's own slice. Anything heavy
-  sysforge runs itself is unthrottled until someone notices and adds another: BOLT's training ran
-  one compile per CPU at nice 0 beside a nice-19, 1440%-capped makepkg, and the toolchain's
-  `llvm-profdata merge` of the Pass-3 profiles and `mesa_pgo`'s merge still are. Applying it once
-  at startup, after the global flags resolve `--no-throttle`/`--turbo`
-  (`cli._resolve_throttle_override`), makes every child inherit it: `nice` via
-  `os.setpriority` on the process, `ionice` via `ioprio_set` (or `ionice -p`), and `cpu_quota`
-  by moving the process into a transient `--user` scope (`systemd-run --user --scope` re-exec,
-  or `StartTransientUnit` with `PIDs=` for the running process). Kept per build: `jobs`, which is
-  a `-j` and cannot be inherited, and `mem_limit`, which process-wide would also cap pacman and
-  DKMS (the `3.4.0-B11` failure, reached through the inherited rlimit). What else inherits it, to
-  decide case by case: `sudo pacman` installs (stays in the cgroup and keeps the niceness; slower
-  under load, harmless), interactive prompts and the editor (the niceness is invisible), and
-  `bench` (stock and sysforge run interleaved under the same throttle, so the ratio holds, but
-  an absolute time includes the ceiling). The per-tool prefixes (`makepkg_invoke`, BOLT's
-  `_throttled`) then shrink to `jobs`/`mem_limit`, and design 10's channel list says the process
-  is the channel. Tests: a startup probe that the process and a spawned child carry the
-  niceness and the scope's `CPUQuota`, `--no-throttle`/`--turbo` still win, and a missing
-  `systemd-run` warns and keeps nice/ionice.
-  *Priority: med · Effort: medium · Bump: minor* — closes the class of gap BOLT fell into, rather
-  than one gap at a time; the re-exec and what pacman inherits are the design points.
 
 ---
 

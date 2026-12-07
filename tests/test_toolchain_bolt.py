@@ -658,3 +658,15 @@ def test_the_stage_summary_carries_the_bolt_outcome(monkeypatch):
     tc_bolt.record_outcome("libclang-cpp.so.23.1 rewritten")
     [block] = stage.change_extras({}, None, _bolt_opts())
     assert (block.label, block.lines) == ("BOLT:", ["libclang-cpp.so.23.1 rewritten"])
+
+
+def test_throttled_inherits_what_the_process_runs_under(monkeypatch):
+    """4.0.1-F1: with nice and cpu_quota already on the process, the cycle needs
+    neither a prefix nor a slice of its own."""
+    from sysforge.primitives import build_throttle
+    calls = _throttle(monkeypatch, nice=19, cpu_quota="1440%", jobs=6)
+    monkeypatch.setattr(build_throttle, "_PROCESS",
+                        build_throttle.BuildThrottle(nice=19, cpu_quota="1440%"))
+    with tc_bolt._throttled() as t:
+        assert t.prefix == [] and t.workers == 6
+    assert calls == []

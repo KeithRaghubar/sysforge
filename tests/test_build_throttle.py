@@ -370,3 +370,114 @@ def test_wrapper_without_scope_keeps_only_the_front_ends(monkeypatch):
         scope=False)
     assert argv == ["nice", "-n", "19"]
     assert rec.messages == []
+
+
+# ---------------------------------------------------------------------------
+# Process-wide throttle (4.0.1-F1)
+
+import os  # noqa: E402
+import subprocess  # noqa: E402
+import sys  # noqa: E402
+import textwrap  # noqa: E402
+
+import pytest  # noqa: E402
+
+
+def _process(monkeypatch, **kw):
+    monkeypatch.setattr(bt, "_PROCESS", BuildThrottle(**kw))
+
+
+def test_child_throttle_subtracts_what_the_process_carries(monkeypatch):
+    _process(monkeypatch, nice=10, ionice="idle", cpu_quota="600%")
+    t = BuildThrottle(nice=19, ionice="idle", cpu_quota="600%", jobs=4,
+                      mem_limit_bytes=1 << 30)
+    assert bt.child_throttle(t) == BuildThrottle(nice=9, jobs=4, mem_limit_bytes=1 << 30)
+
+
+def test_child_throttle_cannot_lower_nice_below_the_process(monkeypatch):
+    _process(monkeypatch, nice=19)
+    assert bt.child_throttle(BuildThrottle(nice=5)).nice is None
+
+
+def test_child_throttle_is_identity_before_the_process_is_throttled():
+    t = BuildThrottle(nice=19, ionice="idle", cpu_quota="600%")
+    assert bt.child_throttle(t) == t
+
+
+def test_wrapper_needs_no_prefix_for_an_inherited_throttle(monkeypatch):
+    monkeypatch.setattr(bt.shutil, "which", lambda n: f"/usr/bin/{n}")
+    _process(monkeypatch, nice=19, ionice="idle", cpu_quota="600%")
+    assert wrapper_argv(BuildThrottle(nice=19, ionice="idle", cpu_quota="600%")) == []
+
+
+def test_a_mem_limit_scope_still_carries_the_cpu_ceiling(monkeypatch):
+    """The per-build scope is a sibling of the process's, not a child: without
+    CPUQuota on it the build would leave the CPU ceiling."""
+    monkeypatch.setattr(bt.shutil, "which", lambda n: f"/usr/bin/{n}")
+    _process(monkeypatch, cpu_quota="600%")
+    argv = wrapper_argv(BuildThrottle(cpu_quota="600%", mem_limit_bytes=1024))
+    assert argv == ["systemd-run", "--scope", "--user", "--quiet",
+                    "-p", "CPUQuota=600%", "-p", "MemoryMax=1024"]
+
+
+def test_apply_to_process_honours_no_throttle(monkeypatch):
+    monkeypatch.setattr(bt, "_RUN_OVERRIDE", "bypass")
+    monkeypatch.setattr(bt.os, "setpriority",
+                        lambda *a: pytest.fail("reniced under --no-throttle"))
+    assert bt._real_apply_to_process().is_noop
+
+
+def test_scope_failure_warns_keeps_nice_and_leaves_the_quota_per_build(monkeypatch, capsys):
+    monkeypatch.setattr(bt.shutil, "which",
+                        lambda n: None if n == "busctl" else f"/usr/bin/{n}")
+    reniced = []
+    monkeypatch.setattr(bt.os, "setpriority", lambda *a: reniced.append(a[2]))
+    monkeypatch.setattr(bt.os, "geteuid", lambda: 1000)
+    applied = bt._real_apply_to_process(BuildThrottle(nice=19, cpu_quota="600%"))
+    assert applied == BuildThrottle(nice=19) and set(reniced) == {19}
+    assert "busctl not found" in capsys.readouterr().err
+    assert "CPUQuota=600%" in " ".join(wrapper_argv(BuildThrottle(nice=19, cpu_quota="600%")))
+
+
+def test_scope_move_calls_start_transient_unit_with_our_pid(monkeypatch):
+    monkeypatch.setattr(bt.shutil, "which", lambda n: f"/usr/bin/{n}")
+    monkeypatch.setattr(bt.os, "geteuid", lambda: 1000)
+    seen = []
+
+    def probe(argv, **kw):
+        seen.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "o \"/job/1\"", "")
+    monkeypatch.setattr(bt.run, "probe", probe)
+    monkeypatch.setattr(bt, "_in_scope", lambda name: True)
+    applied = bt._real_apply_to_process(BuildThrottle(cpu_quota="1440%"))
+    assert applied.cpu_quota == "1440%"
+    argv = seen[0]
+    assert argv[:3] == ["busctl", "--user", "call"] and "StartTransientUnit" in argv
+    assert argv[argv.index("PIDs") + 3] == str(os.getpid())
+    assert argv[argv.index("CPUQuotaPerSecUSec") + 2] == "14400000"
+
+
+def test_a_spawned_child_inherits_the_process_niceness(tmp_path):
+    """The real mechanism, in a throwaway interpreter: after apply_to_process,
+    a child started from a thread created *before* it still runs niced."""
+    script = textwrap.dedent("""
+        import os, subprocess, sys, threading
+        from sysforge.primitives import build_throttle as bt
+        out = {}
+        ready, go = threading.Event(), threading.Event()
+        def worker():
+            ready.set(); go.wait()
+            out["child"] = subprocess.run(
+                [sys.executable, "-c", "import os; print(os.getpriority(os.PRIO_PROCESS, 0))"],
+                capture_output=True, text=True).stdout.strip()
+        t = threading.Thread(target=worker); t.start(); ready.wait()
+        base = os.getpriority(os.PRIO_PROCESS, 0)
+        bt.apply_to_process(bt.BuildThrottle(nice=min(base + 3, 19)))
+        go.set(); t.join()
+        print(min(base + 3, 19), out["child"])
+    """)
+    proc = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True,
+                          cwd=os.getcwd(), timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    want, got = proc.stdout.split()
+    assert want == got

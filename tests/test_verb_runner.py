@@ -396,3 +396,35 @@ def test_flagged_verb_persists_log_via_runner(tmp_path):
     log_path = tmp_path / "sysforge-doctor.log"
     assert log_path.exists()
     assert "log cleared" not in log_path.read_text()
+
+
+# ---------------------------------------------------------------------------
+# Process-wide build throttle (4.0.1-F1)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("opt_in, dry_run, want", [
+    (True, False, ["throttle", "execute"]),
+    (True, True, ["execute"]),     # a dry run builds nothing
+    (False, False, ["execute"]),   # bench, state, …: not throttled
+])
+def test_runner_throttles_the_process_before_execute(monkeypatch, opt_in, dry_run, want):
+    from sysforge.primitives import build_throttle
+    events: list = []
+    monkeypatch.setattr(build_throttle, "apply_to_process",
+                        lambda throttle=None, **kw: events.append("throttle"))
+    v = _CountingVerb()
+    v.throttle_process = opt_in
+    real_execute = v.execute
+    v.execute = lambda args, pre: (events.append("execute"), real_execute(args, pre))[1]
+    run_verb(v, _args(state_dir=None, dry_run=dry_run))
+    assert events == want
+
+
+def test_build_verbs_opt_in_and_bench_does_not():
+    from sysforge.bench_cmd import BenchToolchainVerb
+    from sysforge.build_cmd import BuildVerb
+    from sysforge.run_cmd import RunKernelVerb, RunPackagesVerb, RunToolchainVerb
+    from sysforge.update import UpdateVerb
+    for cls in (BuildVerb, UpdateVerb, RunToolchainVerb, RunPackagesVerb, RunKernelVerb):
+        assert cls.throttle_process, cls
+    assert not BenchToolchainVerb.throttle_process

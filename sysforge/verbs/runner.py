@@ -42,7 +42,7 @@ from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 from sysforge import log
-from sysforge.primitives import journal, json_out, sleep_inhibit
+from sysforge.primitives import build_throttle, journal, json_out, sleep_inhibit
 from sysforge.primitives.stage_sentinel import sentinel_scope
 from sysforge.ui import progress
 from sysforge.verbs.base import Verb
@@ -103,6 +103,9 @@ def _run_verb_inner(verb: Verb, args, _log) -> int:
         )
     else:
         scope = nullcontext()
+
+    if verb.throttle_process and not getattr(args, "dry_run", False):
+        build_throttle.apply_to_process(description=f"sysforge {verb.name}")
 
     logged = False
     try:

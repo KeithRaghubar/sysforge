@@ -2028,6 +2028,7 @@ class UpdateVerb(Verb):
 
     name = "update"
     inhibit = WHAT_SLEEP  # rebuilds can run for hours (4.0.0-F1)
+    throttle_process = True  # every child inherits [build] (4.0.1-F1)
     requires_sentinel = True
 
     @classmethod

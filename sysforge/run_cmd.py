@@ -203,6 +203,7 @@ class RunReconfigureVerb(_RunVerbBase):
 class RunToolchainVerb(_RunVerbBase):
     name = "run-toolchain"
     inhibit = WHAT_SLEEP  # hours of build: no idle-suspend (4.0.0-F1)
+    throttle_process = True  # every child inherits [build] (4.0.1-F1)
     makepkg_bearing = True
 
     @classmethod
@@ -385,6 +386,7 @@ class RunToolchainVerb(_RunVerbBase):
 class RunPackagesVerb(_RunVerbBase):
     name = "run-packages"
     inhibit = WHAT_SLEEP  # hours of build: no idle-suspend (4.0.0-F1)
+    throttle_process = True  # every child inherits [build] (4.0.1-F1)
     makepkg_bearing = True
 
     @classmethod
@@ -440,6 +442,7 @@ class RunPackagesVerb(_RunVerbBase):
 class RunKernelVerb(_RunVerbBase):
     name = "run-kernel"
     inhibit = WHAT_SLEEP  # hours of build: no idle-suspend (4.0.0-F1)
+    throttle_process = True  # every child inherits [build] (4.0.1-F1)
     makepkg_bearing = True
 
     @classmethod

@@ -99,6 +99,11 @@ clone_timeout = 60
 # responsive. All five are unset by default (builds run unthrottled, makepkg's
 # own MAKEFLAGS applies). Each can also be set per flag-profile in profiles.toml
 # (a profile value overrides the global default below for that key).
+# nice, ionice and cpu_quota apply to the whole sysforge process during build,
+# update and run packages/toolchain/kernel, so everything those run inherits
+# them: makepkg, the toolchain's own steps, and sudo pacman installs (which just
+# run slower under load). A profile can make its builds nicer than this, not
+# less nice. jobs and mem_limit apply to each build only.
 #
 # nice — scheduling niceness 0..19 (higher = nicer / lower priority). Lets the
 #   build yield CPU to foreground apps the instant you need it, with no

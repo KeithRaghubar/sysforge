@@ -242,6 +242,7 @@ class BuildVerb(Verb):
 
     name = "build"
     inhibit = WHAT_SLEEP  # a stack build can run for hours (4.0.0-F1)
+    throttle_process = True  # every child inherits [build] (4.0.1-F1)
     wants_run_log = True
     requires_sentinel = True
 
