@@ -11,6 +11,7 @@ overlay and so always runs them; a plain `make test` uses the system pytest and
 runs them only if python-tomlkit happens to be installed there (2.6.1-B23).
 """
 import importlib.util
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -202,11 +203,12 @@ def test_no_sfnew_when_commented_example_adopted_uncommented(tmp_path):
     assert added == []
     assert sfnew is None
     assert not _sfnew(target).exists()
-    # A *differing* value is still genuine drift → .sfnew reappears.
+    # A *differing* value adopts the example just the same (4.0.1-B17): the
+    # value of a commented example is a placeholder, not documentation.
     target.write_text(
         "[kernel]\nenabled = true\ninteractive = false\n", encoding="utf-8")
     _, _, sfnew2 = sync_file(shipped, target, dry_run=False)
-    assert sfnew2 == _sfnew(target)
+    assert sfnew2 is None
 
 
 def test_no_sfnew_when_comments_match(tmp_path):
@@ -366,3 +368,193 @@ def test_injected_table_order_survives_live_reordering(tmp_path):
     # beta anchors after alpha (its nearest shipped predecessor present in live)
     assert out.index("[beta]") == out.index("[alpha]") + 1
     assert "[delta]" in out
+
+
+# ---------------------------------------------------------------------------
+# 4.0.1-B17: examples you set yourself are not drift; the .sfnew keeps your
+# values and your own sections, so only comment hunks differ
+# ---------------------------------------------------------------------------
+
+premerge = sync_config.premerge
+
+
+def test_example_set_to_own_value_is_not_drift(tmp_path):
+    """A commented example whose key the live file sets, at any value, in the
+    same table, has been adopted; it must not spill a .sfnew on every sync."""
+    shipped = tmp_path / "ship.toml"
+    target = tmp_path / "live.toml"
+    shipped.write_text(
+        "[kernel]\n"
+        "#source = \"local\"\n"
+        "#packages = [\n"
+        "#    \"a\",\n"
+        "#]\n",
+        encoding="utf-8")
+    target.write_text(
+        "[kernel]\nsource = \"repo\"\npackages = [\"b\"]\n", encoding="utf-8")
+
+    _status, _added, sfnew = sync_file(shipped, target, dry_run=False)
+
+    assert sfnew is None
+    assert not _sfnew(target).exists()
+
+
+def test_example_adoption_is_scoped_to_its_table(tmp_path):
+    """The same key set in a *different* table does not adopt the example."""
+    shipped = tmp_path / "ship.toml"
+    target = tmp_path / "live.toml"
+    shipped.write_text("[a]\nx = 1\n#source = \"local\"\n\n[b]\ny = 2\n",
+                       encoding="utf-8")
+    target.write_text("[a]\nx = 1\n\n[b]\ny = 2\nsource = \"repo\"\n",
+                      encoding="utf-8")
+
+    _status, _added, sfnew = sync_file(shipped, target, dry_run=False)
+
+    assert sfnew == _sfnew(target)
+
+
+def test_sfnew_keeps_live_values_and_carries_new_comments(tmp_path):
+    """The companion is the shipped layout with the live values in place, so
+    it parses to exactly what the live file parses to."""
+    shipped = tmp_path / "ship.toml"
+    target = tmp_path / "live.toml"
+    shipped.write_text(
+        "# new header prose\n"
+        "enabled = false\n"
+        "\n"
+        "[kernel]\n"
+        "# source — where the PKGBUILD comes from (new wording)\n"
+        "#source = \"local\"\n"
+        "compiler = \"gcc\"\n"
+        "# a brand-new commented example\n"
+        "#review_config = true\n",
+        encoding="utf-8")
+    target.write_text(
+        "# old header prose\n"
+        "enabled = true\n"
+        "\n"
+        "[kernel]\n"
+        "# source — old wording\n"
+        "source = \"repo\"   # my note\n"
+        "compiler = \"llvm\"\n"
+        "keep = [\n"
+        "    \"x\",\n"
+        "]\n",
+        encoding="utf-8")
+
+    _status, _added, sfnew = sync_file(shipped, target, dry_run=False)
+
+    assert sfnew == _sfnew(target)
+    text = _sfnew(target).read_text(encoding="utf-8")
+    assert tomllib.loads(text) == tomllib.loads(target.read_text(encoding="utf-8"))
+    assert "# source — where the PKGBUILD comes from (new wording)" in text
+    assert "#review_config = true" in text
+    assert "source = \"repo\"   # my note" in text   # your line, verbatim
+    assert "#source = \"local\"" not in text         # replaced by your value
+    # Your extra key sits after the table's last key, before trailing prose.
+    assert text.index("keep = [") > text.index("compiler = \"llvm\"")
+    assert text.index("keep = [") < text.index("# a brand-new commented example")
+
+
+def test_sfnew_keeps_live_only_tables_and_arrays_of_tables(tmp_path):
+    """Your own sections ([profiles.lib32], [[rules]] entries) are carried into
+    the companion: the arrays of tables after the shipped commented examples of
+    the same name, a table after its live predecessor."""
+    shipped = tmp_path / "ship.toml"
+    target = tmp_path / "live.toml"
+    shipped.write_text(
+        "[profiles.hardened]\n"
+        "extends = \"standard\"\n"
+        "\n"
+        "# batch: new prose\n"
+        "[profiles.batch]\n"
+        "batch = true\n"
+        "\n"
+        "# Rules — add your own below\n"
+        "\n"
+        "# Example\n"
+        "#[[rules]]\n"
+        "#pkgnames = [\"htop\"]\n"
+        "\n"
+        "# Groups banner\n"
+        "\n"
+        "[groups]\n"
+        "pic = [\"-fPIC\"]\n",
+        encoding="utf-8")
+    target.write_text(
+        "[profiles.hardened]\n"
+        "extends = \"standard\"\n"
+        "\n"
+        "# my lib32 profile\n"
+        "[profiles.lib32]\n"
+        "extends = \"hardened\"\n"
+        "toolchain = \"gcc\"\n"
+        "\n"
+        "# batch: old prose\n"
+        "[profiles.batch]\n"
+        "batch = true\n"
+        "\n"
+        "[[rules]]\n"
+        "pkgnames = [\"lib32-*\"]\n"
+        "profile = \"lib32\"\n"
+        "\n"
+        "[[rules]]\n"
+        "pkgnames = [\"mesa\"]\n"
+        "\n"
+        "[groups]\n"
+        "pic = [\"-fPIC\"]\n",
+        encoding="utf-8")
+
+    sync_file(shipped, target, dry_run=False)
+
+    text = _sfnew(target).read_text(encoding="utf-8")
+    assert tomllib.loads(text) == tomllib.loads(target.read_text(encoding="utf-8"))
+    assert "# my lib32 profile" in text                  # your comment came along
+    assert text.index("[profiles.lib32]") < text.index("# batch: new prose")
+    assert text.index("\n[[rules]]") > text.index("#pkgnames = [\"htop\"]")
+    assert text.index("\n[[rules]]") < text.index("# Groups banner")
+
+
+def test_adopting_the_sfnew_resolves_the_drift(tmp_path):
+    """Taking the companion wholesale keeps every value and clears the drift:
+    the next sync writes no .sfnew and removes the old one."""
+    shipped = tmp_path / "ship.toml"
+    target = tmp_path / "live.toml"
+    shipped.write_text(
+        "# new prose\n[kernel]\n#source = \"local\"\n# new trailing note\n",
+        encoding="utf-8")
+    target.write_text(
+        "[kernel]\nsource = \"repo\"\n\n[[package]]\nname = \"mesa\"\n",
+        encoding="utf-8")
+    before = tomllib.loads(target.read_text(encoding="utf-8"))
+
+    sync_file(shipped, target, dry_run=False)
+    target.write_text(_sfnew(target).read_text(encoding="utf-8"), encoding="utf-8")
+    _status, _added, sfnew = sync_file(shipped, target, dry_run=False)
+
+    assert tomllib.loads(target.read_text(encoding="utf-8")) == before
+    assert sfnew is None
+    assert not _sfnew(target).exists()
+
+
+@pytest.mark.parametrize(
+    "name", sorted(p.name for p in (REPO / "etc/sysforge").glob("*.toml")))
+def test_premerge_of_a_shipped_file_onto_itself_is_identity(name):
+    """Every shipped file round-trips: no values to carry, nothing changes."""
+    text = (REPO / "etc/sysforge" / name).read_text(encoding="utf-8")
+    assert premerge(text, text) == text
+
+
+def test_stale_header_companion_stays_verbatim_shipped(tmp_path):
+    """When the live structure is misread (a commented-out shipped header),
+    the companion is the shipped file as-is: the operator needs its layout."""
+    shipped = tmp_path / "ship.toml"
+    target = tmp_path / "live.toml"
+    shipped.write_text("[build]\nrepo_mode = \"pacman\"\n", encoding="utf-8")
+    target.write_text("# [build]\nrepo_mode = \"build_from_source\"\n",
+                      encoding="utf-8")
+
+    sync_file(shipped, target, dry_run=False)
+
+    assert _sfnew(target).read_text(encoding="utf-8") == shipped.read_text(
+        encoding="utf-8")
