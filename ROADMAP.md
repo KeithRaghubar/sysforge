@@ -129,6 +129,7 @@ canonical ordering.
 | `3.5.0-DEV26` | a release-time run of the real toolchain → kernel chain on real hardware | low | medium | patch |
 | `3.5.0-DEV32` | an end-to-end scenario for package PGO (build --pgo) | low | medium | patch |
 | `4.0.1-DEV5` | the VM boots with a chosen CPU model and disk bus, so the smoke and e2e runs cover CPUs and storage other than the host's | low | medium | patch |
+| `4.0.1-F6` | a reviewed kernel build gets the progress bar back once the config UI closes | low | medium | patch |
 <!-- END roadmap-table -->
 
 ### Features
@@ -152,6 +153,25 @@ canonical ordering.
   *Priority: med · Effort: small · Bump: patch* — a silent miss costs an LLVM rebuild and leaves
   the user to reconstruct the cause from logs, which is why a miss on a minor dependency bump went
   unexplained.
+
+- **`4.0.1-F6` — a reviewed kernel build gets the progress bar back once the config UI closes.**
+  At a terminal with the config review on (the default), `run kernel`'s whole makepkg run is
+  interactive: `makepkg_invoke.invoke_makepkg` wraps it in `yield_terminal("child")` and
+  `run_with_pty(interactive=True)` reserves no rows, so the bar, with its step count and the
+  `kbuild N%` from `4.0.1-F5`, is hidden for the hour of compiling that follows the minute of
+  `nconfig`. The UI is curses: it enters the alternate screen (`ESC[?1049h`) and leaves it
+  (`ESC[?1049l`) when it closes, and `kconfig.resolve_kconfig_targets` already allows at most
+  one UI target per run. Have `pty_runner` watch the forwarded stream for that exit and, from
+  then on, run the rest as a batch build would: the parent reclaims the bottom row
+  (`reserve_bottom_rows`, the child's pty resized one row shorter with a `SIGWINCH`), the
+  `yield_terminal` ends and the bar repaints, while stdin stays proxied in case something
+  later prompts. An interactive build with no alternate-screen exit (no UI target, or a UI that
+  draws without one) keeps today's behaviour. Real-terminal tier: an `e2e` scenario beside
+  `45-interactive` drives a stand-in UI that enters and leaves the alternate screen and checks
+  the bar's row after it.
+  *Priority: low · Effort: medium · Bump: patch* — the default way to run the kernel stage
+  shows no progress for its longest step, but the workaround (`--no-review-config`) exists and
+  the change touches the pty proxy every interactive build uses.
 
 ---
 
