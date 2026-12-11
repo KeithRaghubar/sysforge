@@ -372,7 +372,8 @@ check-standards-at: ## Gate: version-relative standards (VERSION=<x.y.z>)
 # ($SYSFORGE_CONFIG_DIR itself, else /etc/sysforge). Add-only: injects new
 # keys/sections/comments, never overwrites existing values. Pure comment /
 # commented-example drift the key-merge can't carry is dropped beside the
-# target as <name>.sfnew (pacnew-style) to diff & adopt. tomlkit is dev-only
+# target as <name>.sfnew (pacnew-style: shipped comments, your values) to
+# diff & adopt. tomlkit is dev-only
 # (ephemeral uv overlay). Preview with ARGS="--dry-run"; retarget with
 # ARGS="--target DIR".
 sync-config: ## Merge new shipped defaults into the live config dir

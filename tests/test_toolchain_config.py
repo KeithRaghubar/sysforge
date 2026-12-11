@@ -349,3 +349,48 @@ def test_bench_after_build_parsed_and_defaulted_off():
     assert on.bench_after_build is True
     # build-inert like the rest of [bench]: never part of the reuse digest
     assert "bench" not in on.reuse_digest_raw
+
+
+def test_reuse_dep_match_defaults_to_strict():
+    assert ToolchainConfig.from_toml({}).reuse_dep_match == "strict"
+    assert ToolchainConfig.from_toml({"reuse_dep_match": "loose"}).reuse_dep_match == "loose"
+
+
+def test_unknown_reuse_dep_match_warns_and_falls_back_to_strict(capsys):
+    """4.0.1-F4: strict is the fail-safe direction (it can only over-invalidate)."""
+    cfg = ToolchainConfig.from_toml({"reuse_dep_match": "lose"})
+    assert cfg.reuse_dep_match == "strict"
+    assert "Unknown reuse_dep_match" in capsys.readouterr().err
+
+
+def _opts(**kw):
+    from sysforge.pipeline.stages.base import RunOptions
+    return RunOptions(**kw)
+
+
+def test_run_overrides_absent_return_the_same_config():
+    cfg = ToolchainConfig.from_toml({"compiler": "llvm"})
+    assert cfg.with_run_overrides(_opts()) is cfg
+
+
+def test_run_overrides_set_fields_raw_and_flag_names():
+    """4.0.1-F2: the raw table changes too, so the Pass-4 config_digest does."""
+    cfg = ToolchainConfig.from_toml({"compiler": "llvm", "bolt": {"libllvm": True}})
+    out = cfg.with_run_overrides(_opts(bolt=True, build_docs=True, bench_after_build=False))
+    assert out.bolt.enabled and out.bolt.libllvm
+    assert out.build_docs is True and out.bench_after_build is False
+    assert out.raw["bolt"] == {"libllvm": True, "enabled": True}
+    assert out.raw["build_docs"] is True and out.raw["bench"] == {"after_build": False}
+    assert cfg.raw == {"compiler": "llvm", "bolt": {"libllvm": True}}  # not mutated
+    assert out.decided_by("bolt", "[bolt] enabled") == "--bolt"
+    assert out.decided_by("bench_after_build", "") == "--no-bench"
+    assert cfg.decided_by("bolt", "[bolt] enabled") == "[bolt] enabled"
+
+
+def test_bolt_flag_changes_the_reuse_digest_but_bench_does_not():
+    from sysforge.primitives import build_fingerprint as bf
+    cfg = ToolchainConfig.from_toml({"compiler": "llvm"})
+    digest = bf.hash_obj(cfg.reuse_digest_raw)
+    assert bf.hash_obj(cfg.with_run_overrides(_opts(bolt=True)).reuse_digest_raw) != digest
+    assert bf.hash_obj(
+        cfg.with_run_overrides(_opts(bench_after_build=True)).reuse_digest_raw) == digest

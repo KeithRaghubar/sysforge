@@ -203,13 +203,15 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
-        "--no-inhibit-sleep",
-        action="store_true",
-        dest="no_inhibit_sleep",
+        "--inhibit-sleep",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        dest="inhibit_sleep",
         help=(
-            "Do not hold a logind sleep inhibitor for this run. build, update, "
-            "bench and the build stages of run block idle-suspend while they "
-            "work; overrides [build] inhibit_sleep."
+            "Hold (or, with --no-inhibit-sleep, do not hold) a logind sleep "
+            "inhibitor for this run. build, update, bench and the build stages "
+            "of run block idle-suspend while they work; overrides [build] "
+            "inhibit_sleep."
         ),
     )
     parser.add_argument(

@@ -1283,6 +1283,30 @@ def _parse_qi_relations(text: str) -> list[tuple[str, str, list, list, list]]:
     return rows
 
 
+_SONAME_PROVIDE = re.compile(r"^[^=\s]+\.so(?:\.[0-9]+)*(?:=|$)")
+
+
+def installed_soname_provides(names) -> dict[str, list[str]]:
+    """``{name: sorted soname provides}`` for installed packages ``names``.
+
+    A soname provide is a ``Provides`` entry naming a shared library, as
+    makepkg's autodeps record it (``libffi.so=8-64``). A package with none maps
+    to ``[]``; a name that is not installed is left out. One ``LC_ALL=C pacman
+    -Qi`` for the whole set; ``{}`` when it fails, which a caller must read as
+    "unknown", never as "no sonames".
+    """
+    names = sorted(set(names))
+    if not names:
+        return {}
+    result = run.probe(["pacman", "-Qi", *names], env={**os.environ, "LC_ALL": "C"})
+    if result.returncode not in (0, 1) or not result.stdout:
+        return {}
+    return {
+        name: sorted(p for p in provides if _SONAME_PROVIDE.match(p))
+        for name, _ver, _rep, _con, provides in _parse_qi_relations(result.stdout)
+    }
+
+
 def get_foreign_packages() -> dict[str, str]:
     """
     Run `pacman -Qm` and return {pkgname: installed_version} for all

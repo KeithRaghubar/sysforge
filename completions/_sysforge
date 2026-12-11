@@ -19,7 +19,8 @@ _sysforge() {
     '(--unattended)--no-unattended[prompt as usual, despite the config]' \
     '--no-throttle[ignore the configured build throttle for this run]' \
     '--turbo[raise build priority (stronger than --no-throttle)]' \
-    '--no-inhibit-sleep[do not block idle-suspend during a long build]' \
+    '(--no-inhibit-sleep)--inhibit-sleep[block idle-suspend, despite the config]' \
+    '(--inhibit-sleep)--no-inhibit-sleep[do not block idle-suspend during a long build]' \
     '--frozen[refuse all new source downloads for this run]' \
     '--no-frozen[lift the source freeze for this run]' \
     '*--thaw[exempt pkgbases from the source freeze]:pkgbase:' \
@@ -182,7 +183,12 @@ _sysforge_build() {
     '--no-update[skip the source sync, build as checked out]' \
     '--cleansrc[purge src dir and re-clone (refuses if dirty)]' \
     '--cleansrc-force[purge + re-clone, bypassing the dirty guard]' \
-    '--no-llvm-preflight[suppress the LLVM source pre-flight summary]' \
+    '(--no-llvm-preflight)--llvm-preflight[show the LLVM pre-flight, despite the config]' \
+    '(--llvm-preflight)--no-llvm-preflight[suppress the LLVM source pre-flight summary]' \
+    '(--no-sandbox)--sandbox[build this run in the clean-chroot sandbox]' \
+    '(--sandbox)--no-sandbox[build this run on the host, not sandboxed]' \
+    '(--no-snapshot)--snapshot[take the pre-build btrfs snapshot this run]' \
+    '(--snapshot)--no-snapshot[skip the pre-build btrfs snapshot this run]' \
     '(--review)--no-review[skip the PKGBUILD review gate]' \
     '(--no-review)--review[review changed sources including trusted ones]' \
     '--force[build from source this run only; no packages.toml write]' \
@@ -199,7 +205,8 @@ _sysforge_fetch() {
     '--no-update[skip the source sync for already-cloned packages]' \
     '--cleansrc[purge src dirs and re-clone (refuses if dirty)]' \
     '--cleansrc-force[purge + re-clone, bypassing the dirty/diverged guard]' \
-    '--no-llvm-preflight[suppress the LLVM source pre-flight summary]' \
+    '(--no-llvm-preflight)--llvm-preflight[show the LLVM pre-flight, despite the config]' \
+    '(--llvm-preflight)--no-llvm-preflight[suppress the LLVM source pre-flight summary]' \
     '--profile-conf[alternate profiles.toml]:file:_files' \
     '*: :_sysforge_pkg_names'
 }
@@ -219,7 +226,12 @@ _sysforge_update() {
     '--no-cleanbuild[skip automatic --cleanbuild]' \
     '--cleansrc[purge src dirs and re-clone (rebuilds only)]' \
     '--cleansrc-force[purge + re-clone, bypassing the dirty guard]' \
-    '--no-llvm-preflight[suppress the LLVM source pre-flight summary]' \
+    '(--no-llvm-preflight)--llvm-preflight[show the LLVM pre-flight, despite the config]' \
+    '(--llvm-preflight)--no-llvm-preflight[suppress the LLVM source pre-flight summary]' \
+    '(--no-sandbox)--sandbox[build this run in the clean-chroot sandbox]' \
+    '(--sandbox)--no-sandbox[build this run on the host, not sandboxed]' \
+    '(--no-snapshot)--snapshot[take the pre-build btrfs snapshot this run]' \
+    '(--snapshot)--no-snapshot[skip the pre-build btrfs snapshot this run]' \
     '(--no-review)--review[review changed sources including trusted ones]' \
     '(--review)--no-review[skip the PKGBUILD review gate]' \
     '(--no-sysupgrade)--sysupgrade[finish the run with one pacman -Syu]' \
@@ -514,6 +526,7 @@ _sysforge_bench() {
     args)
       case $words[1] in
         toolchain) _sysforge_bench_toolchain ;;
+        package)   _sysforge_bench_package ;;
       esac
       ;;
   esac
@@ -522,6 +535,7 @@ _sysforge_bench() {
 _sysforge_bench_targets() {
   local targets=(
     'toolchain:time the installed clang against the stock repo clang'
+    'package:time one package build with the stock and sysforge clang'
   )
   _describe 'target' targets
 }
@@ -531,6 +545,14 @@ _sysforge_bench_toolchain() {
     '--runs[timed rounds per compiler (default 5)]:runs:' \
     '--offline[use the stock package only from the pacman cache]' \
     '--state-dir[override state directory]:dir:_directories'
+}
+
+_sysforge_bench_package() {
+  _arguments \
+    '--runs[timed builds per compiler (default 3)]:runs:' \
+    '--offline[use the stock clang only from the pacman cache]' \
+    '--state-dir[override state directory]:dir:_directories' \
+    '1:installed package:_sysforge_installed_pkg_names'
 }
 
 _sysforge_state_list() {
@@ -689,6 +711,12 @@ _sysforge_run_toolchain() {
     '--rebuild-profdata[force a full 4-pass PGO build]' \
     '(--no-reuse-built)--reuse-built[reuse unchanged Pass-4 packages]' \
     '(--reuse-built)--no-reuse-built[rebuild every Pass-4 package this run]' \
+    '(--no-bolt)--bolt[BOLT libclang-cpp this run, despite the config]' \
+    '(--bolt)--no-bolt[no BOLT this run, despite the config]' \
+    '(--no-docs)--docs[build the man pages in the final pass]' \
+    '(--docs)--no-docs[no man pages this run, despite the config]' \
+    '(--no-bench)--bench[bench the toolchain after a verified build]' \
+    '(--bench)--no-bench[no bench this run, despite the config]' \
     '--bolt-only[BOLT the last build tree and install; no build]' \
     '--install-only[install the last built toolchain; no build]' \
     '--yes[bypass PGO confirmation prompts]' \

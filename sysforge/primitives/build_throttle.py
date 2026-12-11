@@ -11,7 +11,15 @@ them into either a command-prefix that wraps the ``makepkg`` invocation
 (scheduling/IO priority and a hard CPU ceiling) or a rewritten ``MAKEFLAGS``
 ``-j`` token (parallelism).
 
-Two delivery channels, by mechanism:
+The first channel is the sysforge process itself (4.0.1-F1): a build verb
+calls :func:`apply_to_process` once, before it runs, so ``nice``, ``ionice`` and
+``cpu_quota`` reach every child (makepkg, the BOLT cycle, ``llvm-profdata merge``,
+``sudo pacman``) by inheritance rather than by a prefix someone has to remember
+to add. The per-tool channels below then carry only what the process does not:
+``jobs`` and ``mem_limit``, and a profile's own differing values
+(:func:`child_throttle`).
+
+Per-tool delivery channels, by mechanism:
 
   * ``nice`` / ``ionice`` / ``cpu_quota`` / ``mem_limit`` → :func:`wrapper_argv`
     builds an argv prefix prepended to the ``makepkg`` command at the subprocess
@@ -37,9 +45,12 @@ from __future__ import annotations
 import os
 import re
 import shutil
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, replace
+from pathlib import Path
 
 from sysforge import log
+from sysforge.primitives import run
 
 _throttle_log = log.get_logger("THROTTLE")
 
@@ -316,7 +327,14 @@ def wrapper_argv(throttle: BuildThrottle, *, scope: bool = True) -> list[str]:
     Every tool is guarded by :func:`shutil.which`; a missing tool drops just that
     piece with a warning — throttling is best-effort and must never fail a build.
     Returns ``[]`` when nothing applies.
+
+    Only what goes beyond the process throttle is prefixed (:func:`child_throttle`,
+    4.0.1-F1). A scope, when one is still needed (a ``mem_limit``, or a profile's
+    own ``cpu_quota``), carries *every* ceiling: it is a sibling of the process's
+    scope, not a child, so a build in it would otherwise leave the CPU ceiling.
     """
+    full = throttle
+    throttle = child_throttle(throttle)
     # nice/ionice front-ends, shared by the quota and no-quota paths. With a
     # systemd scope these run *inside* it (the scope's command), since scope units
     # cannot carry Nice=/IOSchedulingClass= properties.
@@ -337,7 +355,7 @@ def wrapper_argv(throttle: BuildThrottle, *, scope: bool = True) -> list[str]:
     # makepkg's whole fork tree, whereas an RLIMIT_AS preexec set on this client
     # leaks across the fork tree and is escapable. So we open a scope whenever
     # either ceiling is configured — not only for cpu_quota.
-    props = cgroup_properties(throttle) if scope else []
+    props = cgroup_properties(full) if scope and cgroup_properties(throttle) else []
     if props:
         if shutil.which("systemd-run"):
             argv = ["systemd-run", "--scope", "--user", "--quiet"]
@@ -350,13 +368,172 @@ def wrapper_argv(throttle: BuildThrottle, *, scope: bool = True) -> list[str]:
         # No systemd-run: we cannot enforce a hard cgroup ceiling. A cpu_quota has
         # no fallback, so warn; a mem_limit degrades silently to the RLIMIT_AS
         # preexec (resolve_child_mem_cap owns that non-systemd fallback).
-        if throttle.cpu_quota is not None:
+        if full.cpu_quota is not None:
             _throttle_log.warn(
                 "cpu_quota set but systemd-run not found: cannot enforce a hard CPU "
                 "ceiling; falling back to nice/ionice only"
             )
 
     return front
+
+
+# ---------------------------------------------------------------------------
+# Process-wide throttle (4.0.1-F1)
+# ---------------------------------------------------------------------------
+
+# What :func:`apply_to_process` actually put on this process; every field it
+# could not apply stays None, so the per-tool channels keep carrying it.
+_PROCESS = BuildThrottle()
+
+
+def process_throttle() -> BuildThrottle:
+    """The throttle this process runs under (all ``None`` before it is applied)."""
+    return _PROCESS
+
+
+def reset_process_throttle() -> None:
+    """Test helper: forget the applied process throttle (the process keeps it)."""
+    global _PROCESS
+    _PROCESS = BuildThrottle()
+
+
+def _task_ids() -> list[int]:
+    """Every thread of this process: niceness and IO priority are per thread on
+    Linux, and a child inherits the values of the thread that forks it."""
+    try:
+        return sorted(int(t.name) for t in Path("/proc/self/task").iterdir())
+    except OSError:
+        return [os.getpid()]
+
+
+def _apply_nice(nice: int) -> bool:
+    try:
+        for tid in _task_ids():
+            os.setpriority(os.PRIO_PROCESS, tid, nice)
+    except OSError as e:
+        # Lowering niceness (--turbo's boost) needs privilege; best-effort.
+        _throttle_log.debug(f"could not set niceness {nice} on the process: {e}")
+        return False
+    return True
+
+
+def _apply_ionice(ionice: str) -> bool:
+    if not shutil.which("ionice"):
+        _throttle_log.warn("ionice not found on PATH: skipping IO-priority throttle")
+        return False
+    result = run.probe(["ionice", "-c", _IONICE_CLASSES[ionice], "-p",
+                        *map(str, _task_ids())])
+    if result.returncode != 0:
+        _throttle_log.debug(f"ionice -p failed: {(result.stderr or '').strip()}")
+        return False
+    return True
+
+
+def _quota_usec(cpu_quota: str) -> int:
+    """``"1440%"`` → ``CPUQuotaPerSecUSec`` (100% = one CPU = 1 000 000 µs/s)."""
+    return int(cpu_quota.rstrip("%")) * 10_000
+
+
+def _in_scope(name: str) -> bool:
+    try:
+        return Path("/proc/self/cgroup").read_text().rstrip().endswith("/" + name)
+    except OSError:
+        return False
+
+
+def _move_into_scope(cpu_quota: str, description: str) -> str | None:
+    """Move this running process into a transient ``--user`` scope carrying
+    ``CPUQuota``; returns the scope name, or ``None`` when it could not.
+
+    The same D-Bus call ``systemd-run --scope`` makes for its own PID before it
+    execs, made here for sysforge's PID, so nothing is re-exec'd: the argv, the
+    terminal and the already-parsed state stay as they are. A user manager that
+    may not move the process itself (an SSH or VT session's scope belongs to
+    the system manager) asks the system manager, as it does for systemd-run.
+    """
+    if os.geteuid() == 0:
+        return None  # no --user manager to ask; the build stages refuse root anyway
+    if not shutil.which("busctl"):
+        _throttle_log.warn("cpu_quota set but busctl not found: the hard CPU ceiling "
+                           "applies per build only")
+        return None
+    name = f"sysforge-{os.getpid()}-{int(time.time())}.scope"
+    result = run.probe([
+        "busctl", "--user", "call", "org.freedesktop.systemd1",
+        "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",
+        "StartTransientUnit", "ssa(sv)a(sa(sv))", name, "fail", "3",
+        "Description", "s", description,
+        "PIDs", "au", "1", str(os.getpid()),
+        "CPUQuotaPerSecUSec", "t", str(_quota_usec(cpu_quota)),
+        "0",
+    ])
+    if result.returncode != 0:
+        _throttle_log.warn(f"could not move sysforge into a CPUQuota={cpu_quota} scope "
+                           f"({(result.stderr or '').strip() or 'busctl failed'}): the "
+                           "hard CPU ceiling applies per build only")
+        return None
+    # The job is queued; the move lands when the unit starts, within moments.
+    for _ in range(50):
+        if _in_scope(name):
+            return name
+        time.sleep(0.02)
+    _throttle_log.warn(f"sysforge did not land in {name}: the hard CPU ceiling "
+                       "applies per build only")
+    return None
+
+
+def apply_to_process(throttle: BuildThrottle | None = None, *,
+                     description: str = "sysforge") -> BuildThrottle:
+    """Put ``nice``/``ionice``/``cpu_quota`` on the sysforge process (4.0.1-F1).
+
+    ``throttle`` defaults to the run's global one (``resolve_throttle(None)``,
+    so ``--no-throttle`` and ``--turbo`` decide as everywhere else). Every child
+    started afterwards inherits what was applied. ``jobs`` (a ``-j``, which
+    nothing inherits) and ``mem_limit`` (process-wide it would also cap ``sudo
+    pacman`` and DKMS, the ``3.4.0-B11`` failure) stay per build. A piece that
+    cannot be applied is left to the per-build channels, which then carry it as
+    before, so this can only add throttling, never lose it. Returns what was
+    applied; idempotent within a process.
+    """
+    global _PROCESS
+    if throttle is None:
+        throttle = resolve_throttle(None)
+    nice = throttle.nice if throttle.nice is not None and _apply_nice(throttle.nice) else None
+    ionice = (throttle.ionice if throttle.ionice is not None
+              and _apply_ionice(throttle.ionice) else None)
+    quota = _PROCESS.cpu_quota
+    if throttle.cpu_quota is not None and throttle.cpu_quota != quota:
+        scope = _move_into_scope(throttle.cpu_quota, description)
+        quota = throttle.cpu_quota if scope else None
+        if scope:
+            _throttle_log.info(f"sysforge runs in {scope} (CPUQuota={quota})")
+    _PROCESS = BuildThrottle(nice=nice, ionice=ionice, cpu_quota=quota)
+    if not _PROCESS.is_noop:
+        _throttle_log.info(
+            "process throttle: " + ", ".join(
+                f"{k}={v}" for k, v in (("nice", nice), ("ionice", ionice),
+                                        ("cpu_quota", quota)) if v is not None))
+    return _PROCESS
+
+
+def child_throttle(throttle: BuildThrottle) -> BuildThrottle:
+    """``throttle`` minus what the process already carries: what a prefix must add.
+
+    ``nice`` becomes the increment over the process's niceness (``nice -n`` is
+    relative), and is dropped when it would be lower, which an unprivileged
+    process cannot do. An ``ionice`` or ``cpu_quota`` equal to the process's
+    is inherited, so it is dropped too. ``jobs`` and ``mem_limit`` pass through.
+    """
+    p = _PROCESS
+    nice = throttle.nice
+    if nice is not None and p.nice is not None:
+        if nice < p.nice:
+            _throttle_log.debug(f"a profile asks for nice {nice}, below the process's "
+                                f"{p.nice}; the build runs at {p.nice}")
+        nice = nice - p.nice if nice > p.nice else None
+    ionice = None if throttle.ionice == p.ionice else throttle.ionice
+    cpu_quota = None if throttle.cpu_quota == p.cpu_quota else throttle.cpu_quota
+    return replace(throttle, nice=nice, ionice=ionice, cpu_quota=cpu_quota)
 
 
 def _scope_owns_mem_cap(throttle: BuildThrottle) -> bool:

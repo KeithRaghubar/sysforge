@@ -15,18 +15,20 @@ the consent. The rest of this docstring is about `merge`.
 `make sync-config` adopts new shipped config defaults into the live config dir
 via an add-only, key-anchored merge (tools/sync_config.py), but it cannot carry
 documentation comments and commented-out example settings (``# interactive =
-true``) that have no active key to anchor to. For those it drops a verbatim
+true``) that have no active key to anchor to. For those it drops a
 ``<name>.sfnew`` companion beside the live file — pacnew-style — for the
 operator to diff and adopt manually. This verb is that adopt step: a pacdiff-
 style loop over the residual ``.sfnew`` companions (and, on a packaged install,
 pacman's own ``.pacnew``/``.pacsave`` for ``/etc/sysforge``).
 
-A ``.sfnew`` is the *verbatim shipped file*, so blindly copying it over the live
-file would clobber the user's customized values. The default model is therefore
-pacdiff's: view the diff, open a side-by-side merge tool, hand-pick the comment
-hunks, then drop the ``.sfnew``. ``[o]verwrite`` exists for the ``.pacnew``
-"accept maintainer version" case but warns and confirms first — it is never the
-default action.
+A ``.sfnew`` is the shipped file's layout and comments carrying the live file's
+values and its own sections (4.0.1-B17), so its diff against the live file is
+comment drift and moved sections only. A ``.pacnew`` is pacman's verbatim
+maintainer file, and copying it over the live file would clobber the user's
+customized values. The default model is therefore pacdiff's for both: view the
+diff, open a side-by-side merge tool, take the hunks, then drop the companion.
+``[o]verwrite`` exists for the ``.pacnew`` "accept maintainer version" case but
+warns and confirms first — it is never the default action.
 
 Public API:
     cmd_config_check(args), cmd_config_clean(args), cmd_config_reset(args)

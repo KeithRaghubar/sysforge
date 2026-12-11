@@ -43,10 +43,13 @@ class Plan:
 
 
 def _sandbox_short(policy) -> str:
+    flag = getattr(policy, "run_override", None)
     if not policy.enabled:
-        return "off"
+        return "off (--no-sandbox)" if flag is False else "off"
     bits = [name for name, on in (("clean", policy.clean), ("update", policy.update),
                                   ("local-repo", policy.local_repo)) if on]
+    if flag is True:
+        bits.append("--sandbox")
     return f"on ({', '.join(bits)})" if bits else "on"
 
 
@@ -66,7 +69,10 @@ def posture_line(review, sandbox, net) -> str:
 def profiles_override_sandbox(config: dict) -> bool:
     """Whether any profile, or [defaults], sets ``sandbox_builds``. When none
     does, no package can differ from the global policy, and the plan skips
-    resolving profiles altogether."""
+    resolving profiles altogether. Under ``--[no-]sandbox`` none can either."""
+    from sysforge.primitives import build_sandbox
+    if build_sandbox.get_policy().run_override is not None:
+        return False
     if "sandbox_builds" in (config.get("defaults") or {}):
         return True
     return any(isinstance(p, dict) and "sandbox_builds" in p

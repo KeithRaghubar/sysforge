@@ -8,6 +8,7 @@
      "never"
     ],
     "--frozen": null,
+    "--inhibit-sleep": null,
     "--no-frozen": null,
     "--no-inhibit-sleep": null,
     "--no-throttle": null,
@@ -74,6 +75,16 @@
    },
    "positionals": {}
   },
+  "bench package": {
+   "flags": {
+    "--offline": null,
+    "--runs": null,
+    "--state-dir": null
+   },
+   "positionals": {
+    "PKG": null
+   }
+  },
   "bench toolchain": {
    "flags": {
     "--offline": null,
@@ -94,6 +105,7 @@
     "--force": null,
     "--interactive": null,
     "--ld": null,
+    "--llvm-preflight": null,
     "--log-dir": null,
     "--makepkg": null,
     "--no-abi-check": null,
@@ -102,6 +114,8 @@
     "--no-persist-log": null,
     "--no-pkg-log": null,
     "--no-review": null,
+    "--no-sandbox": null,
+    "--no-snapshot": null,
     "--no-update": null,
     "--persist-log": null,
     "--pgo": [
@@ -112,7 +126,9 @@
     "--rebuild": null,
     "--reset-toolchain": null,
     "--review": null,
+    "--sandbox": null,
     "--save-toolchain": null,
+    "--snapshot": null,
     "--state-dir": null,
     "--toolchain": [
      "gcc",
@@ -216,6 +232,7 @@
    "flags": {
     "--cleansrc": null,
     "--cleansrc-force": null,
+    "--llvm-preflight": null,
     "--no-llvm-preflight": null,
     "--no-update": null,
     "--profile-conf": null
@@ -429,13 +446,19 @@
     "--allow-dirty-llvm": null,
     "--allow-low-build-space": null,
     "--allow-version-skew": null,
+    "--bench": null,
+    "--bolt": null,
     "--bolt-only": null,
     "--cache-report": null,
     "--cleansrc": null,
     "--cleansrc-force": null,
+    "--docs": null,
     "--dry-run": null,
     "--install-only": null,
     "--makepkg": null,
+    "--no-bench": null,
+    "--no-bolt": null,
+    "--no-docs": null,
     "--no-reuse-built": null,
     "--no-update": null,
     "--persist-log": null,
@@ -555,6 +578,7 @@
     "--install-only": null,
     "--interactive": null,
     "--json": null,
+    "--llvm-preflight": null,
     "--log-dir": null,
     "--makepkg": null,
     "--no-cache-report": null,
@@ -566,6 +590,8 @@
     "--no-rebuild-on-flag-drift": null,
     "--no-rebuild-on-toolchain-drift": null,
     "--no-review": null,
+    "--no-sandbox": null,
+    "--no-snapshot": null,
     "--no-sysupgrade": null,
     "--no-sysupgrade-report": null,
     "--no-toolchain-preflight": null,
@@ -577,6 +603,8 @@
     "--rebuild-on-flag-drift": null,
     "--rebuild-on-toolchain-drift": null,
     "--review": null,
+    "--sandbox": null,
+    "--snapshot": null,
     "--state-dir": null,
     "--sysupgrade": null,
     "--versions": null,
@@ -774,6 +802,7 @@
     "profile_store",
     "rebuild_soname_consumers",
     "require_multilib",
+    "reuse_dep_match",
     "reuse_unchanged",
     "skip_build"
    ],

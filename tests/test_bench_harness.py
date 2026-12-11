@@ -105,3 +105,32 @@ def test_run_interleaved_alternates_which_compiler_goes_first():
     assert order[2:] == ["stock", "sysforge", "sysforge", "stock",
                          "stock", "sysforge", "sysforge", "stock"]
     assert len(out["stock"]) == 4 and len(out["sysforge"]) == 4
+
+
+def test_setup_runs_before_each_round_outside_the_clock():
+    """3.5.0-F24: bench package restores its tree untimed before every round."""
+    from sysforge.primitives import bench_harness as bh_
+    calls, now = [], [0.0]
+
+    def runner(argv, env):
+        calls.append(argv[0])
+        now[0] += 100.0 if argv[0] == "reset" else 1.0
+        return type("R", (), {"returncode": 0, "stderr": ""})()
+
+    clock_reads = []
+
+    def clock():
+        clock_reads.append(now[0])
+        return now[0]
+    job = bh_.Job((("build",),), None, setup=(("reset",),))
+    samples = bh_.run_interleaved({"a": job}, 2, runner=runner, clock=clock, warmup=False)
+    assert calls == ["reset", "build", "reset", "build"]
+    assert samples["a"] == [1.0, 1.0]  # the 100 s resets never count
+
+
+def test_warmup_false_skips_the_warm_up_round():
+    from sysforge.primitives import bench_harness as bh_
+    seen = []
+    bh_.run_interleaved({"a": bh_.Job((("x",),))}, 1, warmup=False, on_round=seen.append,
+                        runner=lambda argv, env: type("R", (), {"returncode": 0})())
+    assert seen == ["round 1/1"]

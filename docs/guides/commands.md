@@ -53,6 +53,7 @@ sysforge log [PKG]              # page the unified log, or one package's build l
 sysforge log --verb update      # page the log a verb's last run left
 sysforge env                    # show the inherited build environment and its sources
 sysforge bench toolchain        # time your optimized clang against the stock repo clang
+sysforge bench package mesa     # time one package's build with the stock clang and yours
 sysforge help [COMMAND]         # help for sysforge or one command (same as --help)
 ```
 

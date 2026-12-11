@@ -130,6 +130,22 @@ def _reset_bolt_outcome():
 
 
 @pytest.fixture(autouse=True)
+def _isolate_process_throttle(monkeypatch):
+    """Keep the verb runner from renicing pytest or moving it into a systemd
+    scope (4.0.1-F1): ``apply_to_process`` acts on the calling process, so it is
+    a recorder here. A test of the mechanism itself uses the real function it
+    saved as ``build_throttle._real_apply_to_process``, in a subprocess."""
+    from sysforge.primitives import build_throttle
+    build_throttle.reset_process_throttle()
+    monkeypatch.setattr(build_throttle, "_real_apply_to_process",
+                        build_throttle.apply_to_process, raising=False)
+    monkeypatch.setattr(build_throttle, "apply_to_process",
+                        lambda throttle=None, **kw: build_throttle.process_throttle())
+    yield
+    build_throttle.reset_process_throttle()
+
+
+@pytest.fixture(autouse=True)
 def _reset_unattended(monkeypatch):
     """Start every test attended (3.5.0-F21): ``prompt.set_unattended`` is a
     module global, and a test that runs ``cli.main`` would otherwise leave it
@@ -1154,7 +1170,7 @@ def update_scenario(fake_run, state_dir, tmp_path, monkeypatch):
                 args.profile_conf = str(profiles_path)
             if not getattr(args, "packages", None):
                 args.packages = str(packages_path)
-            args.no_llvm_preflight = getattr(args, "no_llvm_preflight", True)
+            args.llvm_preflight = getattr(args, "llvm_preflight", False)
             fake_run.respond(["pacman", "-Qm"],
                              stdout="".join(f"{n} {v}\n" for n, v in foreign.items()))
             fake_run.respond(["pacman", "-Q"],

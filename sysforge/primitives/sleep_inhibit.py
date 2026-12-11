@@ -50,15 +50,16 @@ _held: list[tuple[str, str, subprocess.Popen]] = []  # noqa: TID251 — a type, 
 
 
 def enabled(args, cfg: dict | None = None) -> bool:
-    """Whether this run may take the lock: ``--no-inhibit-sleep`` >
+    """Whether this run may take the lock: ``--[no-]inhibit-sleep`` >
     ``[build] inhibit_sleep`` > on.
 
     ``cfg`` is the loaded ``sysforge.toml`` (read here when ``None``). A
     non-bool config value is ignored, and an unreadable config never stops
     the verb.
     """
-    if getattr(args, "no_inhibit_sleep", False):
-        return False
+    flag = getattr(args, "inhibit_sleep", None)
+    if flag is not None:
+        return bool(flag)
     if cfg is None:
         try:
             from sysforge.primitives.config import load_sysforge_toml

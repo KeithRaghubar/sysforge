@@ -136,12 +136,27 @@ drift_detect = "fingerprint"
 #   --no-reuse-built rebuilds everything for one run when this is true.
 #reuse_unchanged = false
 
+# reuse_dep_match — how reuse_unchanged compares the installed build
+#   dependencies of a Pass-4 package with the ones its cached build saw.
+#   "strict" (default) — each dependency's exact version (pkgver-pkgrel), so
+#              any repo rebuild of, e.g., libffi or xz rebuilds llvm.
+#   "loose"    — a library dependency is compared by the shared-library
+#              versions it provides (libffi.so=8-64), so a patch release that
+#              keeps them still reuses the build. Dependencies that provide no
+#              shared library (cmake, ninja, python-sphinx) keep the exact
+#              version. Trades a small risk (a header or inline change in a
+#              same-soname release reaching the build) for skipping an
+#              hours-long rebuild.
+#   Changing this setting rebuilds Pass 4 once, like any edit to this file.
+#reuse_dep_match = "strict"
+
 # build_docs — build the man pages (Sphinx) in the PGO build's final pass.
 #   Off by default: the installed clang, llvm, lld, lldb and polly packages
 #   then carry no man pages (`man clang` finds nothing; `--help` still works).
 #   On costs a Sphinx run in that pass. The intermediate passes (1 to 3) never
 #   build docs, unittests or run check(), since nothing they build is
 #   installed. Changing it rebuilds Pass 4 even with reuse_unchanged.
+#   `run toolchain --docs` / `--no-docs` decide it for one run.
 #build_docs = false
 
 # ---------------------------------------------------------------------------
@@ -160,7 +175,8 @@ drift_detect = "fingerprint"
 # through a full toolchain build.
 #
 [bolt]
-# enabled — opt-in; BOLT libclang-cpp inside the llvm build
+# enabled — opt-in; BOLT libclang-cpp inside the llvm build.
+#   `run toolchain --bolt` / `--no-bolt` decide it for one run.
 enabled = false
 
 # libllvm — also BOLT libLLVM.so. Every program that uses LLVM loads it
@@ -192,6 +208,7 @@ enabled = false
 #   Opt-in because right after a long build the machine is at its noisiest,
 #   and the bench may download the stock packages. A bench that cannot run
 #   is reported and never fails the toolchain stage.
+#   `run toolchain --bench` / `--no-bench` decide it for one run.
 #after_build = false
 # ---------------------------------------------------------------------------
 

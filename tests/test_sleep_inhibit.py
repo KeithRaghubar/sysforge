@@ -124,14 +124,15 @@ def test_describe_held_reports_a_refused_lock(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(("flag", "cfg", "want"), [
-    (False, {}, True),
-    (False, {"build": {"inhibit_sleep": True}}, True),
-    (False, {"build": {"inhibit_sleep": False}}, False),
-    (False, {"build": {"inhibit_sleep": "no"}}, True),  # non-bool: ignored
-    (True, {"build": {"inhibit_sleep": True}}, False),  # the flag wins
+    (None, {}, True),
+    (None, {"build": {"inhibit_sleep": True}}, True),
+    (None, {"build": {"inhibit_sleep": False}}, False),
+    (None, {"build": {"inhibit_sleep": "no"}}, True),  # non-bool: ignored
+    (False, {"build": {"inhibit_sleep": True}}, False),  # --no-inhibit-sleep wins
+    (True, {"build": {"inhibit_sleep": False}}, True),  # --inhibit-sleep wins (4.0.1-F2)
 ])
 def test_enabled_precedence(flag, cfg, want):
-    args = argparse.Namespace(no_inhibit_sleep=flag)
+    args = argparse.Namespace(inhibit_sleep=flag)
     assert sleep_inhibit.enabled(args, cfg) is want
 
 
@@ -169,7 +170,7 @@ def _record_hold(monkeypatch, events):
 
     monkeypatch.setattr(sleep_inhibit, "hold", fake_hold)
     monkeypatch.setattr(sleep_inhibit, "enabled", lambda args, cfg=None:
-                        not getattr(args, "no_inhibit_sleep", False))
+                        getattr(args, "inhibit_sleep", None) is not False)
 
 
 def test_runner_holds_the_inhibitor_around_execute(monkeypatch):
@@ -182,7 +183,7 @@ def test_runner_holds_the_inhibitor_around_execute(monkeypatch):
 
 @pytest.mark.parametrize("args", [
     argparse.Namespace(state_dir=None, dry_run=True),
-    argparse.Namespace(state_dir=None, no_inhibit_sleep=True),
+    argparse.Namespace(state_dir=None, inhibit_sleep=False),
 ], ids=["dry-run", "no-inhibit-sleep"])
 def test_runner_skips_the_inhibitor(monkeypatch, args):
     events: list = []

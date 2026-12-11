@@ -942,6 +942,7 @@ def build_llvm_pgo_inner(
                 consult=reuse_built,
                 staged_dep_fps=staged_dep_fps,
                 exclude_deps=_build_set_names,
+                dep_match=tcfg.reuse_dep_match if tcfg is not None else "strict",
             )
         # Pass 4 is split into coherent sub-passes (4a pgo → stage3 → 4b non_pgo
         # → 4c lib32) so the non-pgo suite links against the *final optimized*

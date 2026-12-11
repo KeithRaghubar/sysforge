@@ -116,9 +116,6 @@ canonical ordering.
 | `4.0.1-B15` | a gcc build links with the gcc bundle's default linker, even when the installed toolchain is LLVM | med | small | patch |
 | `4.0.1-F3` | a Pass-4 reuse miss names the fingerprint inputs that changed | med | small | patch |
 | `4.0.1-DEV4` | a corpus of recorded hosts runs hardware detection for the CPUs, GPUs and architectures the maintainer does not own | med | medium | patch |
-| `4.0.1-F1` | apply the build throttle to the whole sysforge process | med | medium | minor |
-| `4.0.1-F2` | per-run flags for the config settings a run cannot change | med | medium | minor |
-| `4.0.1-F4` | toolchain.toml reuse_dep_match: choose strict or loose dependency matching for Pass-4 reuse | med | medium | minor |
 | `3.5.0-DEV29` | the build sandbox end to end, in the VM tier | med | large | patch |
 | `4.0.1-DEV2` | an e2e scenario runs the BOLT sequence: full run, --bolt-only, plain run | med | large | patch |
 | `4.0.0-B20` | the PGO pass plan still describes, and falls back for, the split llvm layout | low | small | patch |
@@ -132,91 +129,9 @@ canonical ordering.
 | `3.5.0-DEV26` | a release-time run of the real toolchain → kernel chain on real hardware | low | medium | patch |
 | `3.5.0-DEV32` | an end-to-end scenario for package PGO (build --pgo) | low | medium | patch |
 | `4.0.1-DEV5` | the VM boots with a chosen CPU model and disk bus, so the smoke and e2e runs cover CPUs and storage other than the host's | low | medium | patch |
-| `3.5.0-F24` | bench package <pkg>: time an installed package's build with the stock and the sysforge clang | low | medium | minor |
 <!-- END roadmap-table -->
 
 ### Features
-
-- **`3.5.0-F24` — `bench package <pkg>`: time an installed package's build with the stock and the
-  sysforge clang.** `bench toolchain` times the compiler on a fixed workload; a user who builds the
-  toolchain to get faster package builds has no answer for the package they care about (the
-  kernel, mesa). A new `bench` target builds one installed package's `build()` with its **resolved
-  profile**, twice per round, changing only the compiler: the stock `clang` + `llvm-libs`
-  (+ `clang-libs`) from `bench_core._fetch_stock`, against the installed sysforge build, interleaved
-  ABBA through `run_interleaved`, recorded in `bench.toml` keyed by package. Same preconditions as
-  `bench toolchain` (a sysforge-built clang whose `pkgver-pkgrel` matches the stock one, so every
-  profile flag, `-fprofile-use` included, means the same to both); a package whose profile resolves
-  to gcc exits 2, since there is no clang to compare. Design points the spec has to settle: the
-  source is extracted and `prepare()`d once into a pristine copy that each timed run starts from
-  (untimed copy), since a second `build()` in a built tree is incremental; only `build()` is timed
-  (`--noarchive --nocheck`, no download or compression); ccache and `RUSTC_WRAPPER` are off for both
-  sides; the stock compiler gets its `LD_LIBRARY_PATH` through a per-compiler wrapper, not the build
-  env, so cmake, meson and rustc keep loading the host's libraries; under `sandbox_builds` the stock
-  prefix is bind-mounted read-only into the chroot (or the target refuses, in a first cut); the
-  default `--runs` is lower than `bench toolchain`'s, since each run is a full build. Unlike
-  `bench toolchain` it runs the PKGBUILD's `build()`, so it carries `sysforge build`'s trust, though
-  it installs nothing. Kernel-mode packages (`build_mode = "kernel"`) are in scope and build with
-  the kernel stage's flags. A package where clang is not the hot path (Rust, Go) reports its ~1.00x
-  as measured. Out of scope: whether the built package *runs* faster, which needs a reboot or a
-  workload of the user's choosing (as `kernel-bench.sh` is today). No pass/fail threshold, since a
-  cutoff tuned on one machine means nothing on another. Promoted from `3.5.0-Q1`.
-  *Priority: low · Effort: medium · Bump: minor* — a new verb that reuses the stock fetch, harness
-  and record; the pristine-tree reset and wrapper are the new work.
-
----
-
-- **`4.0.1-F1` — apply the build throttle to the whole sysforge process.** The throttle reaches a
-  child only through a channel: `makepkg_invoke`'s `wrapper_argv` prefix, the `MAKEFLAGS` rewrite,
-  the sandbox's devtools slice, and since `4.0.1-B4` the BOLT cycle's own slice. Anything heavy
-  sysforge runs itself is unthrottled until someone notices and adds another: BOLT's training ran
-  one compile per CPU at nice 0 beside a nice-19, 1440%-capped makepkg, and the toolchain's
-  `llvm-profdata merge` of the Pass-3 profiles and `mesa_pgo`'s merge still are. Applying it once
-  at startup, after the global flags resolve `--no-throttle`/`--turbo`
-  (`cli._resolve_throttle_override`), makes every child inherit it: `nice` via
-  `os.setpriority` on the process, `ionice` via `ioprio_set` (or `ionice -p`), and `cpu_quota`
-  by moving the process into a transient `--user` scope (`systemd-run --user --scope` re-exec,
-  or `StartTransientUnit` with `PIDs=` for the running process). Kept per build: `jobs`, which is
-  a `-j` and cannot be inherited, and `mem_limit`, which process-wide would also cap pacman and
-  DKMS (the `3.4.0-B11` failure, reached through the inherited rlimit). What else inherits it, to
-  decide case by case: `sudo pacman` installs (stays in the cgroup and keeps the niceness; slower
-  under load, harmless), interactive prompts and the editor (the niceness is invisible), and
-  `bench` (stock and sysforge run interleaved under the same throttle, so the ratio holds, but
-  an absolute time includes the ceiling). The per-tool prefixes (`makepkg_invoke`, BOLT's
-  `_throttled`) then shrink to `jobs`/`mem_limit`, and design 10's channel list says the process
-  is the channel. Tests: a startup probe that the process and a spawned child carry the
-  niceness and the scope's `CPUQuota`, `--no-throttle`/`--turbo` still win, and a missing
-  `systemd-run` warns and keeps nice/ionice.
-  *Priority: med · Effort: medium · Bump: minor* — closes the class of gap BOLT fell into, rather
-  than one gap at a time; the re-exec and what pacman inherits are the design points.
-
----
-
-- **`4.0.1-F2` — per-run flags for the config settings a run cannot change.** The `4.0.1-B7`
-  audit of every shipped key found settings a run may reasonably want to change once, that only
-  an edit to the config changes now:
-  - `toolchain.toml [bolt] enabled`: nothing BOLTs one full build, and `--bolt-only` needs the
-    tree (and, since `4.0.1-B5`, the stage-2 compiler) a BOLT-enabled run left, so trying BOLT
-    once means editing the file twice.
-  - `sysforge.toml [security] sandbox_builds`: building one package outside the sandbox to see
-    whether the sandbox is what breaks it.
-  - `sysforge.toml [build] pre_build_snapshot`: skipping (or taking) one snapshot.
-  - `toolchain.toml build_docs` and `[bench] after_build`: man pages, or a bench, for one run.
-  - The default-on settings a config can turn off, the mirror of `B7`: `[build] inhibit_sleep`
-    has `--no-inhibit-sleep` but no `--inhibit-sleep`, and `[safety] llvm_preflight` has
-    `--no-llvm-preflight` but no `--llvm-preflight` (listed in `check_standards`'
-    `_ON_ONLY_FLAGS` until this lands).
-  Each is a `BooleanOptionalAction` (`default=None`) resolved by `config.resolve_tristate_flag`,
-  named after its key (`run toolchain --[no-]bolt`, `build`/`update --[no-]sandbox`,
-  `--[no-]snapshot`, `run toolchain --[no-]docs`/`--[no-]bench`), with completions, man page,
-  surface and the plan rows that already name each setting saying which decided it. Left out on
-  purpose: tuning values (timeouts, rate limits, `doctor` thresholds, staging paths), machine
-  policy (`[failure_handling]`, mesa drivers, LLVM targets, kernel hardening/kconfig) and the five
-  throttle knobs (`--no-throttle`/`--turbo` cover a run; `4.0.1-F1` the rest). Which of these
-  earns a flag is the first design point; `--[no-]bolt` is the one a user has asked for.
-  *Priority: med · Effort: medium · Bump: minor* — six small flags on one seam; the BOLT one
-  needs the plan's `bolt:` row and `check_bolt_only_tree`'s message to name it.
-
----
 
 - **`4.0.1-F3` — a Pass-4 reuse miss names the fingerprint inputs that changed.** With
   `reuse_unchanged` on, a package whose fingerprint differs from its cache entry is rebuilt
@@ -237,33 +152,6 @@ canonical ordering.
   *Priority: med · Effort: small · Bump: patch* — a silent miss costs an LLVM rebuild and leaves
   the user to reconstruct the cause from logs, which is why a miss on a minor dependency bump went
   unexplained.
-
----
-
-- **`4.0.1-F4` — `toolchain.toml reuse_dep_match`: choose strict or loose dependency matching
-  for Pass-4 reuse.** `makedep_versions` in the Pass-4 fingerprint (`pkg_fingerprint`,
-  `sysforge/pipeline/stages/toolchain/reuse.py`) is each dependency's exact installed
-  `pkgver-pkgrel`. Any repo rebuild of a dependency therefore invalidates the cache entry of
-  every toolchain package that lists it, even when the change does not reach the build output.
-  This is what re-optimized llvm on 2026-12-07 after libffi and xz patch bumps (`4.0.1-F3`).
-  A new key, `reuse_dep_match = "strict" | "loose"`:
-  - `"strict"` (the default) keeps today's behaviour: exact `pkgver-pkgrel` for every dependency.
-  - `"loose"` keys a dependency on what a rebuild of the consumer actually sees. For a library
-    the consumer links, that is the sonames it provides (`libffi.so=8-64`, from `pacman -Qi`
-    Provides), so a patch release that keeps the soname still hits. Other dependencies (build
-    tools such as cmake, ninja, python-sphinx) keep their exact version.
-
-  Design points: how a dependency is classified (soname provides present vs a fixed list), and
-  whether loose ignores `pkgrel` alone for packages without soname provides. Editing the key
-  changes `config_digest`, which hashes the raw `[toolchain]` table, so switching modes rebuilds
-  Pass 4 once. That is acceptable; the shipped comment should say so. The `reuse:` plan row names
-  the mode. Ships the `etc/sysforge/toolchain.toml` comment and fixture parity, the
-  `_KNOWN_TOP_KEYS` allowlist, the DESIGN §Config Layer row, the PGO guide's reuse section, and
-  tests for each mode: strict misses on a `pkgrel` bump, loose hits on a same-soname bump and
-  misses on a soname change.
-  *Priority: med · Effort: medium · Bump: minor* — a user who updates often loses most reuse to
-  dependency patch bumps. Opt-in, because loose matching trades a small false-hit risk (a header or
-  inline change in a same-soname release) for skipping an hours-long rebuild.
 
 ---
 

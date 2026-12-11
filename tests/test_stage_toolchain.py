@@ -1745,3 +1745,16 @@ def test_single_pass_build_runs_with_sandbox_suppressed(tmp_path, _sandbox_on):
          pytest.raises(RuntimeError, match="stop after build"):
         ToolchainStage().run(config, state, options)
     assert seen["enabled"] is False
+
+
+def test_plan_rows_name_the_run_flag_that_decided(tmp_path, capsys):
+    """4.0.1-F2: bolt:, after: bench= and docs: say a flag decided, not the key."""
+    from sysforge.pipeline.stages.base import RunOptions
+    from tests.toolchain_helpers import toolchain_cfg
+    tcfg = toolchain_cfg(compiler="llvm", bolt={"enabled": True}).with_run_overrides(
+        RunOptions(bolt=False, build_docs=True, bench_after_build=True))
+    text = _plan_text(tmp_path, capsys, tcfg=tcfg)
+    rows = {ln.split(":", 1)[0].strip(): ln for ln in text.splitlines() if ":" in ln}
+    assert "off (--no-bolt)" in rows["bolt"]
+    assert "bench=on (--bench)" in rows["after"]
+    assert "on (--docs)" in rows["docs"]

@@ -23,7 +23,10 @@ sandbox_chroot_dir = "~/chroot"
 Builds then run through `makechrootpkg`; artifacts still land in your usual `PKGDEST`.
 Freezing gates what code comes *in* ([freeze guide](freeze.md)), sandboxing gates what a build
 can *reach*. They are independent and can be used together. A single profile can override the
-switch either way with `sandbox_builds` in `profiles.toml`. Builds that cannot be isolated stop
+switch either way with `sandbox_builds` in `profiles.toml`. For one run, `sysforge build
+--no-sandbox <pkg>` (or `--sandbox`, and the same on `update`) decides it for every package,
+whatever the config and profiles say: the quickest way to check whether the sandbox is what
+breaks a build. Builds that cannot be isolated stop
 with an error rather than quietly running unsandboxed, and `run toolchain` / `run kernel` are
 never sandboxed, since both build against the host they are upgrading.
 

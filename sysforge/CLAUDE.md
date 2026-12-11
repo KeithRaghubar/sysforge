@@ -40,7 +40,10 @@ Mechanism lives in the cited §DESIGN section.
 - **Flag scrubs** (lib32/musl-static/PGO): `emit_makepkg_conf(is_lib32=|is_musl_static=)`, reuse
   `_strip_lld_flags`/`_strip_pgo_flags`; musl via `pkgbuild_meta.is_musl_static_build`. §Flag/Profile.
 - **Build throttle** (nice/ionice/cpu_quota/jobs/mem_limit): `build_throttle.resolve_throttle`;
-  channels `wrapper_argv` + `apply_jobs_to_makeflags`. `mem_limit` is dual-mechanism: off the
+  channels: the process (`apply_to_process`, called only by the verb runner for
+  `Verb.throttle_process`; `4.0.1-F1`), then `wrapper_argv` + `apply_jobs_to_makeflags`, which
+  add only `child_throttle`'s delta. A per-build scope is a sibling of the process's, so it
+  carries every ceiling. `mem_limit` is dual-mechanism: off the
   cpu_quota path it's an `RLIMIT_AS` clamp via the shared `resource_guard.make_child_preexec(cap)`
   preexec; with cpu_quota it becomes `-p MemoryMax=` on the systemd-run scope.
   `resolve_child_mem_cap` arbitrates so the two never double-apply (returns `None` when the scope
@@ -151,7 +154,8 @@ Mechanism lives in the cited §DESIGN section.
     `bolt.replace_keep_mtime` (a changed mtime makes ninja relink and undo it). Targets
     `libclang-cpp` (+ `libLLVM` behind `[bolt] libllvm`), never the clang driver.
   - §CLI Verb / §Flag-Profile / §`pkgbuild_patcher.py`.
-- **Bench engine**: `bench_core.run_toolchain_bench` is the one home, called by `bench_cmd` (the
+- **Bench engine**: `bench_core.run_toolchain_bench` (and `run_package_bench`, sharing its
+  `_sysforge_clang`/`_stock_prefix`) is the one home, called by `bench_cmd` (the
   verb), `state_cmd` (GAIN, via `bench_core.current_fingerprint`) and the toolchain stage
   (`toolchain/measure.py::after_install`, `[bench] after_build`). Never import `bench_cmd` from
   another verb or the pipeline. `bench.toml` only via `primitives/bench_state.py`. §CLI Verb.

@@ -17,7 +17,7 @@ not drift mid-run. TOML keys are unchanged — this is the in-process
 representation only.
 """
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from sysforge.primitives.paths import TOOLCHAIN_PATH  # noqa: F401 — re-exported
@@ -85,6 +85,27 @@ def package_lists(tcfg: dict) -> tuple[list[str], list[str], list[str]]:
 
 
 SONAME_MODES = ("prompt", "auto", "off")
+
+
+REUSE_DEP_MATCH_MODES = ("strict", "loose")
+
+
+def _reuse_dep_match(raw) -> str:
+    """Validate ``reuse_dep_match`` (4.0.1-F4), warning rather than failing.
+
+    An unrecognised value falls back to ``"strict"``: the mode that can only
+    over-invalidate, never reuse a build a dependency change reached.
+    """
+    if raw is None or raw == "":
+        return "strict"
+    mode = str(raw)
+    if mode not in REUSE_DEP_MATCH_MODES:
+        _log.warn(
+            f"Unknown reuse_dep_match={mode!r} in toolchain.toml; "
+            f"using 'strict' (known: {', '.join(REUSE_DEP_MATCH_MODES)})",
+        )
+        return "strict"
+    return mode
 
 
 def _soname_mode(raw) -> str:
@@ -247,6 +268,10 @@ class ToolchainConfig:
     pgo: bool = True
     skip_build: bool = False
     reuse_unchanged: bool = False
+    # How a Pass-4 fingerprint keys an external build dependency (4.0.1-F4):
+    # "strict" = its exact pkgver-pkgrel; "loose" = its soname provides when it
+    # has any (a same-soname patch release still hits), else its version.
+    reuse_dep_match: str = "strict"
     drift_detect: str = "fingerprint"
     # Build the Sphinx man pages into the PGO toolchain's Pass-4a packages
     # (4.0.0-F3). Off: clang, llvm, lld, lldb and polly install without them.
@@ -281,6 +306,52 @@ class ToolchainConfig:
     # [bench] after_build (3.4.0-F11): run the bench once a from-source build is
     # installed and Gate-3-verified; off → the stage only prints a hint.
     bench_after_build: bool = False
+
+    # Settings this run's CLI decided (4.0.1-F2), flag spelling by field:
+    # {"bolt": "--no-bolt", ...}. The plan rows name the flag instead of the key.
+    run_flags: tuple[tuple[str, str], ...] = ()
+
+    def decided_by(self, name: str, key: str) -> str:
+        """The flag that set ``name`` this run, else its config ``key``."""
+        return dict(self.run_flags).get(name, key)
+
+    def with_run_overrides(self, options) -> "ToolchainConfig":
+        """Apply ``run toolchain --[no-]bolt/--[no-]docs/--[no-]bench`` (4.0.1-F2).
+
+        ``raw`` is rewritten too, not only the field: the Pass-4 reuse
+        ``config_digest`` hashes the raw table, and a ``--bolt`` 4a (linked with
+        ``--emit-relocs``) or a ``--docs`` one is a different build, so it must
+        never share a cache entry with the config's. ``--bench`` lands in
+        ``[bench]``, which the digest skips, like the key.
+        """
+        import copy
+        overrides = (
+            ("bolt", getattr(options, "bolt", None), ("bolt", "enabled")),
+            ("build_docs", getattr(options, "build_docs", None), (None, "build_docs")),
+            ("bench_after_build", getattr(options, "bench_after_build", None),
+             ("bench", "after_build")),
+        )
+        flags = {"bolt": "bolt", "build_docs": "docs", "bench_after_build": "bench"}
+        raw = copy.deepcopy(self.raw)
+        changes: dict = {}
+        run_flags = []
+        for name, value, (table, key) in overrides:
+            if value is None:
+                continue
+            value = bool(value)
+            run_flags.append((name, f"--{'' if value else 'no-'}{flags[name]}"))
+            if table is None:
+                raw[key] = value
+            else:
+                section = raw.get(table)
+                raw[table] = {**(section if isinstance(section, dict) else {}), key: value}
+            if name == "bolt":
+                changes["bolt"] = replace(self.bolt, enabled=value)
+            else:
+                changes[name] = value
+        if not run_flags:
+            return self
+        return replace(self, raw=raw, run_flags=tuple(run_flags), **changes)
 
     @property
     def reuse_digest_raw(self) -> dict:
@@ -317,6 +388,7 @@ class ToolchainConfig:
             pgo=bool(data.get("pgo", True)),
             skip_build=bool(data.get("skip_build", False)),
             reuse_unchanged=bool(data.get("reuse_unchanged", False)),
+            reuse_dep_match=_reuse_dep_match(data.get("reuse_dep_match")),
             drift_detect=str(data.get("drift_detect", "fingerprint")),
             build_docs=bool(data.get("build_docs", False)),
             require_multilib=bool(data.get("require_multilib", True)),

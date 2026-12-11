@@ -105,3 +105,15 @@ def test_load_rejects_wrongly_typed_fields(tmp_path):
         'fingerprint = "f"\nruns = "five"\nstock_median_s = 1.0\ninstalled_median_s = 1\n'
         'measured_at = "t"\n')
     assert bs.load(tmp_path, "toolchain") is None
+
+
+def test_a_package_target_round_trips_as_a_quoted_table(tmp_path):
+    """3.5.0-F24: `package:mesa` is not a bare TOML key, so it is quoted."""
+    from sysforge.primitives import bench_state
+    r = bench_state.BenchResult("23.1.1-1", "23.1.1-1", "mesa 1-1 build()", "fp", 3,
+                                10.0, 9.0, 1.11, "2026-12-07T00:00:00Z")
+    bench_state.save(tmp_path, "package:mesa", r)
+    bench_state.save(tmp_path, "toolchain", r)
+    assert '["package:mesa"]' in (tmp_path / "bench.toml").read_text()
+    assert bench_state.load(tmp_path, "package:mesa") == r
+    assert bench_state.load(tmp_path, "toolchain") == r

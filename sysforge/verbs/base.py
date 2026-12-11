@@ -93,6 +93,10 @@ class Verb(ABC):
         blocks for the length of execute+post_validate
         (:func:`~sysforge.primitives.sleep_inhibit.hold`, 4.0.0-F1), or
         ``None`` (the default: a quick verb gains nothing from it).
+      • ``throttle_process``   — ``True`` for a verb that builds: the runner
+        puts the ``[build]`` throttle on the sysforge process before execute,
+        so every child inherits it
+        (:func:`~sysforge.primitives.build_throttle.apply_to_process`, 4.0.1-F1).
 
     and implement the three phase methods, plus :meth:`add_parser` for the
     argparse surface.
@@ -104,6 +108,10 @@ class Verb(ABC):
     #: (``sleep_inhibit.WHAT_SLEEP`` / ``WHAT_IDLE``), or None. Opt-in, not
     #: tied to ``requires_sentinel``: a quick ``state`` edit gains nothing.
     inhibit: str | None = None
+    #: Run under the ``[build]`` nice/ionice/cpu_quota as a whole process, so
+    #: every child inherits them (4.0.1-F1). Build verbs only: ``bench`` stays
+    #: off, since a ceiling would sit inside the absolute times it reports.
+    throttle_process: bool = False
     #: Opt in to a consolidated run log at ``sysforge-<name>.log`` (opened and
     #: closed by ``verbs.runner._consolidated_log``: purged before ``execute``,
     #: kept ``persist=True`` after, skipped on dry-run). Substantial verbs set
