@@ -22,7 +22,7 @@ from pathlib import Path
 from sysforge import log
 from sysforge.update_result import _UpdateResult
 from sysforge.update_common import _SYNC_STATUS_TO_ACTION, _is_vcs
-from sysforge.primitives.version import format_version, vercmp
+from sysforge.primitives.version import format_version, same_vcs_commit, vercmp
 from sysforge.primitives.pkgbuild_meta import parse_pkgbuild
 from sysforge.primitives.pkgbuild_patcher import PATCHED_PKGBUILD_NAME
 from sysforge.primitives.vcs_pkgver import evaluate_vcs_pkgver, peek_upstream_commit
@@ -290,6 +290,15 @@ def _check_one_pkgbase(
                 source=source,
             )
 
+        # The resolving clone may abbreviate the installed commit's hash
+        # longer than the clone that built it did; vercmp would read the
+        # extra digit as a newer version (4.0.1-B18).
+        if resolved != installed_ver and same_vcs_commit(resolved, installed_ver):
+            _log.info(
+                f"{pkgbase}: resolved {resolved} is the installed commit "
+                f"({installed_ver}), spelled with a longer hash"
+            )
+            resolved = installed_ver
         try:
             cmp = vercmp(resolved, installed_ver)
         except RuntimeError as e:

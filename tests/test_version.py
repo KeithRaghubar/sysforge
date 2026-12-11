@@ -236,3 +236,37 @@ def test_rpmvercmp_character_classes_are_ascii_ranges(c, alpha, digit):
 def test_parse_evr(ver, evr):
     from sysforge.primitives.version import _parse_evr
     assert _parse_evr(ver) == evr
+
+
+# ---------------------------------------------------------------------------
+# same_vcs_commit (4.0.1-B18)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("a,b", [
+    # git describe in two clones of one repo: the bigger one abbreviates longer.
+    ("4.0.1.r6.ga5340222-1", "4.0.1.r6.ga534022-1"),
+    ("4.0.1.r6.ga534022-1", "4.0.1.r6.ga5340222-1"),
+    # The bare `rN.<hash>` fallback, and a full hash against an abbreviation.
+    ("r1234.abcdef12-1", "r1234.abcdef1-1"),
+    ("r5.gc97a4ca-1", "r5.gc97a4ca0123456789abcdef0123456789abcde-1"),
+    ("1:r5.gc97a4ca-1", "1:r5.gc97a4ca8-1"),
+    ("r5.gc97a4ca-1", "r5.gc97a4ca-1"),
+])
+def test_same_vcs_commit_ignores_hash_abbreviation(a, b):
+    from sysforge.primitives.version import same_vcs_commit
+    assert same_vcs_commit(a, b)
+
+
+@pytest.mark.parametrize("a,b", [
+    ("4.0.1.r7.ga5340222-1", "4.0.1.r6.ga534022-1"),   # another commit count
+    ("4.0.1.r6.ga5340222-2", "4.0.1.r6.ga534022-1"),   # pkgrel bump
+    ("4.0.1.r6.gb5340222-1", "4.0.1.r6.ga534022-1"),   # another commit
+    ("1:r5.gc97a4ca8-1", "r5.gc97a4ca-1"),             # epoch
+    ("r5.gc97a4ca-1", "r5.c97a4ca8-1"),                # 'g' on one side only
+    ("2026.12110-1", "2026.1211-1"),                   # digits, not a hash
+    ("1.20261211-1", "1.2026121-1"),                   # a date stamp, no letter
+    ("r5.gabc-1", "r5.gabcd-1"),                       # too short to be a hash
+])
+def test_same_vcs_commit_keeps_real_differences(a, b):
+    from sysforge.primitives.version import same_vcs_commit
+    assert not same_vcs_commit(a, b)
