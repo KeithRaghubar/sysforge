@@ -81,3 +81,12 @@ def record(state_dir: Path, stage: str, step: str, seconds: float) -> None:
         ring = [*_ring(table.get(step)), int(seconds)][-_RING:]
         table[step] = ",".join(str(s) for s in ring)
         _write(Path(state_dir) / FILENAME, _serialize(data))
+
+
+def recorder(state_dir: Path, stage: str, *, dry_run: bool):
+    """``on_done`` for a stage's ``progress.steps``: record each step into
+    *stage*'s rings, or ``None`` under ``--dry-run``, whose seconds-long steps
+    would teach the ETA that an hour-long build takes a moment."""
+    if dry_run:
+        return None
+    return lambda step, secs: record(state_dir, stage, step, secs)

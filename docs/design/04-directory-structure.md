@@ -81,6 +81,7 @@ joins a file onto the state dir that this section does not name.
     opted-out.toml                   # packages the user stopped sysforge tracking (revert / state forget)
     bench.toml                       # last bench result per target
     stage_timings.toml               # step-duration rings per stage
+    kbuild_steps.toml                # Kbuild step-count rings per kernel, for the build's percentage
     stage_in_progress.toml           # install sentinel record (+ stage_in_progress.lock, its liveness lock)
     stage_in_progress.lock
     kernel-build.lock                # one kernel build at a time

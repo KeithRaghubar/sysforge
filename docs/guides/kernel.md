@@ -43,6 +43,13 @@ when a new version is available and leaves the build to the kernel stage.
 
 `sysforge run kernel --dry-run` shows the resolved plan without building anything.
 
+The progress bar counts these steps (`kernel 4/7 · build`), with an estimate of the time left
+once a run has recorded how long each step takes. The kernel build prints no total, so during
+the build the bar shows a percentage measured against your last few builds of the same kernel
+(`kbuild 62%`). The first build counts its steps instead, and a config that grew a lot since
+then holds at 99% until it finishes. While the config review is open the build has the whole
+terminal, so the percentage shows when you skip the review (below).
+
 ---
 
 ## Reviewing the config

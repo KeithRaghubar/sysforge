@@ -668,9 +668,7 @@ def step_recorder(timings_dir: Path, options):
     """``on_done`` for the stage's steps: record each into stage_timings, or
     ``None`` under ``--dry-run``, whose seconds-long steps would teach the ETA
     that an hour-long build takes a moment."""
-    if options.dry_run:
-        return None
-    return lambda step, secs: stage_timings.record(timings_dir, "toolchain", step, secs)
+    return stage_timings.recorder(timings_dir, "toolchain", dry_run=options.dry_run)
 
 
 def planned_steps(tcfg, options, no_build: str | None, *, bootstrap: bool = True,

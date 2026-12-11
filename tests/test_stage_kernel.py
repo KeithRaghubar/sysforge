@@ -5727,3 +5727,74 @@ def test_artifact_config_reads_the_headers_packages_config(tmp_path, monkeypatch
     monkeypatch.setattr(makepkg_wrapper, "_artifacts_for_pkgbuild", lambda d: [kernel, headers])
     assert makepkg_wrapper.built_kernel_artifact_config(tmp_path, _REL) == "CONFIG_EXT4_FS=y\n"
     assert makepkg_wrapper.built_kernel_artifact_config(tmp_path, "9.9.9") is None
+
+
+# --- The stage's own steps and the Kbuild percentage on the bar -------------
+
+def _record_kernel_steps(monkeypatch):
+    """Wrap progress.step: the step names in the order the stage ran them."""
+    from sysforge.ui import progress
+    seen = []
+    real = progress.step
+
+    def spy(name):
+        real(name)
+        seen.append(name)
+    monkeypatch.setattr(progress, "step", spy)
+    return seen
+
+
+def _run_kernel(tmp_path, *, dry_run=False, build=None):
+    builds = tmp_path / "builds"
+    make_pkgbuild(builds, "linux-git")
+    p = make_kernel_toml(tmp_path, builds)
+    state = PipelineState(tmp_path / "state")
+    with patch.object(_km.config, "KERNEL_PATH", p), \
+         patch(_MAKEPKG_RUN, side_effect=build, return_value=None), \
+         patch("sysforge.pipeline.stages.kernel.install.subprocess.run") as mock_sub:
+        mock_sub.return_value = MagicMock(returncode=0, stdout="")
+        KernelStage().run({}, state, make_options(dry_run=dry_run,
+                                                  state_dir=tmp_path / "state"))
+
+
+def test_kernel_run_counts_its_steps_and_records_their_durations(tmp_path, monkeypatch):
+    from sysforge.primitives import stage_timings
+    seen = _record_kernel_steps(monkeypatch)
+    _run_kernel(tmp_path)
+    full = ["source", "config", "preflight", "build", "audit", "install", "verify"]
+    assert seen == full
+    assert set(stage_timings.expected(tmp_path / "state", "kernel")) == set(full)
+
+
+def test_kernel_dry_run_steps_skip_the_build_and_record_nothing(tmp_path, monkeypatch):
+    from sysforge.primitives import stage_timings
+    seen = _record_kernel_steps(monkeypatch)
+    _run_kernel(tmp_path, dry_run=True)
+    assert seen == ["source", "config", "preflight", "install"]
+    assert stage_timings.expected(tmp_path / "state", "kernel") == {}
+
+
+def test_kernel_build_counts_kbuild_steps_against_the_last_builds(tmp_path):
+    """The build is counted against the median of earlier counts, and its own
+    count is recorded for the next run."""
+    from sysforge.primitives import kbuild_progress
+    state_dir = tmp_path / "state"
+    kbuild_progress.record(state_dir, "linux-git", 4)
+    armed = []
+
+    def build(*_a, **_k):
+        armed.append(kbuild_progress._active.expected)
+        for i in range(3):
+            kbuild_progress.feed(f"  CC      obj{i}.o")
+        kbuild_progress.feed("==> Finished making: linux-git")
+
+    _run_kernel(tmp_path, build=build)
+    assert armed == [4]
+    assert kbuild_progress._active is None
+    assert kbuild_progress._read(state_dir)["linux-git"] == [4, 3]
+
+
+def test_kernel_dry_run_counts_no_kbuild_steps(tmp_path):
+    from sysforge.primitives import kbuild_progress
+    _run_kernel(tmp_path, dry_run=True)
+    assert not (tmp_path / "state" / kbuild_progress.FILENAME).exists()

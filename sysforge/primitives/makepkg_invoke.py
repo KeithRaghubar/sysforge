@@ -568,10 +568,15 @@ def invoke_makepkg(pkgbuild_path, conf_path, resolved_profile,
         from sysforge.primitives import progress_hooks
         interactive_lines: list[str] = []
 
+        from sysforge.primitives import kbuild_progress
+
         def _tee(line: str) -> None:
             clean = strip_ansi(line)
             interactive_lines.append(clean)
             log.write_pkg_log(clean)
+            # The bar is yielded here, but the count still teaches the next
+            # unattended kernel build its total.
+            kbuild_progress.feed(clean)
 
         try:
             with progress_hooks.hooks().yield_terminal("child"):
@@ -651,6 +656,7 @@ def invoke_makepkg(pkgbuild_path, conf_path, resolved_profile,
     captured_lines: list[str] = []
 
     from sysforge.primitives import mesa_pgo as _mesa_pgo
+    from sysforge.primitives import kbuild_progress as _kbuild_progress
 
     def _on_line(stripped: str) -> None:
         nonlocal toolchain_mismatch, already_built
@@ -663,6 +669,8 @@ def invoke_makepkg(pkgbuild_path, conf_path, resolved_profile,
         captured_lines.append(stripped)
         # 3.2.0-F9: count IR-PGO hash mismatches (a no-op unless the wrapper armed it).
         _mesa_pgo.observe_line(stripped)
+        # A kernel build's step count for the bar (a no-op unless armed).
+        _kbuild_progress.feed(stripped)
         if "A failure occurred in prepare()." in stripped:
             failed_stages.append("prepare")
         elif "A failure occurred in build()." in stripped:
