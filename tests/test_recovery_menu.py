@@ -259,6 +259,37 @@ def test_summary_after_failed_swap_names_swapped_toolchain(monkeypatch, capsys,
     assert "CC=clang " in banners[2] and "LD=lld" in banners[2]
 
 
+def test_summary_reports_the_linker_the_emitted_conf_declares(
+        monkeypatch, capsys, pkgbuild, tmp_path):
+    """4.0.1-B15: LD= comes from the conf each attempt ran with, not from the
+    profile (which lacks the emit-time default) or a placeholder."""
+    _both_toolchains_installed(monkeypatch)
+    monkeypatch.setattr(mf.shutil, "which", lambda name: f"/usr/bin/{name}")
+    _choice_seq(monkeypatch, "c", "gcc", "a")
+    monkeypatch.setattr(mi, "prompt_text", lambda *a, **k: "")
+    first, swapped = tmp_path / "first.conf", tmp_path / "swapped.conf"
+    first.write_text('LDFLAGS="-fuse-ld=lld -Wl,-O1"\n')
+    swapped.write_text('LDFLAGS="-Wl,-O1"\n')
+
+    @contextmanager
+    def fake_reemit(cc, cxx, ld):
+        yield swapped
+
+    def failing_invoke(*a, **k):
+        raise subprocess.CalledProcessError(4, "makepkg")
+
+    monkeypatch.setattr(mi, "invoke_makepkg", failing_invoke)
+    mi._run_recovery_menu(
+        pkgbuild, first, {"CC": "clang", "CXX": "clang++", "LDFLAGS": "-Wl,-O1"},
+        extra_env=None, extra_flags=None, interactive=True, strip_flags=None,
+        reemit_conf=fake_reemit, pkgbase="x",
+    )
+    out = capsys.readouterr().err
+    banners = [ln for ln in out.splitlines() if "Toolchain used" in ln]
+    assert banners[0].endswith("LD=lld")
+    assert banners[1].endswith("LD=ld")
+
+
 def test_swap_unavailable_without_reemit(monkeypatch, pkgbuild):
     # reemit_conf=None → [c] is not offered; choosing retry as-is then aborting.
     seq = iter(["r", "a"])

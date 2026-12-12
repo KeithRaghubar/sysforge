@@ -96,8 +96,14 @@ def _detect_linker_from_rustflags(rustflags_val):
 
 
 def _replace_rustflags_linker(rustflags_val, new_linker):
-    """Replace -C link-arg=-fuse-ld=X in RUSTFLAGS with a new linker."""
+    """Replace -C link-arg=-fuse-ld=X in RUSTFLAGS with a new linker.
+
+    ``"ld"`` is the system default, not a ``-fuse-ld=`` name (gcc rejects
+    ``-fuse-ld=ld``), so the token is dropped instead, as ``patch_build_linker``
+    does for a PKGBUILD body (4.0.1-B15).
+    """
     tokens = rustflags_val.split()
+    drop = new_linker == "ld"
     out = []
     i = 0
     while i < len(tokens):
@@ -106,11 +112,13 @@ def _replace_rustflags_linker(rustflags_val, new_linker):
             and i + 1 < len(tokens)
             and tokens[i + 1].startswith("link-arg=-fuse-ld=")
         ):
-            out.append("-C")
-            out.append(f"link-arg=-fuse-ld={new_linker}")
+            if not drop:
+                out.append("-C")
+                out.append(f"link-arg=-fuse-ld={new_linker}")
             i += 2
         elif tokens[i].startswith("-Clink-arg=-fuse-ld="):
-            out.append(f"-Clink-arg=-fuse-ld={new_linker}")
+            if not drop:
+                out.append(f"-Clink-arg=-fuse-ld={new_linker}")
             i += 1
         else:
             out.append(tokens[i])

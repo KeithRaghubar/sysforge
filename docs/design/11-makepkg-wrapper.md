@@ -219,7 +219,9 @@ to `[e]/[r]/[a]`.
   first attempt already rewrote that token and the upstream `pkgmeta` would
   gate the rewrite off. A blank `LD` keeps the failed build's linker, CLI
   `--ld` included. A swap that fails restores the PKGBUILD body, so a later
-  `[r]` stays coherent with its original conf. A successful swap is reported back as
+  `[r]` stays coherent with its original conf. The menu's `Toolchain used` line reads
+  `LD=` from the conf that attempt ran with (`_summary_linker`), which carries the
+  emit-time lld default the profile does not show. A successful swap is reported back as
   `RecoveryOutcome(action="retry", overrides={"cc", "cxx", "ld"})`.
 - **`[r]`** retries unchanged; **`[a]`** aborts.
 
