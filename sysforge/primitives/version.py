@@ -8,8 +8,11 @@ version.py — Arch package version comparison
 Public API:
     vercmp(ver_a, ver_b) -> int      Compare two Arch version strings (-1, 0, 1)
     vercmp_local(ver_a, ver_b) -> int  The same comparison in pure Python (no subprocess)
+    same_vcs_commit(ver_a, ver_b) -> bool  Equal but for how long a commit hash is spelled
     format_version(globals_) -> str  Assemble epoch:pkgver-pkgrel from PKGBUILD globals
 """
+
+import re
 
 from sysforge import log
 from sysforge.primitives import run
@@ -42,6 +45,45 @@ def vercmp(ver_a: str, ver_b: str) -> int:
     # means, so the caller narrates its decision instead (3.5.0-B11).
     _log.debug(f"vercmp {ver_a!r} {ver_b!r} -> {verdict}")
     return verdict
+
+
+# A commit-hash token of a VCS pkgver: git describe's ``g<hex>`` or the bare
+# ``<hex>`` of the ``r<count>.<hash>`` fallback. Seven is git's shortest
+# automatic abbreviation; forty a full SHA-1.
+_HASH_TOKEN = re.compile(r"^(g?)([0-9a-f]{7,40})$")
+_VER_SPLIT = re.compile(r"([.\-+_:~])")
+
+
+def same_vcs_commit(ver_a: str, ver_b: str) -> bool:
+    """True if *ver_a* and *ver_b* differ only in how long a hash is spelled.
+
+    git abbreviates a hash to as many characters as its repository needs to
+    keep it unique, so two clones of one upstream (a bigger one, or one with
+    more refs) can run the same ``pkgver()`` on the same commit and get
+    ``r6.ga534022`` and ``r6.ga5340222``. vercmp reads the hash's digits as a
+    number and calls the longer one newer (4.0.1-B18). Every other part must
+    match exactly; a hash pair matches when one is a prefix of the other, both
+    carry the same ``g`` marker, and a bare pair has a letter in each, so a
+    run of digits (a date stamp) is never taken for a hash.
+    """
+    if ver_a == ver_b:
+        return True
+    parts_a = _VER_SPLIT.split(ver_a)
+    parts_b = _VER_SPLIT.split(ver_b)
+    if len(parts_a) != len(parts_b):
+        return False
+    for a, b in zip(parts_a, parts_b, strict=True):
+        if a == b:
+            continue
+        ma, mb = _HASH_TOKEN.match(a), _HASH_TOKEN.match(b)
+        if ma is None or mb is None or ma.group(1) != mb.group(1):
+            return False
+        ha, hb = ma.group(2), mb.group(2)
+        if not (ha.startswith(hb) or hb.startswith(ha)):
+            return False
+        if not ma.group(1) and not (re.search("[a-f]", ha) and re.search("[a-f]", hb)):
+            return False
+    return True
 
 
 def format_version(globals_: dict) -> str:

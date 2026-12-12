@@ -48,7 +48,7 @@ built1=$(state_get e2e-hello-git built_at)
 step "no new commit: reported current, nothing rebuilt"
 plan=$(devel_plan)
 [[ $plan == UP_TO_DATE* ]] || fail "update --devel --dry-run planned \`$plan\` with no new commit"
-sysforge update --devel --yes </dev/null
+sysforge update --devel --yes </dev/null || fail "update --devel --yes exited $?"
 [[ $(installed_ver e2e-hello-git) == "$ver1" ]] || fail "update --devel changed the version with no new commit"
 [[ $(state_get e2e-hello-git built_at) == "$built1" ]] || fail "update --devel rebuilt e2e-hello-git with no new commit"
 
@@ -61,7 +61,7 @@ plan=$(devel_plan)
 [[ $plan == "NEEDS_REBUILD $want-1" ]] || fail "update --devel --dry-run planned \`$plan\`, expected NEEDS_REBUILD $want-1"
 output_has "$want" sysforge update --devel --dry-run </dev/null \
     || fail "update --devel --dry-run did not show $want"
-sysforge update --devel --yes </dev/null
+sysforge update --devel --yes </dev/null || fail "update --devel --yes exited $?"
 [[ $(installed_ver e2e-hello-git) == "$want-1" ]] \
     || fail "update --devel installed $(installed_ver e2e-hello-git), expected $want-1"
 [[ $(state_get e2e-hello-git built_upstream_commit) == "$second" ]] \

@@ -162,8 +162,9 @@ Mechanism lives in the cited §DESIGN section.
 - **Stage step progress** (`3.5.0-F6`): a long stage counts its own steps with `progress.steps`
   (outside the tracker, one-tracker rule untouched), advanced by `progress.step(name)` — which
   drops skipped planned steps and inserts unplanned ones, so never pre-tick to fix a count.
-  Step durations only via `primitives/stage_timings.py` (`stage.step_recorder`; nothing under
-  `--dry-run`). §`ui/progress.py`.
+  Step durations only via `primitives/stage_timings.py` (`stage_timings.recorder`; nothing under
+  `--dry-run`). The kernel build's percentage only via `primitives/kbuild_progress.py`
+  (`counting` around the build, `feed` from `makepkg_invoke`). §`ui/progress.py`.
 - **Build-failure recovery**: `makepkg_invoke._run_recovery_menu`; persists a cc/ld swap via
   `profile_writer.write_package_compiler_override` (sole `profiles.toml` writer, with
   `delete_package_compiler_override`; `build --save-/--reset-toolchain` use the same pair).

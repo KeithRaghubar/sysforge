@@ -1417,6 +1417,22 @@ def test_devel_full_resolve_when_no_cached_commit(update_scenario):
     assert any("--packagelist" in c for c in update_scenario.fake_run.commands)
 
 
+def test_devel_same_commit_longer_hash_is_up_to_date(update_scenario):
+    """4.0.1-B18: --devel resolves the installed commit, but its clone
+    abbreviates the hash one character longer (git grows the abbreviation with
+    the object count). vercmp reads the longer hash as a bigger number; the
+    package is current and nothing rebuilds."""
+    update_scenario.add_pkg(
+        "sysforge-git", "pkgname=sysforge-git\npkgver=4.0.1.r0.g0000000\npkgrel=1\n")
+    update_scenario.fake_vcs_pkgver("sysforge-git", "4.0.1.r6.ga5340222-1")
+    builds = update_scenario.run(
+        _make_args(devel=True),
+        installed={"sysforge-git": "4.0.1.r6.ga534022-1"},
+        foreign={"sysforge-git": "4.0.1.r6.ga534022-1"},
+    )
+    assert builds == []
+
+
 def test_devel_skips_when_pkgver_eval_fails(update_scenario, capsys):
     """--devel + pkgver() resolution returns None → skip with WARN, no build.
 

@@ -86,3 +86,23 @@ def test_successful_interactive_build_logs_no_failure_tail(tmp_path, monkeypatch
     _invoke(tmp_path)
     assert "build failed" not in unified.read_text()
     assert "all good" in pkg.read_text()
+
+
+def test_both_build_paths_feed_the_kbuild_count(tmp_path, monkeypatch):
+    """A kernel build counts its Kbuild steps whether or not it is interactive
+    (the config review makes it interactive at a terminal)."""
+    from sysforge.primitives import kbuild_progress
+    lines = ["==> Starting build()...", "  CC      init/main.o", "  LD [M]  fs/x.ko"]
+    for interactive in (True, False):
+        def _fake_pty(cmd, *, line_callback, **kw):
+            for line in lines:
+                line_callback(line)
+            return 0
+        monkeypatch.setattr(makepkg_invoke, "run_with_pty", _fake_pty)
+        pb = tmp_path / "PKGBUILD"
+        pb.write_text("# fake\n")
+        conf = tmp_path / "makepkg.conf"
+        conf.write_text("")
+        with kbuild_progress.counting(None) as counter:
+            makepkg_invoke.invoke_makepkg(pb, conf, {}, interactive=interactive)
+        assert counter.count == 2, interactive

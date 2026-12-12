@@ -18,13 +18,16 @@ from sysforge.build_core import make_build_options
 from sysforge.primitives.makepkg_flags import SYNC_FLAGS
 from sysforge.pipeline.stages.base import Stage
 from sysforge.primitives import boot_entries
+from sysforge.primitives import kbuild_progress
 from sysforge.primitives import kernel_fdo
+from sysforge.primitives import stage_timings
 from sysforge.primitives import sudo_session
 from sysforge.primitives.build_lock import build_lock
 from sysforge.build.makepkg_wrapper import AlreadyBuilt
 from sysforge.build.makepkg_wrapper import install_built_packages
 from sysforge.build.makepkg_wrapper import run as makepkg_run
 from sysforge.primitives.stage_sentinel import sentinel_scope
+from sysforge.ui import progress
 
 from sysforge.pipeline.stages.kernel import (
     config,
@@ -39,6 +42,18 @@ from sysforge.pipeline.stages.kernel import (
 from sysforge import log
 
 _log = log.get_logger("KERNEL")
+
+
+def planned_steps(options) -> list[str]:
+    """The steps a kernel run is expected to take, in order.
+
+    A prediction for the bar's count and ETA, as the toolchain stage's: a dry
+    run builds, audits and verifies nothing, and ``progress.step`` drops a
+    planned step the run skips (a ``--autofdo=capture`` run takes none).
+    """
+    if options.dry_run:
+        return ["source", "config", "preflight", "install"]
+    return ["source", "config", "preflight", "build", "audit", "install", "verify"]
 
 
 # Resolution summary
@@ -146,8 +161,7 @@ class KernelStage(Stage):
     _reported_kconfig_merge = False
 
     def run(self, sysforge_config, state, options):
-        from sysforge.pipeline.state import get_toolchain_variant, resolve_state_dir
-        from sysforge.primitives.build_state import BuildState
+        from sysforge.pipeline.state import resolve_state_dir
 
         self._kconfig_drift = None
         self._kconfig_diff = None
@@ -158,6 +172,20 @@ class KernelStage(Stage):
         if kernel_cfg is None or not kernel_cfg.enabled:
             _log.ui("kernel.toml absent or disabled: stage is a no-op")
             return
+
+        # The stage counts its own steps on the bar, as the toolchain stage
+        # does (3.5.0-F6), with an ETA from each step's recorded durations.
+        timings_dir = resolve_state_dir(options.state_dir)[0]
+        with progress.steps("kernel", planned_steps(options),
+                            expected=stage_timings.expected(timings_dir, "kernel"),
+                            on_done=stage_timings.recorder(
+                                timings_dir, "kernel", dry_run=options.dry_run)):
+            self._run(kernel_cfg, sysforge_config, state, options)
+
+    def _run(self, kernel_cfg, sysforge_config, state, options):
+        """Sync, configure, gate, build, audit, install and verify the kernel."""
+        from sysforge.pipeline.state import get_toolchain_variant, resolve_state_dir
+        from sysforge.primitives.build_state import BuildState
 
         from sysforge.primitives import snapshot
         snapshot.ensure_pre_build_snapshot(sysforge_config, dry_run=options.dry_run)
@@ -279,6 +307,7 @@ class KernelStage(Stage):
         # BEFORE the PKGBUILD path is required (F40) so a missing tree is
         # bootstrapped by the scheduler's clone-if-missing path instead of
         # aborting with "clone it first".
+        progress.step("source")
         synced = source.presync_kernel_source(
             src_dir, options, state_dir, source=src_kind,
         )
@@ -381,6 +410,7 @@ class KernelStage(Stage):
         # Base .config seeding — written before the fragment so the build order
         # is base → fragment overlay. "pkgbuild" (default) is a no-op; "running"
         # or a path seeds sysforge.base.config for the PKGBUILD to copy to .config.
+        progress.step("config")
         base_config_source = kconfig.write_base_config(kernel_cfg, options.dry_run, options)
 
         # kconfig fragment — requires hardware_profile.toml (hardware stage).
@@ -501,6 +531,7 @@ class KernelStage(Stage):
         # build so a missing fallback / full /boot aborts with nothing spent.
         # Keyed on the kernel this run replaces: an FDO build installs under its
         # role name, so the plain <pkgname> kernel counts as a fallback.
+        progress.step("preflight")
         topology = gates.gate1_preflight(
             kernel_cfg, options, fdo_eff_pkgname, dry_run=options.dry_run,
         )
@@ -569,6 +600,7 @@ class KernelStage(Stage):
                 # pause here would fire before makepkg runs those in-prepare()
                 # merges — the exact "confirm before the config is assembled"
                 # defeat B6 describes — so it is deliberately not emitted here.
+                progress.step("build")
                 _log.info(f"Building kernel (no install): {pkgname} from {pkgbuild}")
 
                 def _kernel_build_options(extra_flags=None):
@@ -628,30 +660,36 @@ class KernelStage(Stage):
                 # Forced (-f) for every record and for a use whose applied
                 # profile changed (FdoPlan.force_rebuild); otherwise makepkg may
                 # reuse the package in PKGDEST (exit 13, the B5 prompt below).
-                try:
-                    built_dir = makepkg_run(pkgbuild, options=_kernel_build_options(
-                        extra_flags=["-f"] if fdo_plan.force_rebuild else None))
-                except AlreadyBuilt as exc:
-                    # B5: makepkg exit 13 skipped the build — and with it the
-                    # in-prepare() kconfig review this run promised.
-                    # Ask the operator (install as-built / rebuild with -f to
-                    # review / abort); unattended runs keep the proceed path.
-                    if source.resolve_already_built_action(config_review) == "rebuild":
-                        built_dir = makepkg_run(
-                            pkgbuild,
-                            options=_kernel_build_options(extra_flags=["-f"]),
-                        )
-                    else:
-                        already_built = True
-                        # 3.3.0-B11: the tree that built the reused package
-                        # (or its archived config), verified against the
-                        # release the artifact ships, so Gate 2 and the drift
-                        # check run instead of reporting "did not run".
-                        reused_config = gates.resolve_reused_config(
-                            state_dir, pkgname, pkgbuild.parent,
-                            build_dir=getattr(exc, "build_dir", None))
+                # Kbuild prints no total, so the bar's percentage is measured
+                # against this kernel's recent step counts (kbuild_progress).
+                with kbuild_progress.counting(
+                        kbuild_progress.expected(state_dir, fdo_eff_pkgname)) as kbuild:
+                    try:
+                        built_dir = makepkg_run(pkgbuild, options=_kernel_build_options(
+                            extra_flags=["-f"] if fdo_plan.force_rebuild else None))
+                    except AlreadyBuilt as exc:
+                        # B5: makepkg exit 13 skipped the build — and with it the
+                        # in-prepare() kconfig review this run promised.
+                        # Ask the operator (install as-built / rebuild with -f to
+                        # review / abort); unattended runs keep the proceed path.
+                        if source.resolve_already_built_action(config_review) == "rebuild":
+                            built_dir = makepkg_run(
+                                pkgbuild,
+                                options=_kernel_build_options(extra_flags=["-f"]),
+                            )
+                        else:
+                            already_built = True
+                            # 3.3.0-B11: the tree that built the reused package
+                            # (or its archived config), verified against the
+                            # release the artifact ships, so Gate 2 and the drift
+                            # check run instead of reporting "did not run".
+                            reused_config = gates.resolve_reused_config(
+                                state_dir, pkgname, pkgbuild.parent,
+                                build_dir=getattr(exc, "build_dir", None))
+                kbuild_progress.record(state_dir, fdo_eff_pkgname, kbuild.count)
 
                 # Gate 2 — resolved-.config audit (raises on brick, pre-install).
+                progress.step("audit")
                 gates.gate2_audit(
                     pkgbuild.parent, topology,
                     allow_boot_audit_failure=allow_boot_audit_failure, state_dir=state_dir,
@@ -709,6 +747,7 @@ class KernelStage(Stage):
                 bootloader=bootloader,
                 compiler=compiler or "default",
             )):
+                progress.step("install")
                 if options.dry_run:
                     _log.ui(f"[dry-run] would install {fdo_eff_pkgname} and wire it into boot")
                 else:
@@ -755,6 +794,7 @@ class KernelStage(Stage):
                 # renamed to its role name (<pkg>-sysforge-fdo / -propeller), so
                 # /boot/vmlinuz-<that> is what must exist.
                 if not options.dry_run:
+                    progress.step("verify")
                     gates.gate3_verify(
                         pkgbuild.parent, fdo_eff_pkgname, bootloader,
                         build_dir=built_dir, reused=reused_config,
