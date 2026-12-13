@@ -835,6 +835,9 @@ def record_installed_artifacts(pkg_paths, sentinel_dir=None) -> None:
         [n for n in (read_pkgname_from_file(p) for p in pkg_paths) if n],
         sentinel_dir=sentinel_dir,
     )
+    if sentinel_dir is None:
+        from sysforge.primitives import installed_artifacts
+        installed_artifacts.record(pkg_paths)
 
 
 # A pacman hook that failed: libalpm's hook wrapper prints the WARNING when a

@@ -160,7 +160,7 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
-- **`4.0.1-B21` — a sandboxed build finds the packages you built when `PKGDEST` is unset.** **Before:** sysforge looked for your built packages only in `PKGDEST`, which Arch leaves unset, so makepkg keeps each package beside its PKGBUILD. Nothing was published to the sandbox's local repo: a build that needed one of your packages stopped with `target not found`, one that a repo also carries silently got the repo's build, and the warning said to build a package that was already built. **Now:** without `PKGDEST`, the package is taken from the directory it was built in, at the version installed.
+- **`4.0.1-B21` — a sandboxed build finds the packages you built when `PKGDEST` is unset.** **Before:** sysforge looked for your built packages only in `PKGDEST`, which Arch leaves unset, so makepkg keeps each package beside its PKGBUILD. Nothing was published to the sandbox's local repo: a build that needed one of your packages stopped with `target not found`, one that a repo also carries silently got the repo's build, and the warning said to build a package that was already built. **Now:** without `PKGDEST`, the package is taken from the directory it was built in, and only when it is still the exact file that was installed. Packages installed before this release count once they are built again.
 
 ---
 

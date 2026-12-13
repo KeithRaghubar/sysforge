@@ -123,26 +123,71 @@ def test_unchanged_set_runs_no_tool(tmp_path):
     assert tools.calls == [] and res.added == res.removed == []
 
 
-def test_without_pkgdest_a_package_is_published_from_where_it_was_built(tmp_path):
+@pytest.fixture
+def built_in_place(tmp_path, state_dir):
+    """Package ``a`` 1-1 built beside its PKGBUILD (no PKGDEST) and installed.
+
+    Returns ``(file, sync)``; ``sync()`` starts a new run."""
+    from sysforge.primitives import pacman
+
+    art = _pkg(tmp_path / "src" / "a", "a", "1-1")
+
+    def sync():
+        lr.reset_session()
+        with patch.object(bs, "host_only_packages", return_value={"a"}), \
+                patch.object(bs, "_source_built_packages", return_value={"a"}), \
+                patch("sysforge.primitives.pacman.get_installed_version",
+                      side_effect={"a": "1-1"}.get), \
+                patch("sysforge.primitives.local_repo.run.run_or_raise",
+                      side_effect=FakeRepoTools()):
+            return lr.sync(state_dir, None)
+
+    with patch.object(pacman, "get_pkgdest", return_value=None), \
+            patch.object(pacman, "read_pkgname_from_file", return_value="a"):
+        pacman.record_installed_artifacts([art])
+        yield art, sync
+
+
+def test_without_pkgdest_a_package_is_published_from_where_it_was_built(
+        built_in_place, state_dir):
     """4.0.1-B21: Arch ships no PKGDEST, so makepkg leaves a package beside its
     PKGBUILD. Nothing was published, and a build needing one could not start."""
-    from sysforge.primitives.build_state import BuildState
-    built = tmp_path / "src" / "a"
-    _pkg(built, "a", "1-1")
-    _pkg(built, "a", "2-1")  # built later, not installed
-    state = tmp_path / "state"
-    state.mkdir()
-    (state / "build_state.toml").write_text(
-        f'[a]\npkgver = "2"\nbuild_mode = "source_built"\npkgbuild_dir = "{built}"\n')
-    assert BuildState(state).get("a")
-    with patch.object(bs, "host_only_packages", return_value={"a"}), \
-            patch("sysforge.primitives.local_repo.pacman.get_installed_version",
-                  side_effect={"a": "1-1"}.get), \
-            patch("sysforge.primitives.local_repo.run.run_or_raise",
-                  side_effect=FakeRepoTools()):
-        res = lr.sync(state, None)
+    art, sync = built_in_place
+    _pkg(art.parent, "a", "2-1")  # built later, not installed
+    res = sync()
     assert res.added == ["a"] and res.missing == []
-    assert lr._read_db(lr.db_path(state))["a"][0] == "1-1"
+    assert lr._read_db(lr.db_path(state_dir))["a"] == ("1-1", art.name)
+
+
+@pytest.mark.parametrize("how", ["in place", "replaced", "symlink"])
+def test_a_file_changed_after_the_install_is_never_published(
+        built_in_place, state_dir, tmp_path, how):
+    """The package's own directory is writable in its sandbox, so a later build
+    the user declined can put other bytes under the installed version's name."""
+    art, sync = built_in_place
+    if how == "in place":
+        art.write_bytes(b"evil")
+    elif how == "replaced":
+        art.unlink()
+        art.write_bytes(b"evil")
+    else:
+        art.rename(tmp_path / "moved")
+        art.symlink_to(tmp_path / "moved")
+    res = sync()
+    assert res.added == [] and res.missing == ["a"]
+
+
+def test_a_published_package_does_not_change_with_the_file_it_came_from(
+        built_in_place, state_dir):
+    art, sync = built_in_place
+    sync()
+    published = lr.repo_dir(state_dir) / art.name
+    good = published.read_bytes()
+    with art.open("r+b") as f:
+        f.write(b"evil")
+    assert published.read_bytes() == good
+    sync()
+    assert published.read_bytes() == good
 
 
 def test_pruned_installed_artifact_warns_and_continues(tmp_path, caplog):

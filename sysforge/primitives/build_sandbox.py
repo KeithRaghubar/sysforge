@@ -75,7 +75,6 @@ Public API:
     check_install_set(policy, install_pkgs, sync_dbs) -> None  (raises SandboxUnavailable)
     toolchain_packages(exports, conf_path) -> set
     installed_artifact(name, search_dir) -> Path | None
-    recorded_build_dirs(state_dir) -> dict[str, Path]
     cached_repo_artifact(name) -> Path | None     (foreign, never-built names only)
     unbuildable_foreign_hint(names) -> str
     host_only_packages(state_dir) -> set
@@ -1175,39 +1174,22 @@ def _source_built_packages(state_dir) -> set:
     *files*, one per pkgname. Unreadable state degrades to "nothing is
     source-built", which costs fidelity rather than correctness.
     """
-    from sysforge.primitives.build_state import BUILD_MODE_PACMAN
-
-    return {
-        name for name, entry in _recorded_packages(state_dir).items()
-        if (entry or {}).get("build_mode") != BUILD_MODE_PACMAN
-    }
-
-
-def _recorded_packages(state_dir) -> dict:
-    """``build_state.toml``'s packages, or ``{}`` when it cannot be read."""
-    from sysforge.primitives.build_state import BuildState
+    from sysforge.primitives.build_state import BUILD_MODE_PACMAN, BuildState
 
     if state_dir is None:
         # Resolved here so a caller several layers up that forgets to thread the
         # value does not silently degrade injection to "nothing is
         # source-built". Read-only, so never provisioned (3.5.0-B142).
         state_dir = paths.resolve_state_dir(None, provision=False)[0]
+
     try:
-        return BuildState(state_dir).all_packages()
+        packages = BuildState(state_dir).all_packages()
     except Exception:
-        return {}
-
-
-def recorded_build_dirs(state_dir=None) -> dict[str, Path]:
-    """``{pkgname: PKGBUILD directory}`` of every recorded build.
-
-    Where a built package is when ``PKGDEST`` is unset, as on a stock Arch:
-    makepkg leaves it beside its PKGBUILD (4.0.1-B21). Both channels into the
-    container search there then, through :func:`installed_artifact`.
-    """
-    return {name: Path(entry["pkgbuild_dir"])
-            for name, entry in _recorded_packages(state_dir).items()
-            if (entry or {}).get("pkgbuild_dir")}
+        return set()
+    return {
+        name for name, entry in packages.items()
+        if (entry or {}).get("build_mode") != BUILD_MODE_PACMAN
+    }
 
 
 def source_built_packages(state_dir=None) -> set:
@@ -1403,19 +1385,23 @@ def _artifact_pkgname(path: Path) -> str:
 def installed_artifact(name: str, search_dir):
     """The artifact in *search_dir* at the version the host runs, or None.
 
-    *search_dir* is ``PKGDEST`` or, when that is unset, the package's
-    :func:`recorded_build_dirs` entry; None finds nothing.
+    *search_dir* is ``PKGDEST``. When that is unset the file is beside its
+    PKGBUILD, where the package's own sandboxed build can write, so only the
+    one recorded at install time counts, unchanged (4.0.1-B21).
 
     One reader for both consumers of "which build does the host run": the
     ``-I`` closure (3.1.0-F9) and the local repo (3.1.0-F10). Never the newest
     artifact — *search_dir* is a long-lived archive of every build (3.1.0-B1).
     """
-    from sysforge.primitives import pacman
+    from sysforge.primitives import installed_artifacts, pacman
 
     version = pacman.get_installed_version(name)
     if not version:
         return None
-    return _exact_artifact(name, version, [search_dir])
+    if search_dir:
+        return _exact_artifact(name, version, [search_dir])
+    art = installed_artifacts.lookup(name)
+    return art if art is not None and art.name.startswith(f"{name}-{version}-") else None
 
 
 def _exact_artifact(name: str, version: str, dirs) -> Path | None:
@@ -1601,7 +1587,6 @@ def resolve_dep_artifacts(pkgbuild_path, *, search_dir, state_dir=None) -> list[
     # *artifact* still warns and continues (one dep, named); losing the whole
     # closure is not that case.
     closure = _dep_closure(pkgbuild_path)
-    build_dirs = {} if search_dir else recorded_build_dirs(state_dir)
     found: list[Path] = []
     unbuildable: list[str] = []
     for name in closure:
@@ -1610,8 +1595,7 @@ def resolve_dep_artifacts(pkgbuild_path, *, search_dir, state_dir=None) -> list[
         version = pacman.get_installed_version(name)
         if not version:
             continue
-        where = search_dir or build_dirs.get(name)
-        art = installed_artifact(name, where)
+        art = installed_artifact(name, search_dir)
         if art is None and name in foreign:
             art = _exact_artifact(name, version, [_local_repo_dir(state_dir)])
             if art is None and name not in source_built:
@@ -1624,7 +1608,7 @@ def resolve_dep_artifacts(pkgbuild_path, *, search_dir, state_dir=None) -> list[
             continue
         _log.warn(
             f"sandbox: no built artifact for {name} {version} in "
-            f"{where or 'PKGDEST, which is unset'}; "
+            f"{search_dir or 'the directory it was built in'}; "
             f"the container will use the repo version instead, which may "
             f"not match what this host runs"
         )
@@ -1720,7 +1704,6 @@ def install_args(pkgbuild_path=None, *, search_dir=None,
     graph = pacman.get_all_package_depends() if host_only else {}
     toolchain_closure: set = set()
     if host_only and pkgs:
-        build_dirs = {} if search_dir else recorded_build_dirs(state_dir)
         queue = sorted(pkgs)
         while queue:
             name = _strip_version(queue.pop())
@@ -1729,7 +1712,7 @@ def install_args(pkgbuild_path=None, *, search_dir=None,
             toolchain_closure.add(name)
             queue.extend(graph.get(name, []))
             if name in host_only:
-                art = installed_artifact(name, search_dir or build_dirs.get(name))
+                art = installed_artifact(name, search_dir)
                 if art is not None and art not in resolved:
                     resolved.append(art)
 

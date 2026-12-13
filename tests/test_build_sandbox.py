@@ -1255,7 +1255,8 @@ def test_resolver_without_pkgdest_looks_where_the_dep_was_built(tmp_path):
         source_built={"libfoo"},
         artifacts=["libfoo-1.0.0-1-x86_64.pkg.tar.zst"],
     )
-    with patch.object(bs, "recorded_build_dirs", return_value={"libfoo": dest}):
+    art = dest / "libfoo-1.0.0-1-x86_64.pkg.tar.zst"
+    with patch("sysforge.primitives.installed_artifacts.lookup", return_value=art):
         got = _resolve(pb, None, graph, versions, {"libfoo"}, ["libfoo"])
     assert got == [dest / "libfoo-1.0.0-1-x86_64.pkg.tar.zst"]
 
