@@ -14,6 +14,7 @@ in test_force_subprocess_via_env.
 """
 import os
 import sys
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -162,3 +163,44 @@ def test_get_foreign_packages_pyalpm_path(monkeypatch):
          patch.object(pacman_mod, "_get_alpm_handle", return_value=handle):
         result = pacman_mod.get_foreign_packages()
     assert result == {"neovim-git": "r1234.gabc-1"}
+
+
+# ---------------------------------------------------------------------------
+# (4) the cached handle follows the databases (4.0.1-B20)
+# ---------------------------------------------------------------------------
+
+class _CachingHandle:
+    """libalpm reads a database once per handle and keeps it, so this does too."""
+
+    def __init__(self, _root, dbpath):
+        self._pkgs = [_make_fake_pkg(*entry.name.rsplit("-", 2)[:1], "1.0-1")
+                      for entry in sorted((Path(dbpath) / "local").iterdir())]
+
+    def register_syncdb(self, _repo, _flags):
+        pass
+
+    def get_localdb(self):
+        db = MagicMock()
+        db.pkgcache = self._pkgs
+        return db
+
+
+def test_a_package_installed_by_this_process_is_seen(monkeypatch, tmp_path):
+    """One handle served the whole process, so every read after an install (the
+    stage change summary's second snapshot) returned the packages from before it."""
+    monkeypatch.delenv("SYSFORGE_PACMAN_NO_PYALPM", raising=False)
+    (tmp_path / "local" / "htop-1.0-1").mkdir(parents=True)
+    (tmp_path / "sync").mkdir()
+    alpm = MagicMock(Handle=MagicMock(side_effect=_CachingHandle), error=OSError)
+    monkeypatch.setattr(pacman_mod, "_HAS_PYALPM", True)
+    monkeypatch.setattr(pacman_mod, "pyalpm", alpm)
+    monkeypatch.setattr(pacman_mod, "_alpm_handle", None)
+    monkeypatch.setattr(pacman_mod, "_PACMAN_DB", tmp_path, raising=False)
+    monkeypatch.setattr(pacman_mod, "_read_sync_repo_names", list)
+
+    assert set(pacman_mod.get_all_installed_packages()) == {"htop"}
+    assert set(pacman_mod.get_all_installed_packages()) == {"htop"}
+    assert alpm.Handle.call_count == 1  # unchanged databases: still one handle
+
+    (tmp_path / "local" / "clang-1.0-1").mkdir()
+    assert set(pacman_mod.get_all_installed_packages()) == {"clang", "htop"}

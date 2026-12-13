@@ -149,3 +149,7 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.0.1-B19` — a device without a driver is named by its maker and model.** **Before:** the hardware check looked PCI device names up by an address without the PCI domain (`0d:00.4`), while the kernel's addresses carry it (`0000:0d:00.4`), so no name was ever found. `sysforge doctor` and `hardware_profile.toml` showed each PCI device as its raw ID string (`pci:v00001022d00001487sv…`). **Now:** they show the name (`Advanced Micro Devices, Inc. [AMD] Starship/Matisse HD Audio Controller`).
+
+---
+
+- **`4.0.1-B20` — the change summary lists what `run toolchain` and `run kernel` installed.** **Before:** with `pyalpm` installed, as the Arch packages do, sysforge read the package database once and kept that copy until it exited. Anything it asked after its own install got the answer from before it: the summary ended with `no package changes (nothing to apply)` right after pacman replaced the toolchain. **Now:** the database is read again once a pacman transaction has changed it, and the summary lists the packages with their old and new versions and sizes. (A reinstall at the same version and size is still left out: `4.0.1-B11`.)
