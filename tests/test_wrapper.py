@@ -581,9 +581,10 @@ def _spy_record(monkeypatch):
     return captured
 
 
-def _record(tmp_path, variant="pgo_llvm", fingerprint="fp-host", record_variant=None):
+def _record(tmp_path, variant="pgo_llvm", fingerprint="fp-host", record_variant=None,
+            source=""):
     pkgbuild = tmp_path / "PKGBUILD"
-    pkgbuild.write_text("pkgname=foo\npkgver=1\npkgrel=1\n")
+    pkgbuild.write_text("pkgname=foo\npkgver=1\npkgrel=1\n" + source)
     options = makepkg_wrapper.BuildOptions(
         toolchain_variant=variant, toolchain_fingerprint=fingerprint,
         record_toolchain_variant=record_variant)
@@ -632,6 +633,31 @@ def test_record_site_sandboxed_records_the_copy_compiler(tmp_path, monkeypatch, 
     assert cap["toolchain_variant"] == variant
     assert cap["toolchain_fingerprint"] == f"sandbox|{cc}|size=1|mtime=2"
     assert build_sandbox.take_provenance() is None  # consumed
+
+
+def _clone_at(path, marker):
+    """A git tree at *path* with one commit; returns the commit."""
+    path.mkdir(parents=True)
+    git = ["git", "-C", str(path), "-c", "user.name=t", "-c", "user.email=t@localhost",
+           "-c", "commit.gpgsign=false"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", marker], check=True)
+    return subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True,
+                          text=True).stdout.strip()
+
+
+@pytest.mark.parametrize("in_chroot", [True, False])
+def test_record_site_reads_a_sandboxed_commit_from_the_chroot(tmp_path, monkeypatch, in_chroot):
+    """4.0.1-B22: the tree the sandbox built is in the working copy. The host's was
+    read instead: none, or one an earlier host build left, at another commit."""
+    from sysforge.primitives import build_sandbox
+    cap = _spy_record(monkeypatch)
+    _clone_at(tmp_path / "src" / "foo", "left by a host build")
+    built = _clone_at(tmp_path / "copy" / "foo" / "src" / "foo", "built") if in_chroot else None
+    build_sandbox.set_provenance(build_sandbox.SandboxProvenance(
+        "gcc", "x", build_dir=tmp_path / "copy"))
+    _record(tmp_path, source="source=('git+https://example.com/foo.git')\n")
+    assert cap["built_upstream_commit"] == built
 
 
 def test_record_site_clears_provenance_on_the_no_pkgname_path(tmp_path, monkeypatch):

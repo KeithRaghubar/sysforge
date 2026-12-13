@@ -1513,10 +1513,16 @@ def _record_build_state(pkgbuild_path, pkgmeta, resolved_profile, options,
             )
             return
 
-        upstream_commit = read_built_upstream_commit(
-            pkgbuild_path.parent,
-            build_root=build_root(resolved_profile or {},
-                                  _built_pkgbase(pkgmeta, rename, pkgbuild_path)))
+        _built_base = _built_pkgbase(pkgmeta, rename, pkgbuild_path)
+        if _prov is not None and _prov.build_dir is not None:
+            # The container built it: a tree on the host is another build's.
+            upstream_commit = read_built_upstream_commit(
+                pkgbuild_path.parent, build_root=_prov.build_dir / _built_base,
+                only_build_root=True)
+        else:
+            upstream_commit = read_built_upstream_commit(
+                pkgbuild_path.parent,
+                build_root=build_root(resolved_profile or {}, _built_base))
 
         # Prefer pkgver/pkgrel/epoch from the built .pkg.tar.* filenames
         # over the static PKGBUILD parse. The parser intentionally leaves

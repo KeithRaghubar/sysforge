@@ -83,9 +83,10 @@ Public API:
     needs_repo_rust(pkgbuild_path) -> bool
     needs_multilib(pkgbuild_path) -> bool
     fetch_repo_packages(names, why) -> list[Path]     (raises SandboxUnavailable)
-    COPY_NAME; SandboxProvenance(cc_name, copy_identity)
+    COPY_NAME; SandboxProvenance(cc_name, copy_identity, build_dir)
     set_provenance(p) / take_provenance() / clear_provenance()
     copy_compiler(policy, cc_name) -> Path
+    copy_build_dir(policy) -> Path
     recorded_toolchain(prov, host_variant, host_fingerprint) -> (variant, fingerprint)
     resolve_dep_artifacts(pkgbuild, search_dir, state_dir) -> list[Path]
                                                   (raises SandboxUnavailable)
@@ -1457,10 +1458,10 @@ def unbuildable_foreign_hint(names) -> str:
     One wording for the resolver's refusal and the local repo's warning.
     """
     names = sorted(names)
+    them = "it" if len(names) == 1 else "them"
     return (f"no stock repo carries {', '.join(names)}, and no build of "
-            f"{'it' if len(names) == 1 else 'them'} is in PKGDEST (or, unset, beside "
-            f"its PKGBUILD), the local repo or the pacman cache; build {'it' if len(names) == 1 else 'them'} "
-            f"first: sysforge build {' '.join(names)}")
+            f"{them} is in PKGDEST (or, unset, beside its PKGBUILD), the local repo "
+            f"or the pacman cache; build {them} first: sysforge build {' '.join(names)}")
 
 
 def _session_relations() -> tuple[dict, dict]:
@@ -1878,6 +1879,9 @@ class SandboxProvenance:
 
     cc_name: str
     copy_identity: str
+    # Where the container built: the working copy's BUILDDIR, holding
+    # ``<pkgbase>/src`` until the next build resets the copy.
+    build_dir: Path | None = None
 
 
 _provenance: SandboxProvenance | None = None
@@ -1903,6 +1907,11 @@ def take_provenance() -> SandboxProvenance | None:
 def clear_provenance() -> None:
     global _provenance
     _provenance = None
+
+
+def copy_build_dir(policy: SandboxPolicy) -> Path:
+    """The container's ``BUILDDIR`` as the host sees it, in the working copy."""
+    return _chroot_dir(policy) / COPY_NAME / _CHROOT_DEST_KEYS["BUILDDIR"].lstrip("/")
 
 
 def copy_compiler(policy: SandboxPolicy, cc_name: str) -> Path:

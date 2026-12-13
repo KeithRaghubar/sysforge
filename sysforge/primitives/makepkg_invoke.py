@@ -538,6 +538,7 @@ def invoke_makepkg(pkgbuild_path, conf_path, resolved_profile,
             build_sandbox.set_provenance(build_sandbox.SandboxProvenance(
                 cc_name=_cc,
                 copy_identity=static_identity(build_sandbox.copy_compiler(_pol, _cc)),
+                build_dir=build_sandbox.copy_build_dir(_pol),
             ))
         on_success = _capture_provenance
         cmd = prefix + build_sandbox.build_argv(

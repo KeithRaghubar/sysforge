@@ -196,7 +196,8 @@ def sync(state_dir, pkgdest) -> SyncResult:
                           f"{_sandbox.unbuildable_foreign_hint([name])}")
             else:
                 _log.warn(f"local repo: no built artifact for installed {name} in "
-                          f"{where or 'PKGDEST, which is unset'}; the container will use the repo version")
+                          f"{where or 'PKGDEST, which is unset'}; "
+                          "the container will use the repo version")
             continue
         desired[name] = art
 
