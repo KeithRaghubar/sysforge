@@ -72,6 +72,10 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
+- **`4.0.1-DEV2` — an end-to-end scenario runs the BOLT sequence: full run, `--bolt-only`, plain run, BOLT off.** **Before:** four BOLT bugs (`4.0.1-B9` to `4.0.1-B12`) showed only on the run after a successful one, and every test faked its step from a clean start. **Now:** `97-toolchain-bolt` runs the four in order on one system. A stand-in `llvm` package builds a small library in a tree shaped like LLVM's, and the repos' `llvm-bolt` instruments, trains and rewrites it. The scenario checks the rewritten and the kept library, the installed one, the reuse record against the archives on disk, what `build_state.toml` records, that `--bolt-only` compiles nothing, and that the plain run neither rebuilds nor BOLTs twice. It found `4.0.1-B20` on its first run. One check, that a same-size reinstall is listed in the change summary, fails for a bug still open in the roadmap. The new `known_failure` helper marks it, and fails the scenario once the check passes, so the marker is removed with the fix.
+
+---
+
 - **`4.0.1-DEV7` — dev scripts pass shellcheck 0.12.0.** **Before:** shellcheck 0.12.0 (now in the Arch repos CI installs from) added SC2337 and SC2336, which failed the `lint` gate on six `cmd | grep -q` pipes in `tools/dev_install.sh`, `tools/preflight.sh` and `tools/release.sh`, and on a `cp -r` in `tools/e2e/lib.sh`. Under `pipefail`, `grep -q` can exit before the command feeding it is done, and that command's SIGPIPE then turns a match into a failure, so `release.sh` could decide a tag already on the remote was missing. **Now:** each check feeds `grep -q` from a here-string or a process substitution, so only grep's exit status counts, and the copy uses `cp -R`.
 
 ## Fixed
@@ -152,4 +156,4 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
-- **`4.0.1-B20` — the change summary lists what `run toolchain` and `run kernel` installed.** **Before:** with `pyalpm` installed, as the Arch packages do, sysforge read the package database once and kept that copy until it exited. Anything it asked after its own install got the answer from before it: the summary ended with `no package changes (nothing to apply)` right after pacman replaced the toolchain. **Now:** the database is read again once a pacman transaction has changed it, and the summary lists the packages with their old and new versions and sizes. (A reinstall at the same version and size is still left out: `4.0.1-B11`.)
+- **`4.0.1-B20` — the change summary lists what `run toolchain` and `run kernel` installed.** **Before:** with `pyalpm` installed, as the Arch packages do, sysforge read the package database once and kept that copy until it exited. Anything it asked after its own install got the answer from before it: the summary ended with `no package changes (nothing to apply)` right after pacman replaced the toolchain. **Now:** the database is read again once a pacman transaction has changed it, and the summary lists the packages with their old and new versions and sizes. A reinstall at the same version and the same size is still left out.

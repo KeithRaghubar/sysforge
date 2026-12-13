@@ -1,0 +1,56 @@
+# A stand-in for the repos' llvm (4.0.1-DEV2), so `run toolchain` takes its PGO
+# and BOLT path in seconds. build() makes a tree with what the BOLT step reads of
+# a real one: a versioned libclang-cpp.so linked with the LDFLAGS it is given, a
+# bin/clang++ that loads it and compiles, llvm-bolt, merge-fdata and BOLT's
+# runtime, and a step ninja always runs.
+#
+# The stage installs what it builds, and clang has to work afterwards, so each
+# package also carries the installed one's binaries, headers and shared libraries
+# (no /usr/share: the Arch images leave man pages out). The stand-in library's version, 0.1, keeps it beside the real one.
+# The scenario replaces @PKGVER@ and @PKGREL@ with the installed llvm's.
+pkgbase=llvm
+pkgname=('llvm' 'clang' 'clang-libs')
+pkgver=@PKGVER@
+pkgrel=@PKGREL@
+pkgdesc="sysforge end-to-end stand-in for llvm"
+arch=('x86_64')
+license=('MIT')
+makedepends=('cmake' 'ninja' 'python' 'llvm' 'clang' 'lld' 'llvm-bolt')
+options=('!strip' '!debug' '!lto')
+source=('CMakeLists.txt' 'parse.cpp' 'sema.cpp' 'codegen.cpp' 'driver.cpp' 'relax_runtime.py')
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
+
+prepare() {
+    mkdir -p "llvm-project-$pkgver.src/clang/lib"
+    cp CMakeLists.txt driver.cpp relax_runtime.py "llvm-project-$pkgver.src/"
+    cp parse.cpp sema.cpp codegen.cpp "llvm-project-$pkgver.src/clang/lib/"
+}
+
+build() {
+    cd "llvm-project-$pkgver.src"
+    cmake -S . -B build -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX=/usr
+    ninja -C build
+}
+
+_installed_files() {
+    pacman -Qql "$1" | grep '^/usr/\(bin\|include\|lib\)/' | grep -v -e '/$' -e '\.a$' |
+        xargs -d '\n' cp -a --parents -t "$pkgdir"
+}
+
+package_llvm() {
+    depends=('llvm-libs')
+    _installed_files llvm
+}
+
+package_clang() {
+    depends=('clang-libs' 'compiler-rt' 'gcc')
+    _installed_files clang
+}
+
+package_clang-libs() {
+    depends=('llvm-libs')
+    _installed_files clang-libs
+    DESTDIR="$pkgdir" ninja -C "llvm-project-$pkgver.src/build" install
+}
