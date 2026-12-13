@@ -4158,6 +4158,22 @@ Design ambition is broad (every kconfig domain in the registry, every CPU/GPU br
 - GPU: virtio (`gpu_vendors` likely empty or `["other"]`)
 - Storage: virtio-blk or NVMe depending on VM config
 
+**Covered by recorded hosts** (`4.0.1-DEV4`). `tests/data/hosts/<name>/` holds what a real machine printed (`lspci -vvnn`, `/proc/cpuinfo`, `uname -m`), trimmed by `tools/add_host.py` and never edited. `tests/test_recorded_hosts.py` runs each one through the CPU option, branch-sampling, GPU vendor, LLVM target, mesa driver, NVMe and device-audit derivations and pins the result. That covers *detection* on that hardware; no kernel, LLVM or mesa has been built or run on it.
+
+| Host | CPU | PCI devices |
+|---|---|---|
+| `reference-ryzen-5800x3d` | Zen 3 desktop | Nvidia GPU |
+| `framework-13-ryzen-7840u` | Zen 4 mobile | AMD GPU |
+| `ryzen-9-9950x` | Zen 5 desktop | not captured |
+| `thinkpad-t14-ryzen-4750u` | Zen 2 mobile | AMD GPU |
+| `core-ultra-9-285` | Intel Arrow Lake | not captured |
+| `intel-alder-lake-laptop` | not captured | Intel GPU |
+| `asus-px13-hybrid-gpu` | not captured | Nvidia and AMD GPUs |
+| `neoverse-v2` | aarch64 server | not captured |
+| `huawei-taishan-server` | not captured | aarch64 server, no NVMe, a management chip for a GPU |
+
+No sysfs tree is stored: `lspci -nn` names every field of a PCI modalias, so `tests/recorded_hosts.py` rebuilds the tree from the capture. The device audit matches it against `tests/data/hosts/modules.alias`, the lines of a stock kernel's table that concern these devices, and the result is checked against the `Kernel modules:` each machine's own kernel reported. USB devices are not recorded, since a USB list describes what its owner had plugged in. A user report on new hardware becomes a host: run `tools/add_host.py` on its output and add the expected row.
+
 **Implemented but never exercised against real hardware:**
 - `host_arch ∈ {aarch64, armv7l, armv6l, riscv64, riscv32, ppc64le, ppc64, ppc, mips, mips64, sparc, sparc64, loongarch64}` — registry entries exist and are unit-tested, but no kernel has been built on any of these.
 - Intel CPUs (`GenuineIntel`) — code path falls through to `CONFIG_GENERIC_CPU`, no Intel-specific CPU kconfig mapping exists.
@@ -4572,7 +4588,7 @@ Standards defined outside sysforge, which the project conforms to.
 | 11 | `PKGBUILD(5)` · `.SRCINFO` · `alpm-hooks(5)` · `makepkg.conf` + [Arch package guidelines](https://wiki.archlinux.org/title/Arch_package_guidelines) / [VCS package guidelines](https://wiki.archlinux.org/title/VCS_package_guidelines) | Arch packaging artefacts + conventions; **also** the on-disk shape (`.hook` sections/keys) of *user-authored* pacman hooks that the artifact inventory discovers, adopts, and deploys — sysforge inventories these, not only ships its own | enforced | `pkgbuild-spec-check`/`pkgbuild-edit` skills; `check_shipped` `pkgbuild`/`hooks` groups; `primitives/artifacts.py` (`CLASS_HOOK` discovery/deploy); `primitives/makepkg_conf.py` + `[preserved_system_tokens]` keep the distro's compiler hardening baseline (`FORTIFY_SOURCE`, stack protector, `format-security`) across a wholesale profile flag override, tested in `tests/test_hardening_preservation.py`; `check_shipped` `config_comments` group extends this to the shipped configs' *prose*: no comment may name a `*.toml` or a `[section]` that does not exist, and a key whose validator accepts multiple surface forms must show every form (`_GRAMMAR_DOCS`, a hand-maintained table — widening a `_coerce_*` grammar updates it in the same commit, since no static signal distinguishes an accepted-form branch from any other conditional) |
 | 12 | `man-pages(7)` via scdoc | Manual page | enforced | `make man`; `check_shipped` `manpage` group |
 | 13 | [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) | Release notes | enforced | `docs/release-notes/vX.Y.Z.md` + `unreleased.md` accumulator category vocabulary, plus `DOC`- and `DEV`-filed entries confined to `## Changed` (`3.3.0-STD1`, `3.4.0-STD1`); `check_standards` `changelog` group |
-| 14 | [REUSE](https://reuse.software/) / SPDX (license: **MIT**) | Per-file licensing | enforced | SPDX headers + `LICENSES/MIT.txt` + `REUSE.toml`; `check_standards` `spdx` group (`reuse lint`) |
+| 14 | [REUSE](https://reuse.software/) / SPDX (license: **MIT**) | Per-file licensing | enforced | SPDX headers + `LICENSES/` + `REUSE.toml`; everything is MIT except the recorded `lspci` captures in `tests/data/hosts/` (CC-BY-4.0, never installed); `check_standards` `spdx` group (`reuse lint`) |
 | 15 | Reproducible builds | Builds SysForge produces | followed | does not strip reproducibility OPTIONS / honours `SOURCE_DATE_EPOCH`; `tests/test_standards_compliance.py` |
 | 16 | OpenPGP signing (RFC 4880) + makepkg `validpgpkeys` | Release provenance (signed commits, tags, tarball) | followed | `tools/release.sh` (signing preflight + `git tag -s` + tarball `.asc`); `check_shipped` `pkgbuild` group (`validpgpkeys` + signature-aware `SKIP`); verified downstream by `makepkg` |
 | 19 | [`systemd.resource-control(5)`](https://www.freedesktop.org/software/systemd/man/systemd.resource-control.html) (cgroup-v2 `CPUQuota`/`MemoryMax` via `systemd-run(1)`) | Build resource enforcement (CPU/memory ceilings on the makepkg fork tree) | enforced | a configured `cpu_quota`/`mem_limit` is enforced by a kernel-level cgroup `systemd-run --scope` (hierarchical over all build descendants), not solely an escapable `RLIMIT_AS` preexec, whenever `systemd-run` is available, and on the container's `devtools-<user>.slice` (`systemctl set-property --runtime`) for a sandboxed build, whose container a wrapping scope cannot reach (`3.5.0-B131`); `primitives/build_throttle.py` (`wrapper_argv`/`cgroup_properties`/`_scope_owns_mem_cap`/`resolve_child_mem_cap`), `primitives/build_sandbox.py` (`slice_limits`); `tests/test_standards_compliance.py` |

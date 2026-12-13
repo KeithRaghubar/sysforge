@@ -1,0 +1,95 @@
+00:00.0 Host bridge [0600]: Advanced Micro Devices, Inc. [AMD] Device [1022:1507]
+	Subsystem: Advanced Micro Devices, Inc. [AMD] Device [1022:1507]
+00:00.2 IOMMU [0806]: Advanced Micro Devices, Inc. [AMD] Device [1022:1508]
+	Subsystem: Advanced Micro Devices, Inc. [AMD] Device [1022:1508]
+00:01.0 Host bridge [0600]: Advanced Micro Devices, Inc. [AMD] Device [1022:1509]
+00:01.1 PCI bridge [0604]: Advanced Micro Devices, Inc. [AMD] Device [1022:150a] (prog-if 00 [Normal decode])
+	Kernel driver in use: pcieport
+00:01.2 PCI bridge [0604]: Advanced Micro Devices, Inc. [AMD] Device [1022:150a] (prog-if 00 [Normal decode])
+	Kernel driver in use: pcieport
+00:02.0 Host bridge [0600]: Advanced Micro Devices, Inc. [AMD] Device [1022:1509]
+00:02.1 PCI bridge [0604]: Advanced Micro Devices, Inc. [AMD] Device [1022:150b] (prog-if 00 [Normal decode])
+	Kernel driver in use: pcieport
+00:02.2 PCI bridge [0604]: Advanced Micro Devices, Inc. [AMD] Device [1022:150b] (prog-if 00 [Normal decode])
+	Kernel driver in use: pcieport
+00:02.3 PCI bridge [0604]: Advanced Micro Devices, Inc. [AMD] Device [1022:150b] (prog-if 00 [Normal decode])
+	Kernel driver in use: pcieport
+00:03.0 Host bridge [0600]: Advanced Micro Devices, Inc. [AMD] Device [1022:1509]
+00:03.1 PCI bridge [0604]: Advanced Micro Devices, Inc. [AMD] Device [1022:150b] (prog-if 00 [Normal decode])
+	Kernel driver in use: pcieport
+00:08.0 Host bridge [0600]: Advanced Micro Devices, Inc. [AMD] Device [1022:1509]
+00:08.1 PCI bridge [0604]: Advanced Micro Devices, Inc. [AMD] Device [1022:150c] (prog-if 00 [Normal decode])
+	Kernel driver in use: pcieport
+00:08.2 PCI bridge [0604]: Advanced Micro Devices, Inc. [AMD] Device [1022:150c] (prog-if 00 [Normal decode])
+	Kernel driver in use: pcieport
+00:08.3 PCI bridge [0604]: Advanced Micro Devices, Inc. [AMD] Device [1022:150c] (prog-if 00 [Normal decode])
+	Kernel driver in use: pcieport
+00:14.0 SMBus [0c05]: Advanced Micro Devices, Inc. [AMD] FCH SMBus Controller [1022:790b] (rev 71)
+	Subsystem: ASUSTeK Computer Inc. Device [1043:1ed3]
+	Kernel driver in use: piix4_smbus
+00:14.3 ISA bridge [0601]: Advanced Micro Devices, Inc. [AMD] FCH LPC Bridge [1022:790e] (rev 51)
+	Subsystem: ASUSTeK Computer Inc. Device [1043:1ed3]
+00:18.0 Host bridge [0600]: Advanced Micro Devices, Inc. [AMD] Device [1022:16f8]
+00:18.1 Host bridge [0600]: Advanced Micro Devices, Inc. [AMD] Device [1022:16f9]
+00:18.2 Host bridge [0600]: Advanced Micro Devices, Inc. [AMD] Device [1022:16fa]
+00:18.3 Host bridge [0600]: Advanced Micro Devices, Inc. [AMD] Device [1022:16fb]
+	Kernel driver in use: k10temp
+00:18.4 Host bridge [0600]: Advanced Micro Devices, Inc. [AMD] Device [1022:16fc]
+00:18.5 Host bridge [0600]: Advanced Micro Devices, Inc. [AMD] Device [1022:16fd]
+00:18.6 Host bridge [0600]: Advanced Micro Devices, Inc. [AMD] Device [1022:16fe]
+00:18.7 Host bridge [0600]: Advanced Micro Devices, Inc. [AMD] Device [1022:16ff]
+c1:00.0 Non-Volatile memory controller [0108]: Sandisk Corp Device [15b7:5015] (rev 01) (prog-if 02 [NVM Express])
+	Subsystem: Sandisk Corp Device [15b7:5015]
+	Kernel driver in use: nvme
+c2:00.0 SD Host controller [0805]: Genesys Logic, Inc Device [17a0:9755] (rev 01) (prog-if 01)
+	Subsystem: ASUSTeK Computer Inc. Device [1043:202f]
+	Kernel driver in use: sdhci-pci
+c3:00.0 Network controller [0280]: MEDIATEK Corp. Device [14c3:7925]
+	Subsystem: Foxconn International, Inc. Device [105b:e10c]
+	Kernel driver in use: mt7925e
+c4:00.0 VGA compatible controller [0300]: NVIDIA Corporation Device [10de:28a1] (rev a1) (prog-if 00 [VGA controller])
+	Subsystem: ASUSTeK Computer Inc. Device [1043:1ed3]
+	Kernel driver in use: nouveau
+c4:00.1 Audio device [0403]: NVIDIA Corporation Device [10de:22be] (rev a1)
+	Subsystem: ASUSTeK Computer Inc. Device [1043:1ed3]
+	Kernel driver in use: snd_hda_intel
+c5:00.0 Display controller [0380]: Advanced Micro Devices, Inc. [AMD/ATI] Device [1002:150e] (rev c1)
+	Subsystem: ASUSTeK Computer Inc. Device [1043:1ed3]
+	Kernel driver in use: amdgpu
+c5:00.1 Audio device [0403]: Advanced Micro Devices, Inc. [AMD/ATI] Device [1002:1640]
+	Subsystem: Advanced Micro Devices, Inc. [AMD/ATI] Device [1002:1640]
+	Kernel driver in use: snd_hda_intel
+c5:00.2 Encryption controller [1080]: Advanced Micro Devices, Inc. [AMD] Device [1022:17e0]
+	Subsystem: Advanced Micro Devices, Inc. [AMD] Device [1022:17e0]
+	Kernel driver in use: ccp
+c5:00.4 USB controller [0c03]: Advanced Micro Devices, Inc. [AMD] Device [1022:151e] (prog-if 30 [XHCI])
+	Subsystem: ASUSTeK Computer Inc. Device [1043:201f]
+	Kernel driver in use: xhci_hcd
+c5:00.5 Multimedia controller [0480]: Advanced Micro Devices, Inc. [AMD] Raven/Raven2/FireFlight/Renoir Audio Processor [1022:15e2] (rev 70)
+	Subsystem: ASUSTeK Computer Inc. Device [1043:1ed3]
+	Kernel driver in use: snd_acp_pci
+c5:00.6 Audio device [0403]: Advanced Micro Devices, Inc. [AMD] Family 17h (Models 10h-1fh) HD Audio Controller [1022:15e3]
+	Subsystem: ASUSTeK Computer Inc. Device [1043:1ed3]
+	Kernel driver in use: snd_hda_intel
+c5:00.7 Signal processing controller [1180]: Advanced Micro Devices, Inc. [AMD] Device [1022:164a]
+	Subsystem: Advanced Micro Devices, Inc. [AMD] Device [1022:164a]
+	Kernel driver in use: pcie_mp2_amd
+c6:00.0 Non-Essential Instrumentation [1300]: Advanced Micro Devices, Inc. [AMD] Device [1022:150d]
+	Subsystem: Advanced Micro Devices, Inc. [AMD] Device [1022:150d]
+c6:00.1 Signal processing controller [1180]: Advanced Micro Devices, Inc. [AMD] Device [1022:17f0] (rev 10)
+	Subsystem: ASUSTeK Computer Inc. Device [1043:20cf]
+c7:00.0 USB controller [0c03]: Advanced Micro Devices, Inc. [AMD] Device [1022:151f] (prog-if 30 [XHCI])
+	Subsystem: ASUSTeK Computer Inc. Device [1043:201f]
+	Kernel driver in use: xhci_hcd
+c7:00.3 USB controller [0c03]: Advanced Micro Devices, Inc. [AMD] Device [1022:151a] (prog-if 30 [XHCI])
+	Subsystem: ASUSTeK Computer Inc. Device [1043:201f]
+	Kernel driver in use: xhci_hcd
+c7:00.4 USB controller [0c03]: Advanced Micro Devices, Inc. [AMD] Device [1022:151b] (prog-if 30 [XHCI])
+	Subsystem: ASUSTeK Computer Inc. Device [1043:201f]
+	Kernel driver in use: xhci_hcd
+c7:00.5 USB controller [0c03]: Advanced Micro Devices, Inc. [AMD] Device [1022:151c] (prog-if 40 [USB4 Host Interface])
+	Subsystem: ASUSTeK Computer Inc. Device [1043:20af]
+	Kernel driver in use: thunderbolt
+c7:00.6 USB controller [0c03]: Advanced Micro Devices, Inc. [AMD] Device [1022:151d] (prog-if 40 [USB4 Host Interface])
+	Subsystem: ASUSTeK Computer Inc. Device [1043:20af]
+	Kernel driver in use: thunderbolt

@@ -80,6 +80,10 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
+- **`4.0.1-DEV4` — hardware detection is tested against nine recorded machines.** **Before:** the CPU, GPU and device checks had only been run on the maintainer's own machine, and on made-up input in the tests. **Now:** the tests replay what real machines printed, from Zen 2 to Zen 5, Intel, hybrid graphics and two aarch64 servers, and check what sysforge concludes for each. `tools/add_host.py` turns a user's report into another one. It found `4.0.1-B23`. This covers detection only: nothing has been built on that hardware.
+
+---
+
 - **`4.0.1-DEV7` — dev scripts pass shellcheck 0.12.0.** **Before:** shellcheck 0.12.0 (now in the Arch repos CI installs from) added SC2337 and SC2336, which failed the `lint` gate on six `cmd | grep -q` pipes in `tools/dev_install.sh`, `tools/preflight.sh` and `tools/release.sh`, and on a `cp -r` in `tools/e2e/lib.sh`. Under `pipefail`, `grep -q` can exit before the command feeding it is done, and that command's SIGPIPE then turns a match into a failure, so `release.sh` could decide a tag already on the remote was missing. **Now:** each check feeds `grep -q` from a here-string or a process substitution, so only grep's exit status counts, and the copy uses `cp -R`.
 
 ## Fixed
@@ -169,3 +173,7 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.0.1-B22` — a sandboxed `-git` build records the commit it built.** **Before:** sysforge read the commit from the source tree on the host, while the sandbox builds in its own. It recorded no commit, or the one an earlier host build had left there, so `update --devel` could not tell from the upstream's latest commit that the package was current and ran its `pkgver()` each time. **Now:** the commit is read from the tree the sandbox built.
+
+---
+
+- **`4.0.1-B23` — a server's management chip is no longer taken for an Intel GPU.** **Before:** sysforge looked for `intel` anywhere in a graphics device's name, so an "Intelligent Management system chip" (Huawei servers) counted as an Intel GPU, and the hardware stage chose Intel's Mesa drivers for it. `doctor` made the same mistake. **Now:** the vendor must appear as a whole word, and `doctor` uses the hardware stage's own check.

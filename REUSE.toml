@@ -33,3 +33,25 @@ path = [
 ]
 SPDX-FileCopyrightText = "2026 Keith Raghubar"
 SPDX-License-Identifier = "MIT"
+
+# Recorded hosts (tests/data/hosts/, 4.0.1-DEV4): what other people's machines
+# printed, trimmed. Each host's `source` file names its origin.
+[[annotations]]
+path = [
+    "tests/data/hosts/asus-px13-hybrid-gpu/lspci",
+    "tests/data/hosts/framework-13-ryzen-7840u/lspci",
+    "tests/data/hosts/huawei-taishan-server/lspci",
+    "tests/data/hosts/intel-alder-lake-laptop/lspci",
+    "tests/data/hosts/thinkpad-t14-ryzen-4750u/lspci",
+]
+SPDX-FileCopyrightText = "Linux Hardware Project (linuxhw) contributors"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+[[annotations]]
+path = [
+    "tests/data/hosts/core-ultra-9-285/cpuinfo",
+    "tests/data/hosts/neoverse-v2/cpuinfo",
+    "tests/data/hosts/ryzen-9-9950x/cpuinfo",
+]
+SPDX-FileCopyrightText = "Archspec project contributors"
+SPDX-License-Identifier = "MIT"
