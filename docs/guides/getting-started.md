@@ -101,7 +101,8 @@ or pass `--no-review`; the [freeze guide](freeze.md) explains the trade-off.
 
 sysforge remembers every package whose build failed and every package it refused at review,
 until it builds. `sysforge state failed` lists them, with the fix sysforge diagnosed when it
-recognised the failure. Once you have dealt with them (reviewed the change, added an override
+recognised the failure. A package skipped because an AUR dependency failed to build is listed
+too, with that dependency named. Once you have dealt with them (reviewed the change, added an override
 in `profiles.toml` or `packages.toml`, installed a missing key), build exactly those again:
 
 ```bash

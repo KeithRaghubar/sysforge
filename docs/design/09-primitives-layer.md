@@ -416,7 +416,7 @@ Recursive AUR dependency resolution. `makepkg --syncdeps` installs missing `depe
 Public API:
 - `resolve_aur_deps(pkgbuild_path, config) -> list[ResolvedDep]` — full recursive resolution for a single package
 - `resolve_aur_deps_batch(pkgbuild_paths, config) -> list[ResolvedDep]` — batch resolution for multiple packages (de-duplicated, single topo-sorted build order)
-- `build_resolved_deps(deps, ...)` — build + install the resolved list in order; shared by every call site. Deps are deduplicated by PKGBUILD path, so two members of one split pkgbase build and install once (`3.5.0-B85`). Lives in `sysforge/build/aur_deps.py` since `3.2.0-F4`. Since `3.4.0-F1` each dependency builds without makepkg `-i` and is then installed by `makepkg_wrapper.install_built_packages` (privilege seam, logged pacman transaction) before the next one builds, including one PKGDEST already holds (AlreadyBuilt), which used to abort the arm
+- `build_resolved_deps(deps, ...)` — build + install the resolved list in order; shared by every call site. Deps are deduplicated by PKGBUILD path, so two members of one split pkgbase build and install once (`3.5.0-B85`). Lives in `sysforge/build/aur_deps.py` since `3.2.0-F4`. Since `3.4.0-F1` each dependency builds without makepkg `-i` and is then installed by `makepkg_wrapper.install_built_packages` (privilege seam, logged pacman transaction) before the next one builds, including one PKGDEST already holds (AlreadyBuilt), which used to abort the arm. The first dependency that fails to build or install ends the chain with `DepBuildError` (§CLI Verb Framework, `prepare_deps`)
 
 Resolution algorithm:
 1. Parse `depends` + `makedepends` from the PKGBUILD.

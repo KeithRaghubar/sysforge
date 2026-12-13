@@ -337,6 +337,17 @@ def test_summary_omits_pgo_staleness_section_when_empty():
     assert "PGO profile staleness:" not in "\n".join(lines)
 
 
+def test_failed_section_gives_the_dependency_reason(monkeypatch):
+    monkeypatch.setenv("NO_COLOR", "1")
+    lines: list[str] = []
+    _print_result_summary(
+        _empty(failed_pkgs=["foo", "bar"], dep_failed={"bar": "needs lib, which failed to build"}),
+        emit=lines.append)
+    joined = "\n".join(lines)
+    assert "bar (needs lib, which failed to build)" in joined
+    assert "foo (" not in joined
+
+
 def test_refused_and_accepted_sections(monkeypatch):
     monkeypatch.setenv("NO_COLOR", "1")
     lines: list[str] = []

@@ -128,6 +128,10 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
+- **`4.0.1-B13` — a target whose AUR dependency failed to build is skipped, named with the dependency that failed.** **Before:** when one AUR dependency of a `build` or `update` failed, the dependencies after it were never built, and every target was started anyway. A target that needed one of them used up its place in the batch and failed later with `target not found`, an error that named the missing package and not the failure behind it. **Now:** each target that needs the failed dependency, directly or through another, or one that was not reached after it, is skipped before the batch starts. Its reason (`needs lib32-libavif, which failed to build`) is printed, shown in the end-of-run summary and kept in `sysforge state failed`, so `sysforge build --failed` retries it. Targets that need none of them build as usual.
+
+---
+
 - **`4.0.1-B15` — a gcc build links with gcc's own default linker on a system whose toolchain is LLVM.** **Before:** once `run toolchain` had installed an LLVM toolchain, every build whose `LDFLAGS` named no linker got `-fuse-ld=lld`, including builds that compile with gcc (a `toolchain = "gcc"` profile, a `[package_compiler_overrides]` row, or the recovery menu's gcc swap). gcc builds lost LTO to that (lld cannot read gcc's LTO objects), and swapping to gcc could not get past a link error only lld reports. The menu still printed `LD=(toolchain default)` for a retry that had linked with lld. **Now:** the lld default applies only when the build's own compiler is clang. A gcc build links with gcc's default linker, with lld-only flags such as `--icf=all` removed, and the recovery menu's `LD=` names the linker in the configuration that attempt ran with. When the linker is the system default, a `-fuse-ld=` in `RUSTFLAGS` is now dropped; it used to be rewritten to `-fuse-ld=ld`, which gcc rejects.
 
 ---
