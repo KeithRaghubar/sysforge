@@ -264,9 +264,10 @@ def build_pass(
             # AND the cached artifact set is still valid. Never active in
             # dry-run (no artifacts to validate or reuse).
             fp: str | None = None
+            inputs: dict = {}
             pkgbase = name
             if reuse_ctx is not None and not options.dry_run:
-                pkgbase, fp = reuse.pkg_fingerprint(
+                pkgbase, fp, inputs = reuse.pkg_fingerprint(
                     reuse_ctx, name, pkgbuild_path, cc, compiler_flags_extra,
                     linker_flags_extra, cmake_llvm_dir, extra,
                     llvm_pgo=llvm_pgo,
@@ -276,12 +277,17 @@ def build_pass(
                     key = build_fingerprint.cache_key(reuse_ctx.pass_id, pkgbase)
                     hit = build_fingerprint.cache_hit(reuse_ctx.cache, key, fp)
                     if hit:
+                        if build_fingerprint.remember_inputs(reuse_ctx.cache, key, inputs):
+                            build_fingerprint.save_cache(reuse_ctx.cache_path, reuse_ctx.cache)
                         _log.ui(
                             f"  [PGO] reusing cached build of {pkgbase} "
                             f"({reuse_ctx.pass_id}): fingerprint match, "
                             f"{len(hit)} artifact(s) on disk; skipping rebuild",
                         )
                         continue  # build skipped; do not consume `first`
+                    _log.info(
+                        f"  [PGO] {pkgbase}: rebuilding, " + build_fingerprint.miss_reason(
+                            reuse_ctx.cache, key, fp, inputs))
 
             root = build_pkg(
                 name,
@@ -317,7 +323,7 @@ def build_pass(
                 search_dirs = ([reuse_ctx.pkgdest] if reuse_ctx.pkgdest else []) + [pkg_dir]
                 key = build_fingerprint.cache_key(reuse_ctx.pass_id, pkgbase)
                 build_fingerprint.record_build(
-                    reuse_ctx.cache, key, fp, search_dirs, members,
+                    reuse_ctx.cache, key, fp, search_dirs, members, inputs,
                 )
                 build_fingerprint.save_cache(reuse_ctx.cache_path, reuse_ctx.cache)
     return fingerprints

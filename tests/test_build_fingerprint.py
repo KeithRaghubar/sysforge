@@ -297,6 +297,67 @@ def test_record_nothing_when_no_artifact(tmp_path):
     assert key not in cache  # nothing cached → nothing to falsely hit later
 
 
+# 4.0.1-F3: a miss says why
+
+_INPUTS = {
+    "pkgbuild_sha": "aaa", "profdata_sha": "ppp",
+    "makedep_versions": {"libffi": "3.8.1-1", "xz": "5.8.4-1", "cmake": "4.0-1"},
+    "staged_dep_fps": {"llvm": "f1"},
+}
+
+
+def _recorded(tmp_path, inputs=_INPUTS):
+    """A one-artifact cache as a later run loads it (through JSON)."""
+    art = _artifact(tmp_path, "llvm")
+    cache: dict = {}
+    key = bf.cache_key("3a", "llvm")
+    bf.record_build(cache, key, "fp1", [tmp_path], ["llvm"], inputs)
+    return json.loads(json.dumps(cache)), key, art
+
+
+def test_miss_reason_names_the_changed_inputs(tmp_path):
+    cache, key, _ = _recorded(tmp_path)
+    now = {**_INPUTS, "profdata_sha": "qqq",
+           "makedep_versions": {"libffi": "3.8.3-1", "cmake": "4.0-1", "ninja": "1.13-1"},
+           "staged_dep_fps": {"llvm": "f2"}}
+    assert bf.miss_reason(cache, key, "fp2", now) == (
+        "inputs changed: makedep_versions (libffi 3.8.1-1 → 3.8.3-1, "
+        "ninja — → 1.13-1, xz 5.8.4-1 → —), profdata_sha, staged_dep_fps (llvm)")
+
+
+def test_miss_reason_without_an_entry(tmp_path):
+    assert bf.miss_reason({}, "k", "fp", _INPUTS) == "no earlier build is recorded"
+
+
+def test_miss_reason_for_an_entry_from_before_inputs_were_kept(tmp_path):
+    cache, key, _ = _recorded(tmp_path, None)
+    assert bf.miss_reason(cache, key, "fp2", _INPUTS) == (
+        "inputs changed (the earlier build did not record which)")
+
+
+def test_miss_reason_when_only_the_schema_moved(tmp_path):
+    cache, key, _ = _recorded(tmp_path)
+    assert bf.miss_reason(cache, key, "fp2", _INPUTS) == (
+        "the fingerprint format changed with a sysforge upgrade")
+
+
+def test_miss_reason_for_a_lost_or_changed_artifact(tmp_path):
+    cache, key, art = _recorded(tmp_path)
+    art.write_bytes(b"something else entirely, and longer")
+    assert bf.miss_reason(cache, key, "fp1", _INPUTS) == (
+        f"{art.name} changed since it was recorded")
+    art.unlink()
+    assert bf.miss_reason(cache, key, "fp1", _INPUTS) == f"{art.name} is gone"
+
+
+def test_remember_inputs_fills_an_old_entry_once(tmp_path):
+    cache, key, _ = _recorded(tmp_path, None)
+    assert bf.remember_inputs(cache, key, _INPUTS) is True
+    assert bf.remember_inputs(cache, key, _INPUTS) is False
+    assert "profdata_sha" in bf.miss_reason(
+        cache, key, "fp2", {**_INPUTS, "profdata_sha": "new"})
+
+
 def test_version_anchor_avoids_sibling_swallow(tmp_path):
     """The 'llvm' glob must not pick up the 'llvm-libs' sibling artifact."""
     _artifact(tmp_path, "llvm")

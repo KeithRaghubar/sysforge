@@ -242,6 +242,9 @@ Best practices:
   ```
   Build tools such as cmake still need their exact version. The plan's `reuse:` line shows
   the mode, and switching it rebuilds the final pass once.
+- **To see why a package was rebuilt** instead of reused, run with `-vv`. The line names what
+  changed since the recorded build, such as
+  `llvm: rebuilding, inputs changed: makedep_versions (libffi 3.8.1-1 → 3.8.3-1)`.
 - **Other LLVM packages are replaced too.** The repos build clang, lld, lldb, libclc and the
   rest from one `llvm` package, so the toolchain build produces all of them. SysForge
   installs the ones you configured plus any of the others you already have (lldb, for

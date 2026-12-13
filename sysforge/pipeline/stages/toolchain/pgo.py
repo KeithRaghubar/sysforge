@@ -931,7 +931,7 @@ def build_llvm_pgo_inner(
         # is not a Pass-4 build input — exclude it from makedep_versions (2.5.1-B2).
         _build_set_names = frozenset(all_pass3)
 
-        def _mk_reuse_ctx(pass_id: str, staged_dep_fps: list[str]) -> reuse.ReuseCtx:
+        def _mk_reuse_ctx(pass_id: str, staged_dep_fps: dict[str, str]) -> reuse.ReuseCtx:
             return reuse.ReuseCtx(
                 pass_id=pass_id,
                 cache=reuse_cache,
@@ -999,7 +999,7 @@ def build_llvm_pgo_inner(
                 staged_deps=True,
                 toolchain_variant="pgo_llvm",
                 owner_stage="toolchain",
-                reuse_ctx=_mk_reuse_ctx("build-pgo", []),
+                reuse_ctx=_mk_reuse_ctx("build-pgo", {}),
                 tick=tick4,
                 build_roots=roots_4a,
                 # Man pages only with [toolchain] build_docs (4.0.0-F3); the
@@ -1077,7 +1077,7 @@ def build_llvm_pgo_inner(
                     toolchain_variant="pgo_llvm",
                     owner_stage="toolchain",
                     cmake_llvm_dir=f"{staging3}/usr/lib/cmake/llvm",
-                    reuse_ctx=_mk_reuse_ctx("build-nonpgo", sorted(pgo_fps.values())),
+                    reuse_ctx=_mk_reuse_ctx("build-nonpgo", pgo_fps),
                     tick=tick4,
                 )
                 # Verify the split actually held: clang/lld must have linked the
@@ -1112,9 +1112,7 @@ def build_llvm_pgo_inner(
                     toolchain_variant="pgo_llvm",
                     owner_stage="toolchain",
                     cmake_llvm_dir=f"{staging3}/usr/lib/cmake/llvm",
-                    reuse_ctx=_mk_reuse_ctx(
-                        "build-lib32", sorted([*pgo_fps.values(), *nonpgo_fps.values()]),
-                    ),
+                    reuse_ctx=_mk_reuse_ctx("build-lib32", {**pgo_fps, **nonpgo_fps}),
                     tick=tick4,
                 )
                 profdata.assert_pass_links_shipped_libllvm(

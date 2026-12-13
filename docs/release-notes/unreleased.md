@@ -56,6 +56,10 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
+- **`4.0.1-F3` — with build reuse on, `run toolchain` says why a package is rebuilt.** **Before:** with `--reuse-built` (or `reuse_unchanged = true`), a package of the final pass whose inputs had changed was rebuilt without a reason. A minor libffi or xz update could cost a full LLVM build, and finding that out took reading pacman's log. **Now:** `-vv` shows a line per rebuilt package naming what changed since the recorded build, with old and new versions for build dependencies (`llvm: rebuilding, inputs changed: makedep_versions (libffi 3.8.1-1 → 3.8.3-1, xz 5.8.4-1 → 5.8.5-1)`), or saying that no earlier build is recorded or that a built package is gone or was changed. Existing records stay valid. One made before this release can only say that its inputs changed, until a run reuses it and fills in the details.
+
+---
+
 - **`4.0.1-F4` — `toolchain.toml reuse_dep_match` chooses strict or loose dependency matching for Pass-4 reuse.** **Before:** with `reuse_unchanged`, a cached Pass-4 build was reused only when every external build dependency was at its exact `pkgver-pkgrel`, so a patch release of a library llvm links (libffi 3.8.1-1 → 3.8.3-1, xz 5.8.4-1 → 5.8.5-1) re-optimized llvm. **Now:** the new key `reuse_dep_match` takes `"strict"` (the default, unchanged behaviour) or `"loose"`, which compares a dependency that provides shared libraries by those sonames (`libffi.so=8-64`), so a release that keeps them still reuses the build, while a dependency that provides none (cmake, ninja) keeps its exact version. An unknown value warns and uses `"strict"`. The plan's `reuse:` line names the mode, and changing it rebuilds Pass 4 once.
 
 ---

@@ -187,7 +187,7 @@ def _reuse_ctx(tmp_path, *, pass_id="build-pgo", consult=False, config_digest="d
         profdata_sha=profdata_sha,
         pkgdest=None,  # search the per-package build dir
         consult=consult,
-        staged_dep_fps=staged_dep_fps or [],
+        staged_dep_fps=staged_dep_fps or {},
     )
 
 def _fake_clang(path: Path, version_line: str, filler: str = "") -> str:
