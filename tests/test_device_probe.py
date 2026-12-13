@@ -5,6 +5,7 @@ trees; the module→config table and modalias matching are exercised against
 a trimmed modules.alias sample.
 """
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -156,6 +157,26 @@ def test_enumerate_unbound_audio(tmp_path, monkeypatch):
     assert d.driver is None
     assert d.expected_modules == ["snd_hda_intel"]
     assert d.suggested_kconfig == ["CONFIG_SND_HDA_INTEL"]
+
+
+def test_enumerate_names_a_device_from_lspci(tmp_path, monkeypatch):
+    """4.0.1-B19: sysfs addresses carry the PCI domain and bare lspci's do not,
+    so no device ever got its name. Every other test here stubs the lookup."""
+    bus_root = tmp_path / "bus"
+    _make_pci_device(bus_root, "0000:0d:00.4", _AMD_HDA, "0x040300")
+    monkeypatch.setattr(dp, "_SYS_BUS", bus_root)
+    monkeypatch.setattr(dp, "find_reference_modules_dir", lambda: None)
+
+    def lspci(cmd):
+        domain = "0000:" if any(a.startswith("-") and "D" in a for a in cmd[1:]) else ""
+        return subprocess.CompletedProcess(cmd, 0, (
+            f'{domain}0d:00.4 "Audio device" "Advanced Micro Devices, Inc. [AMD]" '
+            '"Starship/Matisse HD Audio Controller" "ASUSTeK Computer Inc." "Device 87c4"\n'), "")
+
+    monkeypatch.setattr(dp, "_run", lspci)
+    [dev] = dp.enumerate_devices(buses=("pci",))
+    assert dev.description == (
+        "Advanced Micro Devices, Inc. [AMD] Starship/Matisse HD Audio Controller")
 
 
 def test_enumerate_bound_device_has_driver(tmp_path, monkeypatch):

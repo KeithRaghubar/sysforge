@@ -145,3 +145,7 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.0.1-B18` — `update --devel` reports a `-git` package current when its upstream has the installed commit, however long the hash is spelled.** **Before:** git abbreviates a commit hash to as many characters as its clone needs, so the clone `update --devel` resolves in could spell the installed commit one character longer than the clone that built it (`r6.ga534022` against `r6.ga5340222`). vercmp reads the longer hash as a bigger number, so the package was planned as `NEEDS_REBUILD` for a commit it already ran, and rebuilt (or refused at review) on every run. **Now:** a resolved version that differs from the installed one only in a hash's length (one a prefix of the other, every other part equal) is the installed version, reported `UP_TO_DATE` and not rebuilt.
+
+---
+
+- **`4.0.1-B19` — a device without a driver is named by its maker and model.** **Before:** the hardware check looked PCI device names up by an address without the PCI domain (`0d:00.4`), while the kernel's addresses carry it (`0000:0d:00.4`), so no name was ever found. `sysforge doctor` and `hardware_profile.toml` showed each PCI device as its raw ID string (`pci:v00001022d00001487sv…`). **Now:** they show the name (`Advanced Micro Devices, Inc. [AMD] Starship/Matisse HD Audio Controller`).
