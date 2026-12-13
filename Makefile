@@ -9,7 +9,7 @@
         release-vm-stable release-vm-git release-pr release-merge release-aur release-aur-stable release-aur-git \
         release-setup \
         vm-deps vm-image vm-boot vm-boot-gui vm-snapshot vm-loadvm vm-iso vm-monitor vm-console vm-savevm vm-snapshots vm-ssh vm-ssh-builder vm-stop vm-clean \
-        vm-pkg-stable vm-pkg-git vm-pkg-all vm-install-stable vm-install-git vm-smoke vm-test \
+        vm-pkg-stable vm-pkg-git vm-pkg-all vm-install-stable vm-install-git vm-smoke vm-test vm-e2e \
         container-build container-smoke container-smoke-cachyos container-shell container-clean e2e e2e-coverage \
         ci-local
 
@@ -437,7 +437,7 @@ release-coverage-restamp: ## Stage 3: re-stamp the coverage floor at the current
 release-container: ## Stage 4a: build the package, then both container smokes
 	@$(RELEASE_STEP) container
 
-release-vm-stable: ## Stage 4b: boot the VM, vm-test, stop it
+release-vm-stable: ## Stage 4b: vm-test, then vm-e2e, each on a fresh boot of the VM
 	@$(RELEASE_STEP) vm-stable
 
 release-vm-git: ## Stage 4b: both flavors and the stable->git swap in the VM
@@ -675,6 +675,12 @@ vm-smoke: ## Run the post-install smoke checks in the VM
 	./tools/smoke.sh
 
 vm-test: vm-pkg-stable vm-install-stable vm-smoke ## Build, install and smoke-test in the VM
+
+# The end-to-end scenarios that need a booted system (the build sandbox,
+# 3.5.0-DEV29): `make e2e` skips them, since a container cannot start
+# systemd-nspawn. Boot with vm-snapshot: the run provisions the VM.
+vm-e2e: ## Run the end-to-end scenarios a container cannot, in the VM (SCENARIO=)
+	bash tools/vm/e2e.sh $(SCENARIO)
 
 # ---------------------------------------------------------------------------
 # Container tier (2.6.1-F2)

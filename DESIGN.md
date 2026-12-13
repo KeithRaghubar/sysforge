@@ -4299,7 +4299,10 @@ does not (`_RELEASE_GATE_EXEMPT`: minutes long, podman, and four networked scena
 deterministic). CI runs the same scenarios in an `e2e` job of its own, directly in the job's
 container (`make e2e E2E_HERE=1`), listed in the Makefile's `CI_JOBS` beside `GATES`. A scenario
 marked `xfail: <ID>` fails until that item is fixed and reports `XFAIL`; once it passes it fails
-the run, so the marker comes off with the fix. Every command in `tests/data/surface.json` is run by a scenario or
+the run, so the marker comes off with the fix. A scenario marked `needs: systemd` reports `SKIP` in a
+container and runs in the VM with `make vm-e2e` (`3.5.0-DEV29`): `48-sandbox` turns the build sandbox
+on, and `makechrootpkg` needs a `systemd-nspawn` that an unprivileged container cannot start. The
+release checklist runs it beside `make vm-test`. Every command in `tests/data/surface.json` is run by a scenario or
 listed, with its reason, in `tools/e2e/uncovered.toml` (`3.5.0-DEV23`); `tools/e2e_coverage.py`
 does the comparison, `tests/test_e2e_coverage.py` fails the suite on a command in neither set or
 a listing a scenario has made redundant, and `make e2e-coverage` prints both.
@@ -4326,6 +4329,7 @@ the same assumption the bug broke:
 | root versus the user, group membership, sudo | `make e2e` scenario |
 | state one command leaves for the next (sentinels, `build_state.toml`, the local repo) | `make e2e` scenario |
 | a real terminal (prompts, progress, line discipline) | `make e2e` (prompts answered by `tools/e2e/answer.py`) or the terminal-replay tests (`3.5.0-DEV22`) |
+| a build inside the sandbox (the chroot, its local repo) | `make vm-e2e`: a container cannot start it |
 | what the live repos or mirrors hold (a package split, rename or file move; a stale sync DB) | `make test-live` |
 | nothing: logic inside a seam the unit tests exercise for real | unit tests only |
 

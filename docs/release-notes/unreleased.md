@@ -68,6 +68,10 @@ https://keepachangelog.com/en/1.1.0/
 
 ## Changed
 
+- **`3.5.0-DEV29` — the build sandbox is tested end to end, in the VM.** **Before:** no end-to-end scenario turned `[security] sandbox_builds` on, because a container cannot start the sandbox, so its bugs showed up only in use. **Now:** `make vm-e2e` runs the new `48-sandbox` scenario in the test VM: a plain build, one that needs another sysforge build from the local repo, a `-git` build and an AUR build, each checked to come from the chroot. `make release-vm-stable` includes it, and it found `4.0.1-B21` and `4.0.1-B22`.
+
+---
+
 - **`4.0.1-DEV1` — every multi-line block of the release runbook is one `make` target.** **Before:** the runbook's blocks were pasted into a shell, and pasting Stage 7's `sysforge-git` AUR block broke its `git clone` line in the middle, so it cloned into `/tmp/aur-sysforge-`, and each later `cp` and `cd` failed against a directory that did not exist. **Now:** `tools/release_steps.sh` runs each block as a unit that stops at its first failure, behind `make release-hygiene`, `release-regen`, `release-static`, `release-coverage-restamp`, `release-container`, `release-vm-stable`, `release-vm-git`, `release-pr`, `release-merge`, `release-aur` (or `release-aur-stable` and `release-aur-git`) and `release-setup KEYID=`, and `docs/RELEASE-CHECKLIST.md` names them in place of the pasted commands. The AUR steps clone into a fresh temp dir they remove afterwards, read the version from `pyproject.toml`, refuse a `PKGBUILD` or gitignored `.SRCINFO` that is not at it, and push nothing on a second run. The checks that each have their own checklist box (`ci-local`, `coverage-ratchet` and `audit`, and the two container smokes) all run and are reported one per line, with a smoke's exit `3` shown as an unavailable harness, which `make`'s own exit `2` would hide. The VM steps stop the VM even when a test fails. The release script's closing message names the Stage 7 targets.
 
 ---

@@ -1,0 +1,18 @@
+# A package whose build runs e2e-hello, a package only sysforge builds: no repo
+# has it, so a clean chroot can install it only from sysforge's local repo
+# (3.5.0-DEV29).
+pkgname=e2e-hello-user
+pkgver=1.0
+pkgrel=1
+pkgdesc="sysforge end-to-end test package that needs e2e-hello to build"
+arch=('any')
+license=('MIT')
+depends=('e2e-hello')
+
+build() {
+    e2e-hello >greeting
+}
+
+package() {
+    install -Dm644 greeting "$pkgdir/usr/share/e2e-hello-user/greeting"
+}

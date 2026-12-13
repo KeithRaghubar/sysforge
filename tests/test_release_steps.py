@@ -203,6 +203,14 @@ def test_vm_stable_stops_the_vm_even_when_the_test_fails(scaffold):
     assert _targets(scaffold) == ["vm-snapshot", "vm-test", "vm-stop"]
 
 
+def test_vm_stable_runs_the_sandbox_scenario_on_a_boot_of_its_own(scaffold):
+    """3.5.0-DEV29: it starts from a system with no sysforge on it."""
+    res = _run(scaffold, "vm-stable")
+    assert res.returncode == 0, res.stderr
+    assert _targets(scaffold) == ["vm-snapshot", "vm-test", "vm-stop",
+                                  "vm-snapshot", "vm-e2e", "vm-stop"]
+
+
 def test_vm_git_swaps_flavors_in_order(scaffold):
     res = _run(scaffold, "vm-git")
     assert res.returncode == 0, res.stderr

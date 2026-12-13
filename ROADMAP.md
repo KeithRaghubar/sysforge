@@ -113,7 +113,6 @@ canonical ordering.
 | ID | Item | Priority | Effort | Bump |
 |----|------|----------|--------|------|
 | `4.0.1-DEV4` | a corpus of recorded hosts runs hardware detection for the CPUs, GPUs and architectures the maintainer does not own | med | medium | patch |
-| `3.5.0-DEV29` | the build sandbox end to end, in the VM tier | med | large | patch |
 | `4.0.0-B20` | the PGO pass plan still describes, and falls back for, the split llvm layout | low | small | patch |
 | `4.0.1-B8` | the run commands follow the packages.toml [build] defaults for cache_report and persist_log | low | small | patch |
 | `4.0.1-B11` | the stage change summary reports a reinstall at the same version and size | low | small | patch |
@@ -269,19 +268,6 @@ canonical ordering.
   "state one command leaves for the next" (§Release Process).
   *Priority: low · Effort: medium · Bump: patch* — hours long and run by hand, so a release
   checklist item; it catches a chain the CI scenario can only stand in for.
-
----
-
-- **`3.5.0-DEV29` — the build sandbox end to end, in the VM tier.** `[security] sandbox_builds = true`
-  (clean chroot, local repo) is how every build on the maintainer's system runs, about ten 3.5.0
-  fixes were sandbox bugs, and no scenario enables it. It cannot run in the container tier:
-  `makechrootpkg` needs `systemd-nspawn`, which an unprivileged podman or Actions container cannot
-  start. The VM has full systemd, so the e2e scenarios gain a sandbox mode run there
-  (`tools/e2e/run.sh --here` inside the VM, with `sandbox_builds` on): at least an AUR build, a build
-  whose dependency is a sysforge build served from the local repo, and a `-git` build, asserting the
-  package came out of the chroot and that `build_state.toml` records the sandbox toolchain. A
-  release-checklist step, beside `make vm-test`.
-  *Priority: med · Effort: large · Bump: patch* — the default build path on the maintainer's system is untested end to end, but it needs VM plumbing.
 
 ---
 

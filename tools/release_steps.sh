@@ -14,7 +14,7 @@
 #   static            Stage 3: ci-local, coverage-ratchet, audit (each reported)
 #   coverage-restamp  Stage 3: re-stamp the coverage floor with the current suite size
 #   container         Stage 4a: build the package, then both container smokes
-#   vm-stable         Stage 4b: boot, vm-test, stop
+#   vm-stable         Stage 4b: boot, vm-test, stop; boot, vm-e2e, stop
 #   vm-git            Stage 4b: boot, both flavors, the stable -> git swap, stop
 #   pr                Stage 7: push release/vX.Y.Z and open the release PR
 #   merge             Stage 7: merge it with a merge commit, update main, check the tag is on it
@@ -142,6 +142,8 @@ case "$step" in
         ;;
     vm-stable)
         with_vm vm-test
+        # A boot of its own: it starts from a system with no sysforge on it.
+        with_vm vm-e2e
         ;;
     vm-git)
         with_vm vm-pkg-all vm-install-stable vm-smoke vm-install-git vm-smoke
