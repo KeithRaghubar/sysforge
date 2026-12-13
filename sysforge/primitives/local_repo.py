@@ -161,8 +161,10 @@ def sync(state_dir, pkgdest) -> SyncResult:
     # missing-artifact wording are the only consumers.
     source_built: set | None = None
     foreign: set | None = None
+    build_dirs = {} if pkgdest else _sandbox.recorded_build_dirs(state_dir)
     for name in sorted(host_only):
-        art = _sandbox.installed_artifact(name, pkgdest) if pkgdest else None
+        where = pkgdest or build_dirs.get(name)
+        art = _sandbox.installed_artifact(name, where)
         if art is None:
             if source_built is None:
                 source_built = _sandbox.source_built_packages(state_dir)
@@ -194,7 +196,7 @@ def sync(state_dir, pkgdest) -> SyncResult:
                           f"{_sandbox.unbuildable_foreign_hint([name])}")
             else:
                 _log.warn(f"local repo: no built artifact for installed {name} in "
-                          f"{pkgdest}; the container will use the repo version")
+                          f"{where or 'PKGDEST, which is unset'}; the container will use the repo version")
             continue
         desired[name] = art
 

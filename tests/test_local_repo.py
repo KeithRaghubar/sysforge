@@ -123,6 +123,28 @@ def test_unchanged_set_runs_no_tool(tmp_path):
     assert tools.calls == [] and res.added == res.removed == []
 
 
+def test_without_pkgdest_a_package_is_published_from_where_it_was_built(tmp_path):
+    """4.0.1-B21: Arch ships no PKGDEST, so makepkg leaves a package beside its
+    PKGBUILD. Nothing was published, and a build needing one could not start."""
+    from sysforge.primitives.build_state import BuildState
+    built = tmp_path / "src" / "a"
+    _pkg(built, "a", "1-1")
+    _pkg(built, "a", "2-1")  # built later, not installed
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "build_state.toml").write_text(
+        f'[a]\npkgver = "2"\nbuild_mode = "source_built"\npkgbuild_dir = "{built}"\n')
+    assert BuildState(state).get("a")
+    with patch.object(bs, "host_only_packages", return_value={"a"}), \
+            patch("sysforge.primitives.local_repo.pacman.get_installed_version",
+                  side_effect={"a": "1-1"}.get), \
+            patch("sysforge.primitives.local_repo.run.run_or_raise",
+                  side_effect=FakeRepoTools()):
+        res = lr.sync(state, None)
+    assert res.added == ["a"] and res.missing == []
+    assert lr._read_db(lr.db_path(state))["a"][0] == "1-1"
+
+
 def test_pruned_installed_artifact_warns_and_continues(tmp_path, caplog):
     res, _ = _sync(tmp_path, {"gone": "1-1"})
     assert res.missing == ["gone"]

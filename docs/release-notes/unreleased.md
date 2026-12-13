@@ -157,3 +157,7 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.0.1-B20` — the change summary lists what `run toolchain` and `run kernel` installed.** **Before:** with `pyalpm` installed, as the Arch packages do, sysforge read the package database once and kept that copy until it exited. Anything it asked after its own install got the answer from before it: the summary ended with `no package changes (nothing to apply)` right after pacman replaced the toolchain. **Now:** the database is read again once a pacman transaction has changed it, and the summary lists the packages with their old and new versions and sizes. A reinstall at the same version and the same size is still left out.
+
+---
+
+- **`4.0.1-B21` — a sandboxed build finds the packages you built when `PKGDEST` is unset.** **Before:** sysforge looked for your built packages only in `PKGDEST`, which Arch leaves unset, so makepkg keeps each package beside its PKGBUILD. Nothing was published to the sandbox's local repo: a build that needed one of your packages stopped with `target not found`, one that a repo also carries silently got the repo's build, and the warning said to build a package that was already built. **Now:** without `PKGDEST`, the package is taken from the directory it was built in, at the version installed.

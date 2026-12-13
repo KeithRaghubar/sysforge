@@ -75,6 +75,7 @@ Public API:
     check_install_set(policy, install_pkgs, sync_dbs) -> None  (raises SandboxUnavailable)
     toolchain_packages(exports, conf_path) -> set
     installed_artifact(name, search_dir) -> Path | None
+    recorded_build_dirs(state_dir) -> dict[str, Path]
     cached_repo_artifact(name) -> Path | None     (foreign, never-built names only)
     unbuildable_foreign_hint(names) -> str
     host_only_packages(state_dir) -> set
@@ -1173,22 +1174,39 @@ def _source_built_packages(state_dir) -> set:
     *files*, one per pkgname. Unreadable state degrades to "nothing is
     source-built", which costs fidelity rather than correctness.
     """
-    from sysforge.primitives.build_state import BUILD_MODE_PACMAN, BuildState
+    from sysforge.primitives.build_state import BUILD_MODE_PACMAN
+
+    return {
+        name for name, entry in _recorded_packages(state_dir).items()
+        if (entry or {}).get("build_mode") != BUILD_MODE_PACMAN
+    }
+
+
+def _recorded_packages(state_dir) -> dict:
+    """``build_state.toml``'s packages, or ``{}`` when it cannot be read."""
+    from sysforge.primitives.build_state import BuildState
 
     if state_dir is None:
         # Resolved here so a caller several layers up that forgets to thread the
         # value does not silently degrade injection to "nothing is
         # source-built". Read-only, so never provisioned (3.5.0-B142).
         state_dir = paths.resolve_state_dir(None, provision=False)[0]
-
     try:
-        packages = BuildState(state_dir).all_packages()
+        return BuildState(state_dir).all_packages()
     except Exception:
-        return set()
-    return {
-        name for name, entry in packages.items()
-        if (entry or {}).get("build_mode") != BUILD_MODE_PACMAN
-    }
+        return {}
+
+
+def recorded_build_dirs(state_dir=None) -> dict[str, Path]:
+    """``{pkgname: PKGBUILD directory}`` of every recorded build.
+
+    Where a built package is when ``PKGDEST`` is unset, as on a stock Arch:
+    makepkg leaves it beside its PKGBUILD (4.0.1-B21). Both channels into the
+    container search there then, through :func:`installed_artifact`.
+    """
+    return {name: Path(entry["pkgbuild_dir"])
+            for name, entry in _recorded_packages(state_dir).items()
+            if (entry or {}).get("pkgbuild_dir")}
 
 
 def source_built_packages(state_dir=None) -> set:
@@ -1384,6 +1402,9 @@ def _artifact_pkgname(path: Path) -> str:
 def installed_artifact(name: str, search_dir):
     """The artifact in *search_dir* at the version the host runs, or None.
 
+    *search_dir* is ``PKGDEST`` or, when that is unset, the package's
+    :func:`recorded_build_dirs` entry; None finds nothing.
+
     One reader for both consumers of "which build does the host run": the
     ``-I`` closure (3.1.0-F9) and the local repo (3.1.0-F10). Never the newest
     artifact — *search_dir* is a long-lived archive of every build (3.1.0-B1).
@@ -1437,8 +1458,8 @@ def unbuildable_foreign_hint(names) -> str:
     """
     names = sorted(names)
     return (f"no stock repo carries {', '.join(names)}, and no build of "
-            f"{'it' if len(names) == 1 else 'them'} is in PKGDEST, the local "
-            f"repo or the pacman cache; build {'it' if len(names) == 1 else 'them'} "
+            f"{'it' if len(names) == 1 else 'them'} is in PKGDEST (or, unset, beside "
+            f"its PKGBUILD), the local repo or the pacman cache; build {'it' if len(names) == 1 else 'them'} "
             f"first: sysforge build {' '.join(names)}")
 
 
@@ -1563,7 +1584,7 @@ def resolve_dep_artifacts(pkgbuild_path, *, search_dir, state_dir=None) -> list[
     """
     from sysforge.primitives import pacman
 
-    if not pkgbuild_path or not search_dir:
+    if not pkgbuild_path:
         return []
 
     source_built, foreign = _host_only_split(state_dir)
@@ -1579,6 +1600,7 @@ def resolve_dep_artifacts(pkgbuild_path, *, search_dir, state_dir=None) -> list[
     # *artifact* still warns and continues (one dep, named); losing the whole
     # closure is not that case.
     closure = _dep_closure(pkgbuild_path)
+    build_dirs = {} if search_dir else recorded_build_dirs(state_dir)
     found: list[Path] = []
     unbuildable: list[str] = []
     for name in closure:
@@ -1587,7 +1609,8 @@ def resolve_dep_artifacts(pkgbuild_path, *, search_dir, state_dir=None) -> list[
         version = pacman.get_installed_version(name)
         if not version:
             continue
-        art = installed_artifact(name, search_dir)
+        where = search_dir or build_dirs.get(name)
+        art = installed_artifact(name, where)
         if art is None and name in foreign:
             art = _exact_artifact(name, version, [_local_repo_dir(state_dir)])
             if art is None and name not in source_built:
@@ -1599,7 +1622,8 @@ def resolve_dep_artifacts(pkgbuild_path, *, search_dir, state_dir=None) -> list[
             unbuildable.append(name)
             continue
         _log.warn(
-            f"sandbox: no built artifact for {name} {version} in {search_dir}; "
+            f"sandbox: no built artifact for {name} {version} in "
+            f"{where or 'PKGDEST, which is unset'}; "
             f"the container will use the repo version instead, which may "
             f"not match what this host runs"
         )
@@ -1695,6 +1719,7 @@ def install_args(pkgbuild_path=None, *, search_dir=None,
     graph = pacman.get_all_package_depends() if host_only else {}
     toolchain_closure: set = set()
     if host_only and pkgs:
+        build_dirs = {} if search_dir else recorded_build_dirs(state_dir)
         queue = sorted(pkgs)
         while queue:
             name = _strip_version(queue.pop())
@@ -1702,8 +1727,8 @@ def install_args(pkgbuild_path=None, *, search_dir=None,
                 continue
             toolchain_closure.add(name)
             queue.extend(graph.get(name, []))
-            if name in host_only and search_dir:
-                art = installed_artifact(name, search_dir)
+            if name in host_only:
+                art = installed_artifact(name, search_dir or build_dirs.get(name))
                 if art is not None and art not in resolved:
                     resolved.append(art)
 

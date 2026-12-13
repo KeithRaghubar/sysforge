@@ -1246,6 +1246,20 @@ def test_resolver_injects_a_source_built_direct_dep(tmp_path):
     assert [p.name for p in got] == ["libfoo-1.0.0-1-x86_64.pkg.tar.zst"]
 
 
+def test_resolver_without_pkgdest_looks_where_the_dep_was_built(tmp_path):
+    """4.0.1-B21: with PKGDEST unset, the resolver returned no dependency at all."""
+    pb, dest, graph, versions, _ = _dep_fixture(
+        tmp_path,
+        pkgbuild_deps=["libfoo"],
+        installed={"libfoo": ("1.0.0-1", [])},
+        source_built={"libfoo"},
+        artifacts=["libfoo-1.0.0-1-x86_64.pkg.tar.zst"],
+    )
+    with patch.object(bs, "recorded_build_dirs", return_value={"libfoo": dest}):
+        got = _resolve(pb, None, graph, versions, {"libfoo"}, ["libfoo"])
+    assert got == [dest / "libfoo-1.0.0-1-x86_64.pkg.tar.zst"]
+
+
 def test_resolver_skips_repo_packages(tmp_path):
     """A dep pacman installed is resolvable inside the container already;
     injecting it would copy the whole repo set into every build."""

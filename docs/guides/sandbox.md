@@ -20,7 +20,9 @@ sandbox_builds = true
 sandbox_chroot_dir = "~/chroot"
 ```
 
-Builds then run through `makechrootpkg`; artifacts still land in your usual `PKGDEST`.
+Builds then run through `makechrootpkg`; artifacts still land in your usual `PKGDEST`, or beside the
+PKGBUILD when you have not set one. Keep them there: a later sandboxed build that depends on one
+takes it from that place.
 Freezing gates what code comes *in* ([freeze guide](freeze.md)), sandboxing gates what a build
 can *reach*. They are independent and can be used together. A single profile can override the
 switch either way with `sandbox_builds` in `profiles.toml`. For one run, `sysforge build
