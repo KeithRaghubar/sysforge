@@ -123,6 +123,7 @@ canonical ordering.
 | `3.5.0-DEV26` | a release-time run of the real toolchain → kernel chain on real hardware | low | medium | patch |
 | `3.5.0-DEV32` | an end-to-end scenario for package PGO (build --pgo) | low | medium | patch |
 | `4.0.1-DEV5` | the VM boots with a chosen CPU model and disk bus, so the smoke and e2e runs cover CPUs and storage other than the host's | low | medium | patch |
+| `4.0.1-DOC1` | the README shows recordings of the flows that set SysForge apart, not only the Quick start | low | medium | patch |
 | `4.0.1-F6` | a reviewed kernel build gets the progress bar back once the config UI closes | low | medium | patch |
 <!-- END roadmap-table -->
 
@@ -245,6 +246,29 @@ canonical ordering.
   passages that describe the time-only stamp. Unit tier.
   *Priority: low · Effort: small · Bump: patch* — wrong conclusions from a grepped log line are
   cheap to cause and expensive to unwind.
+
+---
+
+### Documentation
+
+- **`4.0.1-DOC1` — the README shows recordings of the flows that set SysForge apart, not only the
+  Quick start.**
+  The README shows one recording, `docs/assets/quickstart.gif`. `drift.gif` (a profile change,
+  `update --dry-run --explain-drift`, then `--rebuild-on-flag-drift`) already exists but is only
+  embedded in `docs/guides/drift.md`, so a reader of the front page never sees the drift
+  rebuild, which is the clearest thing SysForge does that a plain AUR helper does not. Show
+  `drift.gif` in the README next to its guide link. Then add vhs tapes under `docs/assets/`,
+  rendered by `make demo-gif` in the `tools/demo/` container like the existing three, for other
+  distinctive flows that finish in about a minute and give the same output on every run. Candidates:
+  `sysforge log`/`state` explaining what a package was built with and why `update` would or
+  would not rebuild it, and a sandboxed build (only if `makechrootpkg` can run inside the demo
+  container). Package PGO, kernel AutoFDO/Propeller and toolchain BOLT stay out, because a real
+  run takes minutes to hours and needs a workload, so a recording would have to fake or cut it.
+  Each new GIF gets alt text that describes the commands and what they show, like the existing
+  ones.
+  *Priority: low · Effort: medium · Bump: patch* — the recording infrastructure exists
+  (`3.5.0-DEV19`); what's missing is front-page visibility for the distinctive flows, plus one
+  or two new tapes.
 
 ---
 
