@@ -209,7 +209,9 @@ would make the two flavors test different code.
 ```bash
 make release-vm-stable  # vm-snapshot (ephemeral boot, writes discarded), vm-test
                         # (= vm-pkg-stable + vm-install-stable + vm-smoke), then vm-stop,
-                        # which runs even when the test fails
+                        # which runs even when the test fails; then a second boot for
+                        # vm-e2e, the build sandbox end to end (`make e2e` above
+                        # reports it as SKIP: a container cannot run it)
 ```
 
 Also validate the VCS flavor. It uses a different PKGBUILD and source basis, and the two carry a
@@ -221,6 +223,7 @@ make release-vm-git     # vm-snapshot, vm-pkg-all (both flavors), vm-install-sta
 ```
 
 - [ ] `vm-smoke` passes on the `stable` flavor
+- [ ] `vm-e2e` reports `PASS   48-sandbox`
 - [ ] `vm-smoke` passes on the `git` flavor
 - [ ] the stable/git conflict pair swapped cleanly (the install step fails otherwise)
 - [ ] the smoked VM reports the current `pyproject.toml` version, not an older build

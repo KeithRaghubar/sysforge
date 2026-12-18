@@ -69,6 +69,14 @@ def test_comment_block_is_not_an_entry():
     assert cs.derive_bump(text)[0] == "patch"
 
 
+def test_evidence_line_counts_the_comment_block():
+    """The evidence names the entry's line in the file as written, so the
+    instruction comment above it still counts toward the line number."""
+    text = ("# sysforge (unreleased)\n\n<!--\nsections: Added, Changed,\n"
+            "Removed, Fixed\n-->\n\n## Fixed\n\n- a bug (2.6.1-B1).\n")
+    assert cs.derive_bump(text) == ("patch", "## Fixed, line 10")
+
+
 def _synthetic_repo(tmp_path, accumulator: str, removed_in: str = "3.0.0"):
     """A tree with one compat record and a controllable accumulator."""
     (tmp_path / "sysforge" / "primitives").mkdir(parents=True)

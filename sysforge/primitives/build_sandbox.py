@@ -82,9 +82,10 @@ Public API:
     needs_repo_rust(pkgbuild_path) -> bool
     needs_multilib(pkgbuild_path) -> bool
     fetch_repo_packages(names, why) -> list[Path]     (raises SandboxUnavailable)
-    COPY_NAME; SandboxProvenance(cc_name, copy_identity)
+    COPY_NAME; SandboxProvenance(cc_name, copy_identity, build_dir)
     set_provenance(p) / take_provenance() / clear_provenance()
     copy_compiler(policy, cc_name) -> Path
+    copy_build_dir(policy) -> Path
     recorded_toolchain(prov, host_variant, host_fingerprint) -> (variant, fingerprint)
     resolve_dep_artifacts(pkgbuild, search_dir, state_dir) -> list[Path]
                                                   (raises SandboxUnavailable)
@@ -1384,16 +1385,23 @@ def _artifact_pkgname(path: Path) -> str:
 def installed_artifact(name: str, search_dir):
     """The artifact in *search_dir* at the version the host runs, or None.
 
+    *search_dir* is ``PKGDEST``. When that is unset the file is beside its
+    PKGBUILD, where the package's own sandboxed build can write, so only the
+    one recorded at install time counts, unchanged (4.0.1-B21).
+
     One reader for both consumers of "which build does the host run": the
     ``-I`` closure (3.1.0-F9) and the local repo (3.1.0-F10). Never the newest
     artifact — *search_dir* is a long-lived archive of every build (3.1.0-B1).
     """
-    from sysforge.primitives import pacman
+    from sysforge.primitives import installed_artifacts, pacman
 
     version = pacman.get_installed_version(name)
     if not version:
         return None
-    return _exact_artifact(name, version, [search_dir])
+    if search_dir:
+        return _exact_artifact(name, version, [search_dir])
+    art = installed_artifacts.lookup(name)
+    return art if art is not None and art.name.startswith(f"{name}-{version}-") else None
 
 
 def _exact_artifact(name: str, version: str, dirs) -> Path | None:
@@ -1436,10 +1444,10 @@ def unbuildable_foreign_hint(names) -> str:
     One wording for the resolver's refusal and the local repo's warning.
     """
     names = sorted(names)
+    them = "it" if len(names) == 1 else "them"
     return (f"no stock repo carries {', '.join(names)}, and no build of "
-            f"{'it' if len(names) == 1 else 'them'} is in PKGDEST, the local "
-            f"repo or the pacman cache; build {'it' if len(names) == 1 else 'them'} "
-            f"first: sysforge build {' '.join(names)}")
+            f"{them} is in PKGDEST (or, unset, beside its PKGBUILD), the local repo "
+            f"or the pacman cache; build {them} first: sysforge build {' '.join(names)}")
 
 
 def _session_relations() -> tuple[dict, dict]:
@@ -1563,7 +1571,7 @@ def resolve_dep_artifacts(pkgbuild_path, *, search_dir, state_dir=None) -> list[
     """
     from sysforge.primitives import pacman
 
-    if not pkgbuild_path or not search_dir:
+    if not pkgbuild_path:
         return []
 
     source_built, foreign = _host_only_split(state_dir)
@@ -1599,7 +1607,8 @@ def resolve_dep_artifacts(pkgbuild_path, *, search_dir, state_dir=None) -> list[
             unbuildable.append(name)
             continue
         _log.warn(
-            f"sandbox: no built artifact for {name} {version} in {search_dir}; "
+            f"sandbox: no built artifact for {name} {version} in "
+            f"{search_dir or 'the directory it was built in'}; "
             f"the container will use the repo version instead, which may "
             f"not match what this host runs"
         )
@@ -1702,7 +1711,7 @@ def install_args(pkgbuild_path=None, *, search_dir=None,
                 continue
             toolchain_closure.add(name)
             queue.extend(graph.get(name, []))
-            if name in host_only and search_dir:
+            if name in host_only:
                 art = installed_artifact(name, search_dir)
                 if art is not None and art not in resolved:
                     resolved.append(art)
@@ -1853,6 +1862,9 @@ class SandboxProvenance:
 
     cc_name: str
     copy_identity: str
+    # Where the container built: the working copy's BUILDDIR, holding
+    # ``<pkgbase>/src`` until the next build resets the copy.
+    build_dir: Path | None = None
 
 
 _provenance: SandboxProvenance | None = None
@@ -1878,6 +1890,11 @@ def take_provenance() -> SandboxProvenance | None:
 def clear_provenance() -> None:
     global _provenance
     _provenance = None
+
+
+def copy_build_dir(policy: SandboxPolicy) -> Path:
+    """The container's ``BUILDDIR`` as the host sees it, in the working copy."""
+    return _chroot_dir(policy) / COPY_NAME / _CHROOT_DEST_KEYS["BUILDDIR"].lstrip("/")
 
 
 def copy_compiler(policy: SandboxPolicy, cc_name: str) -> Path:

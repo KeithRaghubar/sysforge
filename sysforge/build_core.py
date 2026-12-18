@@ -141,6 +141,9 @@ class BuildOutcome:
     # 3.2.0-F15: payload-layout findings from this run's builds, for the
     # end-of-run summary (the mid-run warning is -v only).
     layout_findings: list[str] = field(default_factory=list)
+    # 4.0.1-B13: pkgbase -> the failed AUR dependency it needs. These targets
+    # were never started; they are in ``failed_pkgs`` too.
+    dep_failed: dict[str, str] = field(default_factory=dict)
 
 
 def merge_outcomes(first: BuildOutcome, second: BuildOutcome) -> BuildOutcome:
@@ -164,6 +167,7 @@ def merge_outcomes(first: BuildOutcome, second: BuildOutcome) -> BuildOutcome:
         phase_records=first.phase_records,
         installed_deps=first.installed_deps + second.installed_deps,
         layout_findings=first.layout_findings + second.layout_findings,
+        dep_failed={**first.dep_failed, **second.dep_failed},
     )
 
 
@@ -304,6 +308,23 @@ def _requirer_closure(deps, seeds: set[str]) -> set[str]:
     return affected
 
 
+def _dep_failure_reasons(deps, err) -> dict[str, str]:
+    """Every name a failed dependency build leaves unbuildable, and why.
+
+    ``deps`` is the whole resolved list: a batch member that is itself missing
+    still links the targets above it to the dependency below.
+    """
+    bad = ", ".join(err.failed)
+    reasons = {}
+    for name in err.unreached:
+        for hit in _requirer_closure(deps, {name}):
+            reasons.setdefault(hit, f"needs {name}, not built because {bad} failed to build")
+    # Last, so a name needing both is given the direct cause.
+    reasons.update({name: f"needs {bad}, which failed to build"
+                    for name in _requirer_closure(deps, set(err.failed))})
+    return reasons
+
+
 def prepare_deps(
     pkgbuild_paths: list[Path],
     config: dict,
@@ -320,6 +341,7 @@ def prepare_deps(
     installed_deps_out: list[str] | None = None,
     refused_out: dict[str, str] | None = None,
     accepted_out: list[str] | None = None,
+    dep_failed_out: dict[str, str] | None = None,
 ) -> bool:
     """Pre-install missing repo makedeps, then resolve + build AUR/local deps.
 
@@ -342,9 +364,11 @@ def prepare_deps(
     whole transaction with "target not found", installing none of the repo
     makedeps either (the proton-cachyos exit-8 regression).
 
-    Both arms are best-effort: a failure warns and lets the build proceed (a
-    genuinely missing dep surfaces as a per-package build failure with a
-    diagnosis, rather than aborting the whole batch up front).
+    A dependency that fails to build stops the AUR arm, and every name that
+    needs it, or one after it, is reported in ``dep_failed_out`` (4.0.1-B13).
+    Other failures (the repo transaction, dependency resolution) warn and let
+    the build proceed: a genuinely missing dep surfaces as a per-package build
+    failure with a diagnosis, rather than aborting the whole batch up front.
     """
     # It reaches build_resolved_deps' "AUR dep" tracker (3.3.0-F2).
     _ui_progress.require_no_tracker("prepare_deps")
@@ -360,11 +384,11 @@ def prepare_deps(
     install_missing_repo_deps(pkgbuild_paths, installed_deps_out=installed_deps_out)
 
     # AUR/local deps — resolve transitively, build in topo order.
-    from sysforge.build.aur_deps import build_resolved_deps
+    from sysforge.build.aur_deps import DepBuildError, build_resolved_deps
     from sysforge.primitives.aur_resolve import resolve_aur_deps_batch
     try:
-        aur_deps = resolve_aur_deps_batch(pkgbuild_paths, config, fetch=True)
-        aur_deps = [d for d in aur_deps if d.name not in building_names]
+        all_deps = resolve_aur_deps_batch(pkgbuild_paths, config, fetch=True)
+        aur_deps = [d for d in all_deps if d.name not in building_names]
         from sysforge.primitives.net_policy import get_policy
         if not get_policy().aur_enabled:
             for d in aur_deps:
@@ -419,15 +443,21 @@ def prepare_deps(
                         and accepted_out is not None):
                     accepted_out.extend(changed)
         if aur_deps:
-            built_dep_names = build_resolved_deps(
-                aur_deps,
-                profile_conf=profile_conf,
-                cc_override=cc,
-                cxx_override=cxx,
-                ld_override=ld,
-                state_dir=state_dir,
-                interactive=interactive,
-            )
+            try:
+                built_dep_names = build_resolved_deps(
+                    aur_deps,
+                    profile_conf=profile_conf,
+                    cc_override=cc,
+                    cxx_override=cxx,
+                    ld_override=ld,
+                    state_dir=state_dir,
+                    interactive=interactive,
+                )
+            except DepBuildError as e:
+                _log.error(f"AUR dependency {', '.join(e.failed)} failed to build: {e}")
+                built_dep_names = e.built
+                if dep_failed_out is not None:
+                    dep_failed_out.update(_dep_failure_reasons(all_deps, e))
             if installed_deps_out is not None:
                 installed_deps_out.extend(built_dep_names)
     except RuntimeError as e:
@@ -1230,6 +1260,7 @@ def build_and_install(
     _keep_credentials_for_the_build()
     _ui_progress.phase("resolving dependencies")
     dep_refused: dict[str, str] = {}
+    dep_failed: dict[str, str] = {}
     with timer.phase("dep prep"):
         proceed = prepare_deps(
             pkgbuild_paths,
@@ -1246,6 +1277,7 @@ def build_and_install(
             installed_deps_out=outcome.installed_deps,
             refused_out=dep_refused,
             accepted_out=outcome.review_accepted,
+            dep_failed_out=dep_failed,
         )
     if not proceed:
         _log.ui(
@@ -1254,20 +1286,28 @@ def build_and_install(
         )
         outcome.aborted = True
         return outcome
-    if dep_refused:
-        # A refused dependency refuses every target that needs it (3.0.0-F3);
-        # the rest of the batch still builds.
+    if dep_refused or dep_failed:
+        # A refused dependency refuses every target that needs it (3.0.0-F3),
+        # and one that failed to build fails them (4.0.1-B13); the rest of the
+        # batch still builds.
         still = []
         for t in targets:
             names = {t.pkgbase, *(getattr(t, "pkgnames", None) or [])}
             hit = names & dep_refused.keys()
+            failed_hit = names & dep_failed.keys()
             if hit:
                 outcome.review_refused[t.pkgbase] = dep_refused[sorted(hit)[0]]
                 _record_review_refusal(state_dir, t.pkgbase, outcome.review_refused[t.pkgbase])
+            elif failed_hit:
+                why = dep_failed[sorted(failed_hit)[0]]
+                _log.error(f"{t.pkgbase}: skipped: {why}")
+                outcome.dep_failed[t.pkgbase] = why
+                _record_build_failure(state_dir, t, why)
             else:
                 still.append(t)
         targets = still
         if not targets:
+            outcome.failed_pkgs.extend(outcome.dep_failed)
             return outcome
         kept_bases = {t.pkgbase for t in targets}
         intra_deps = {
@@ -1490,6 +1530,9 @@ def build_and_install(
                     outcome.failed_pkgs.append(target.pkgbase)
                     _record_build_failure(state_dir, target, e)
         _report_tally(_tick, outcome)
+    # After the loop: inside it a non-empty failed_pkgs means a build has run
+    # (init_session), and the tracker counts only the targets it was given.
+    outcome.failed_pkgs.extend(outcome.dep_failed)
 
     # Post-build feedback: estimated vs actual (only when history existed).
     if _est_known > 0:

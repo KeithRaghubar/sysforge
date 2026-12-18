@@ -54,6 +54,7 @@ from sysforge.primitives.dep_analysis import (
 )
 from sysforge.primitives.gfxperf_probe import check_gfxperf
 from sysforge.primitives.graphics_probe import check_system_graphics
+from sysforge.primitives.hardware_probe import parse_gpu_vendors
 from sysforge.primitives.provides_lookup import (
     files_db_present,
     suggest_for_soname,
@@ -155,26 +156,7 @@ def _detect_gpu_vendors_via_lspci() -> list[str]:
     result = run.probe(["lspci", "-nn"])
     if result.returncode != 0:  # includes lspci missing (127)
         return []
-    vendors: list[str] = []
-    seen: set[str] = set()
-    for line in result.stdout.splitlines():
-        # Match VGA compatible controller / 3D controller / Display controller
-        if not re.search(r"VGA compatible controller|3D controller|Display controller",
-                         line, re.IGNORECASE):
-            continue
-        lower = line.lower()
-        if "nvidia" in lower:
-            vendor = "nvidia"
-        elif "advanced micro devices" in lower or " amd " in lower or "[amd/ati]" in lower:
-            vendor = "amd"
-        elif "intel" in lower:
-            vendor = "intel"
-        else:
-            continue
-        if vendor not in seen:
-            seen.add(vendor)
-            vendors.append(vendor)
-    return vendors
+    return [v for v in parse_gpu_vendors(result.stdout) if v != "other"]
 
 
 def _expand_graphics_targets(config, installed: dict[str, str]) -> list[str]:

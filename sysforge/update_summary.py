@@ -183,6 +183,9 @@ def _stage_verb(owner_stage: str) -> str:
 class ResultSummary:
     built_pkgs: list[str] = field(default_factory=list)
     failed_pkgs: list[str] = field(default_factory=list)
+    # 4.0.1-B13: the members of failed_pkgs never started, and the dependency
+    # each one needs.
+    dep_failed: dict[str, str] = field(default_factory=dict)
     # 3.2.0-B32: pkgbase -> why pacman did not install it. A subset of
     # ``built_pkgs`` (it built); rendered in its own section, not under Built.
     not_installed: dict[str, str] = field(default_factory=dict)
@@ -354,7 +357,10 @@ def _print_result_summary(
             _section(label, ["system upgrade (pacman resolved the transaction)"])
 
     if summary.failed_pkgs:
-        _section("Failed:", [_fmt_pkg(summary, pb) for pb in summary.failed_pkgs])
+        _section("Failed:", [
+            _fmt_pkg(summary, pb)
+            + (f" ({summary.dep_failed[pb]})" if pb in summary.dep_failed else "")
+            for pb in summary.failed_pkgs])
         emit("    `sysforge state failed` shows any diagnosed fix; after applying it, "
              "`sysforge build --failed` retries only these")
 

@@ -2022,7 +2022,9 @@ def derive_bump(text: str, repo: Path | None = None) -> tuple[str | None, str]:
     `**Breaking:**` starts the body and lands on a continuation line whenever
     the title fills the first one.
     """
-    body = _HTML_COMMENT_RE.sub("", text)
+    # Blank the comments rather than delete them, so the line numbers in the
+    # evidence still point into the file as written.
+    body = _HTML_COMMENT_RE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
     history = _historical_registry(repo) if repo is not None else {}
     best: str | None = None
     evidence = "no authored entries"

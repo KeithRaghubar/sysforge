@@ -341,7 +341,8 @@ def test_emit_rustflags_mold_to_default_linker(sys_conf_path):
     }
     with emit_makepkg_conf(profile, system_conf_path=sys_conf_path) as conf_path:
         conf = read_conf(conf_path)
-    assert conf["RUSTFLAGS"] == "-C link-arg=-fuse-ld=ld"
+    # "ld" is not a -fuse-ld= name (gcc rejects it): the token is dropped.
+    assert conf["RUSTFLAGS"] == ""
 
 
 # ---------------------------------------------------------------------------
@@ -571,7 +572,7 @@ def test_emit_no_hardcoded_gcc_keeps_thin_lto(sys_conf_path):
 
 def test_emit_variant_stock_llvm_defaults_to_lld(sys_conf_path):
     """stock_llvm variant + no linker in profile/system LDFLAGS -> -fuse-ld=lld injected."""
-    profile = {}
+    profile = {"CC": "clang"}
     with emit_makepkg_conf(
         profile,
         system_conf_path=sys_conf_path,
@@ -583,7 +584,7 @@ def test_emit_variant_stock_llvm_defaults_to_lld(sys_conf_path):
 
 def test_emit_variant_pgo_llvm_defaults_to_lld(sys_conf_path):
     """pgo_llvm variant gets the same lld default as stock_llvm."""
-    profile = {}
+    profile = {"CC": "clang"}
     with emit_makepkg_conf(
         profile,
         system_conf_path=sys_conf_path,
@@ -591,6 +592,60 @@ def test_emit_variant_pgo_llvm_defaults_to_lld(sys_conf_path):
     ) as conf_path:
         conf = read_conf(conf_path)
     assert "-fuse-ld=lld" in conf.get("LDFLAGS", "")
+
+
+@pytest.fixture
+def lld_on_path(monkeypatch):
+    monkeypatch.delenv("CC", raising=False)
+    monkeypatch.setattr("shutil.which", lambda name, *a, **k: f"/usr/bin/{name}")
+
+
+def _variant_ldflags(sys_conf_path, profile, **kw):
+    with emit_makepkg_conf(profile, system_conf_path=sys_conf_path,
+                           toolchain_variant="pgo_llvm", **kw) as conf_path:
+        return read_conf(conf_path)
+
+
+_ICF_LDFLAGS = "-Wl,-O1,--icf=all"
+
+
+@pytest.mark.parametrize(("profile", "kw", "env_cc"), [
+    ({"CC": "gcc"}, {}, None),
+    ({"CC": "clang"}, {"cc_override": "gcc"}, None),   # --cc, the menu's swap
+    ({"CC": "/usr/bin/gcc"}, {}, "clang"),             # the profile beats the env
+    ({}, {}, "gcc"),
+    ({}, {}, None),                                    # makepkg's default cc is gcc
+])
+def test_emit_variant_gcc_build_keeps_default_linker(
+        sys_conf_path, lld_on_path, monkeypatch, profile, kw, env_cc):
+    """4.0.1-B15: the variant is the host's toolchain, not this build's compiler."""
+    if env_cc:
+        monkeypatch.setenv("CC", env_cc)
+    conf = _variant_ldflags(sys_conf_path, {**profile, "LDFLAGS": _ICF_LDFLAGS}, **kw)
+    assert "-fuse-ld=" not in conf["LDFLAGS"]
+    assert "--icf=" not in conf["LDFLAGS"]
+
+
+@pytest.mark.parametrize(("profile", "kw", "env_cc"), [
+    ({"CC": "clang"}, {}, None),
+    ({"CC": "gcc"}, {"cc_override": "/usr/bin/clang"}, None),  # the PGO passes
+    ({}, {}, "/usr/bin/clang"),
+])
+def test_emit_variant_clang_build_gets_lld(
+        sys_conf_path, lld_on_path, monkeypatch, profile, kw, env_cc):
+    if env_cc:
+        monkeypatch.setenv("CC", env_cc)
+    conf = _variant_ldflags(sys_conf_path, {**profile, "LDFLAGS": _ICF_LDFLAGS}, **kw)
+    assert "-fuse-ld=lld" in conf["LDFLAGS"]
+    assert "--icf=all" in conf["LDFLAGS"]
+
+
+def test_emit_gcc_default_linker_drops_rustflags_linker(sys_conf_path, lld_on_path):
+    """gcc rejects -fuse-ld=ld, so the reconciled RUSTFLAGS names no linker."""
+    conf = _variant_ldflags(sys_conf_path, {
+        "CC": "gcc", "LDFLAGS": "-Wl,-O1",
+        "RUSTFLAGS": "-C opt-level=3 -C link-arg=-fuse-ld=lld -Clink-arg=-fuse-ld=lld"})
+    assert conf["RUSTFLAGS"] == "-C opt-level=3"
 
 
 def test_emit_variant_respects_profile_linker(sys_conf_path):

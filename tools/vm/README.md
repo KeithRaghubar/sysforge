@@ -214,6 +214,19 @@ make vm-install-git
 make vm-test
 ```
 
+#### End-to-end scenarios
+
+```bash
+make vm-snapshot          # ephemeral: the run provisions the VM
+make vm-e2e               # the scenarios a container cannot run; SCENARIO= picks others
+make vm-stop
+```
+
+Copies the checkout into the VM and runs `tools/e2e/run.sh --here` there, which creates a `demo`
+user and installs sysforge built from the committed `HEAD`. It needs the network and no
+`vm-pkg-*` first. `VM_SSH_KEY=<file>` logs in with a key of the VM's own. See
+[`tools/e2e/README.md`](../e2e/README.md).
+
 #### Flavor semantics
 
 | Flavor | PKGBUILD used | Source basis | Notes |

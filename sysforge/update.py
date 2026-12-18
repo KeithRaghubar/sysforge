@@ -692,7 +692,7 @@ def _build_result_summary(
     install_only, pacman_upgrade_failed, skipped, stage_owned_updates,
     system_upgrade_ran=False, sysupgrade_changes=None, not_installed=None,
     layout_findings=None, pgo_staleness_lines=None,
-    review_refused=None, review_accepted=None,
+    review_refused=None, review_accepted=None, dep_failed=None,
 ) -> ResultSummary:
     """Assemble a ``ResultSummary`` from ``update``'s per-run state.
 
@@ -723,6 +723,7 @@ def _build_result_summary(
         pgo_staleness_lines=list(pgo_staleness_lines or []),
         review_refused=dict(review_refused or {}),
         review_accepted=list(review_accepted or []),
+        dep_failed=dict(dep_failed or {}),
     )
 
 
@@ -1934,6 +1935,7 @@ def _install_and_report(run: UpdateRun, credentials: contextlib.ExitStack) -> in
         pgo_staleness_lines=pgo_staleness_lines,
         review_refused=run.review_refused,
         review_accepted=run.review_accepted,
+        dep_failed=run.outcome.dep_failed if run.outcome is not None else {},
     )
     # Route through _log.ui (not bare print) so the end-of-run summary is
     # mirrored into the unified log the way the old inline block was.

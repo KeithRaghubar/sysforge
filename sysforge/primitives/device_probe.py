@@ -302,9 +302,10 @@ def _pci_descriptions() -> dict[str, str]:
     """Map PCI BDF → human name via ``lspci``. Empty if lspci is unavailable.
 
     Uses ``lspci -mm`` machine-readable output so the device name survives
-    without brittle line parsing; the BDF is the short form (``0d:00.4``).
+    without brittle line parsing. ``-D`` keeps the domain (``0000:0d:00.4``), as
+    the sysfs names it is looked up by do (4.0.1-B19).
     """
-    r = _run(["lspci", "-mm"])
+    r = _run(["lspci", "-D", "-mm"])
     if r is None or r.returncode != 0:
         return {}
     out: dict[str, str] = {}

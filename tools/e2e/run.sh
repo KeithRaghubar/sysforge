@@ -17,7 +17,9 @@
 # just installed, Quick start step 1) or `# start: ready` (the one-time setup
 # done too). `# xfail: <ID>` marks a scenario that fails until that roadmap
 # item is fixed: its failure reports XFAIL, and a pass fails the run so the
-# marker is removed with the fix.
+# marker is removed with the fix. `# needs: systemd` marks one that needs a
+# booted system (the build sandbox): it runs with --here in the VM (`make
+# vm-e2e`) and reports SKIP in a container.
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
@@ -109,6 +111,10 @@ failed=0
 for file in "${scenarios[@]}"; do
     name=$(basename "$file" .sh)
     xfail=$(header "$file" xfail)
+    if [[ $(header "$file" needs) == systemd ]] && ! { $here && [[ -d /run/systemd/system ]]; }; then
+        results+=("SKIP   $name (needs a booted system: make vm-e2e)")
+        continue
+    fi
     echo "==> $name"
     if run_one "$file"; then
         if [[ -n $xfail ]]; then

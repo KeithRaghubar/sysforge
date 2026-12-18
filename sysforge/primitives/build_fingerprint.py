@@ -32,7 +32,9 @@ Public API:
     cache_key(pass_id, pkgbase)                -> str
     load_cache(path) / save_cache(path, cache)
     cache_hit(cache, key, fp, search_dirs, pkgname)    -> Path | None
-    record_build(cache, key, fp, search_dirs, pkgname) -> Path | None
+    record_build(cache, key, fp, search_dirs, pkgname, inputs) -> Path | None
+    miss_reason(cache, key, fp, inputs)        -> str
+    remember_inputs(cache, key, inputs)        -> bool
     hash_file(path) / hash_obj(obj)            -> str | None / str
     source_commit(pkgbuild_dir)                -> str | None
     clang_identity(cc)                         -> str
@@ -42,7 +44,7 @@ import hashlib
 import json
 import subprocess
 from pathlib import Path
-from sysforge.primitives import atomic_write, run
+from sysforge.primitives import atomic_write, render, run
 
 # Fingerprint schema version. Bump whenever the set of inputs folded into a
 # fingerprint changes, so every previously cached entry is invalidated (a stale
@@ -296,7 +298,13 @@ def _newest_artifact(search_dirs, pkgname) -> Path | None:
     return None
 
 
-def record_build(cache, key, fingerprint, search_dirs, pkgnames) -> list[Path]:
+def _plain(inputs) -> dict | None:
+    """``inputs`` as the JSON cache gives them back, so the two sides compare."""
+    return None if inputs is None else json.loads(json.dumps(inputs, default=str))
+
+
+def record_build(cache, key, fingerprint, search_dirs, pkgnames,
+                 inputs: dict | None = None) -> list[Path]:
     """Record the just-built artifacts for one PKGBUILD under ``key``.
 
     ``pkgnames`` are all the package names a single makepkg invocation produced
@@ -305,6 +313,10 @@ def record_build(cache, key, fingerprint, search_dirs, pkgnames) -> list[Path]:
     ``cache_hit`` can prove every member is present and unchanged — skipping a
     build only when *all* outputs are still on disk. Returns the recorded
     artifact paths (empty if none were found, in which case nothing is cached).
+
+    ``inputs`` is the readable form of what went into ``fingerprint``, kept only
+    so :func:`miss_reason` can name what changed (4.0.1-F3). It takes no part in
+    a hit, so adding it needed no ``_SCHEMA`` bump (which costs a full rebuild).
     """
     entries: list[dict] = []
     arts: list[Path] = []
@@ -326,7 +338,21 @@ def record_build(cache, key, fingerprint, search_dirs, pkgnames) -> list[Path]:
     if not entries:
         return []
     cache[key] = {"fingerprint": fingerprint, "artifacts": entries}
+    remember_inputs(cache, key, inputs)
     return arts
+
+
+def remember_inputs(cache, key, inputs: dict | None) -> bool:
+    """Store ``inputs`` on an entry that has none; True when it changed.
+
+    Also called on a hit: the fingerprints match, so the inputs are the ones the
+    entry was built from, and an entry from before 4.0.1-F3 gains its reasons.
+    """
+    entry = cache.get(key)
+    if inputs is None or not isinstance(entry, dict) or "inputs" in entry:
+        return False
+    entry["inputs"] = _plain(inputs)
+    return True
 
 
 def refresh_artifacts(cache, key) -> bool:
@@ -372,16 +398,61 @@ def cache_hit(cache, key, fingerprint) -> list[Path] | None:
     arts = entry.get("artifacts")
     if not isinstance(arts, list) or not arts:
         return None
-    out: list[Path] = []
-    for a in arts:
-        if not isinstance(a, dict) or not a.get("artifact"):
-            return None
-        path = Path(a["artifact"])
-        try:
-            st = path.stat()
-        except OSError:
-            return None
-        if st.st_mtime_ns != a.get("mtime") or st.st_size != a.get("size"):
-            return None
-        out.append(path)
-    return out
+    if any(_artifact_problem(a) for a in arts):
+        return None
+    return [Path(a["artifact"]) for a in arts]
+
+
+def _artifact_problem(art) -> str | None:
+    """Why a recorded artifact cannot be reused, or ``None`` when it can."""
+    if not isinstance(art, dict) or not art.get("artifact"):
+        return "its record is damaged"
+    path = Path(art["artifact"])
+    try:
+        st = path.stat()
+    except OSError:
+        return f"{path.name} is gone"
+    if st.st_mtime_ns != art.get("mtime") or st.st_size != art.get("size"):
+        return f"{path.name} changed since it was recorded"
+    return None
+
+
+# Inputs whose entries are worth naming: {name: value}. A dependency's value is
+# a version a reader knows; a staged build's is a hash, so only its name is given.
+_VERSIONED_INPUT = "makedep_versions"
+_NAMED_INPUTS = (_VERSIONED_INPUT, "staged_dep_fps")
+
+
+def _changed_input(name: str, old, new) -> str:
+    """``name``, with its changed entries when it is a table of them."""
+    if name not in _NAMED_INPUTS or not isinstance(old, dict) or not isinstance(new, dict):
+        return name
+    changed = [k for k in sorted(old.keys() | new.keys()) if old.get(k) != new.get(k)]
+    if name == _VERSIONED_INPUT:
+        changed = [f"{k} {render.version_pair(old.get(k), new.get(k))}" for k in changed]
+    return f"{name} ({', '.join(changed)})" if changed else name
+
+
+def miss_reason(cache, key, fingerprint, inputs: dict) -> str:
+    """Why :func:`cache_hit` missed, in words (4.0.1-F3).
+
+    ``inputs`` is what :func:`record_build` is given for this build. Only
+    meaningful after a miss; it decides nothing.
+    """
+    entry = cache.get(key)
+    if not isinstance(entry, dict):
+        return "no earlier build is recorded"
+    if entry.get("fingerprint") != fingerprint:
+        old, new = entry.get("inputs"), _plain(inputs) or {}
+        if not isinstance(old, dict):
+            return "inputs changed (the earlier build did not record which)"
+        changed = [_changed_input(k, old.get(k), new.get(k))
+                   for k in sorted(old.keys() | new.keys()) if old.get(k) != new.get(k)]
+        if not changed:
+            return "the fingerprint format changed with a sysforge upgrade"
+        return "inputs changed: " + ", ".join(changed)
+    for art in entry.get("artifacts") or []:
+        problem = _artifact_problem(art)
+        if problem:
+            return problem
+    return "its record names no packages"

@@ -50,7 +50,7 @@ from sysforge.primitives.makepkg_flags import (
     INSTALL_FLAGS,
     resolve_effective_linker,
 )
-from sysforge.primitives.profile import CONF_KEY_MAP, toolchain_for_compilers
+from sysforge.primitives.profile import CONF_KEY_MAP, unquote_conf_value
 from sysforge.primitives.prompt import prompt_choice, prompt_text
 from sysforge.primitives.resource_guard import lift_for_child, make_child_preexec
 from sysforge.primitives.pty_runner import run_with_pty, strip_ansi
@@ -538,6 +538,7 @@ def invoke_makepkg(pkgbuild_path, conf_path, resolved_profile,
             build_sandbox.set_provenance(build_sandbox.SandboxProvenance(
                 cc_name=_cc,
                 copy_identity=static_identity(build_sandbox.copy_compiler(_pol, _cc)),
+                build_dir=build_sandbox.copy_build_dir(_pol),
             ))
         on_success = _capture_provenance
         cmd = prefix + build_sandbox.build_argv(
@@ -899,22 +900,20 @@ def _recover_menu_choices(have_swap: bool,
 def _summary_linker(resolved_profile, conf_path):
     """The linker the failed build actually used, for the failure summary.
 
-    Reuses the single ``resolve_effective_linker`` authority (CLAUDE.md
-    one-home invariant) over the profile's LDFLAGS and the system makepkg.conf
-    LDFLAGS, so a conf-level ``-fuse-ld=`` swap (e.g. the clang config's lld)
-    is surfaced just like a profile-level one. Defensive: an unreadable or
-    missing conf simply contributes no LDFLAGS, and the resolver falls back to
-    ``"ld"`` (1.2.0-B4)."""
-    system_ldflags = ""
+    Reads the LDFLAGS of the emitted conf, the one makepkg ran with: it already
+    merges profile, ``--ld`` and the variant's lld default, which the profile
+    alone does not show (4.0.1-B15). An unreadable or missing conf falls back
+    to the profile's LDFLAGS, then ``"ld"`` (1.2.0-B4)."""
+    from sysforge.primitives.config import _parse_one_makepkg_conf
     try:
-        from sysforge.primitives.config import _parse_one_makepkg_conf
-        system_ldflags = _parse_one_makepkg_conf(Path(conf_path)).get("LDFLAGS", "")
+        raw = _parse_one_makepkg_conf(Path(conf_path)).get("LDFLAGS")
     except Exception:
-        system_ldflags = ""
+        raw = None
     return resolve_effective_linker(
         ld_override=None,
-        profile_ldflags=resolved_profile.get("LDFLAGS", ""),
-        system_ldflags=system_ldflags,
+        profile_ldflags=(resolved_profile.get("LDFLAGS", "") if raw is None
+                         else unquote_conf_value(raw)),
+        system_ldflags="",
     )
 
 
@@ -1051,8 +1050,11 @@ def _run_recovery_menu(pkgbuild_path, conf_path, resolved_profile, *,
                 swap_env["CC"] = new_cc
             if new_cxx:
                 swap_env["CXX"] = new_cxx
+            swap_ld = new_ld or ld
             try:
                 with reemit_conf(new_cc, new_cxx, new_ld) as new_conf:
+                    # Read now: the conf is gone once the block exits.
+                    swap_ld = new_ld or _summary_linker(resolved_profile, new_conf)
                     invoke_makepkg(pkgbuild_path, new_conf, resolved_profile,
                                    swap_env, extra_flags, interactive,
                                    strip_flags)
@@ -1063,10 +1065,7 @@ def _run_recovery_menu(pkgbuild_path, conf_path, resolved_profile, *,
             except subprocess.CalledProcessError:
                 _makepkg_log.error(
                     f"Build still failed after compiler swap: {label}")
-                used = (new_cc or cc, new_cxx or cxx,
-                        new_ld or ("(toolchain default)"
-                                   if toolchain_for_compilers(new_cc, new_cxx)
-                                   else ld))
+                used = (new_cc or cc, new_cxx or cxx, swap_ld)
                 continue
 
         # choice == "r": retry as-is.

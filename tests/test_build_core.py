@@ -536,6 +536,123 @@ def test_prepare_deps_refusal_refuses_every_dependent(tmp_path):
     assert [d.name for d in built] == ["libother"]
 
 
+def _aur_dep(tmp_path, name, *required_by):
+    d = tmp_path / "deps" / name
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "PKGBUILD").write_text(f"pkgname={name}\n")
+    return SimpleNamespace(name=name, source="aur", required_by=list(required_by),
+                           pkgbuild_path=d / "PKGBUILD")
+
+
+def _failing_dep_run(bad, built):
+    def run(pkgbuild_path, options=None):
+        name = Path(pkgbuild_path).parent.name
+        if name == bad:
+            raise RuntimeError("[build_failed] makepkg exited 4")
+        built.append(name)
+    return run
+
+
+def test_build_resolved_deps_failure_names_what_was_built(tmp_path):
+    """4.0.1-B13: the caller needs the failed dep and the ones already in."""
+    from sysforge.build import aur_deps as aur_deps_mod
+    deps = [_aur_dep(tmp_path, n, "app") for n in ("liba", "libb", "libc")]
+    with patch("sysforge.build.makepkg_wrapper.run",
+               side_effect=_failing_dep_run("libb", [])), \
+         patch("sysforge.build.makepkg_wrapper.install_built_packages"), \
+         pytest.raises(aur_deps_mod.DepBuildError) as ei:
+        aur_deps_mod.build_resolved_deps(deps)
+    assert ei.value.built == ["liba"]
+    assert ei.value.failed == ["libb"]
+    assert ei.value.unreached == ["libc"]
+    assert "makepkg exited 4" in str(ei.value)
+
+
+def test_build_resolved_deps_install_failure_is_a_dep_failure(tmp_path):
+    from sysforge.build import aur_deps as aur_deps_mod
+    with patch("sysforge.build.makepkg_wrapper.run"), \
+         patch("sysforge.build.makepkg_wrapper.install_built_packages",
+               side_effect=RuntimeError("pacman -U failed")), \
+         pytest.raises(aur_deps_mod.DepBuildError) as ei:
+        aur_deps_mod.build_resolved_deps([_aur_dep(tmp_path, "liba", "app")])
+    assert ei.value.failed == ["liba"] and ei.value.built == []
+
+
+def test_prepare_deps_failed_dep_fails_every_dependent(tmp_path):
+    """The failed dep's requirers and those of deps never reached are named;
+    a target above a *missing batch member* is too; the rest is not."""
+    target = _make_target(tmp_path)
+    deps = [
+        _aur_dep(tmp_path, "libok", "fine"),
+        _aur_dep(tmp_path, "libbad", "member"),
+        _aur_dep(tmp_path, "member", "above"),     # itself a target, not installed
+        _aur_dep(tmp_path, "liblate", "late"),
+    ]
+    failed, installed, built = {}, [], []
+    with contextlib.ExitStack() as stack:
+        for p in _dep_gate_patches(deps):
+            stack.enter_context(p)
+        stack.enter_context(patch("sysforge.build.makepkg_wrapper.run",
+                                  side_effect=_failing_dep_run("libbad", built)))
+        stack.enter_context(patch("sysforge.build.makepkg_wrapper.install_built_packages"))
+        proceed = build_core.prepare_deps(
+            [target.pkgbuild_path], {}, building_names={"fine", "member", "above", "late"},
+            installed_deps_out=installed, dep_failed_out=failed,
+        )
+    assert proceed is True
+    assert built == ["libok"] and installed == ["libok"]
+    assert "fine" not in failed and "libok" not in failed
+    assert failed["member"] == failed["above"] == "needs libbad, which failed to build"
+    assert failed["late"] == "needs liblate, not built because libbad failed to build"
+
+
+def test_failed_dep_skips_its_target_and_builds_the_rest(tmp_path):
+    """4.0.1-B13: lib32-imlib2 was built an hour after its dependency failed."""
+    from sysforge.primitives.build_state import BuildState
+    needs, free = _make_target(tmp_path, "needs"), _make_target(tmp_path, "free")
+    runs = []
+
+    def fake_deps(*a, dep_failed_out=None, **k):
+        dep_failed_out.update({"libbad": "x", "needs": "needs libbad, which failed to build"})
+        return True
+
+    with contextlib.ExitStack() as stack:
+        for p in _patch_build_env(
+                run_side_effect=lambda pb, options=None: runs.append(
+                    (pb, options.init_session)),
+                snapshot_return=frozenset(), install_capture=lambda *a, **k: True):
+            stack.enter_context(p)
+        stack.enter_context(patch("sysforge.build_core.prepare_deps", side_effect=fake_deps))
+        outcome = build_core.build_and_install(
+            [needs, free], config={}, sync_source=False, state_dir=tmp_path / "state")
+    assert runs == [(free.pkgbuild_path, True)]
+    assert outcome.built_pkgs == ["free"]
+    assert outcome.failed_pkgs == ["needs"]
+    assert outcome.dep_failed == {"needs": "needs libbad, which failed to build"}
+    rec = BuildState(tmp_path / "state").all_failures()
+    assert rec["needs"]["error"] == "needs libbad, which failed to build"
+    assert "kind" not in rec["needs"]
+
+
+def test_failed_dep_of_the_only_target_builds_nothing(tmp_path):
+    needs = _make_target(tmp_path, "needs")
+    runs = []
+
+    def fake_deps(*a, dep_failed_out=None, **k):
+        dep_failed_out["needs"] = "needs libbad, which failed to build"
+        return True
+
+    with contextlib.ExitStack() as stack:
+        for p in _patch_build_env(
+                run_side_effect=lambda pb, options=None: runs.append(pb),
+                snapshot_return=frozenset(), install_capture=lambda *a, **k: True):
+            stack.enter_context(p)
+        stack.enter_context(patch("sysforge.build_core.prepare_deps", side_effect=fake_deps))
+        outcome = build_core.build_and_install(
+            [needs], config={}, sync_source=False, state_dir=tmp_path / "state")
+    assert runs == [] and outcome.failed_pkgs == ["needs"]
+
+
 def test_prepare_deps_review_off_never_consults_gate(tmp_path):
     target = _make_target(tmp_path)
     dep = SimpleNamespace(
@@ -2362,6 +2479,9 @@ def test_merge_outcomes_merges_review_fields():
     b = build_core.BuildOutcome(review_refused={"z": "r"}, review_accepted=["w"])
     m = build_core.merge_outcomes(a, b)
     assert m.review_refused == {"x": "r", "z": "r"} and m.review_accepted == ["y", "w"]
+    m = build_core.merge_outcomes(build_core.BuildOutcome(dep_failed={"x": "r"}),
+                                  build_core.BuildOutcome(dep_failed={"z": "r"}))
+    assert m.dep_failed == {"x": "r", "z": "r"}
 
 
 def test_merge_outcomes_concatenates_in_pass_order_and_shares_phase_records():

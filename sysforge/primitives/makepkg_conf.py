@@ -21,6 +21,7 @@ conf.  The flag-string transforms themselves stay pure in ``makepkg_flags``
 Re-exported from ``makepkg_wrapper`` as ``emit_makepkg_conf``.
 """
 import contextlib
+import os
 import shutil
 import tempfile
 from pathlib import Path
@@ -163,6 +164,10 @@ def emit_makepkg_conf(resolved_profile, active_consumes=None,
     is declared, the effective linker is the system default (bfd). lld-specific
     flags are stripped whenever the effective linker is not lld.
 
+    toolchain_variant: the host's toolchain. Under an LLVM variant a build whose
+    own compiler is clang defaults to lld when no linker is declared; a gcc build
+    does not (4.0.1-B15).
+
     kernel_build: when True, KERNEL_CLEAN_KEYS (CFLAGS, CXXFLAGS, LDFLAGS,
     CPPFLAGS, DEBUG_*) are excluded from profile overrides and ld_override is
     ignored. System conf values for those keys pass through verbatim.
@@ -297,6 +302,11 @@ def emit_makepkg_conf(resolved_profile, active_consumes=None,
     elif (
         not kernel_build
         and toolchain_variant in ("stock_llvm", "pgo_llvm")
+        # The variant is the host's LLVM toolchain, not this build's compiler:
+        # a gcc build keeps gcc's default linker (4.0.1-B15). By basename, since
+        # the PGO passes hand in absolute paths. No CC anywhere means gcc.
+        and is_llvm_toolchain(
+            cc_override or resolved_profile.get("CC") or os.environ.get("CC"))
     ):
         _sd_ldflags = profile_overrides.get("LDFLAGS")
         if _sd_ldflags is None and "LDFLAGS" in system_assignments:

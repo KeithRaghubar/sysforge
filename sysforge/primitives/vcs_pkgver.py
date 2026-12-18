@@ -317,7 +317,8 @@ def _srcdir_candidates(pkgbuild_dir: Path, meta: dict, build_root: Path | None) 
 
 
 def read_built_upstream_commit(pkgbuild_dir: Path, *, timeout: int = 10,
-                               build_root: Path | None = None) -> str | None:
+                               build_root: Path | None = None,
+                               only_build_root: bool = False) -> str | None:
     """Read the just-built upstream commit SHA from ``srcdir/<clone>/HEAD``.
 
     Called from the build pipeline immediately after a successful
@@ -328,7 +329,9 @@ def read_built_upstream_commit(pkgbuild_dir: Path, *, timeout: int = 10,
     The srcdir is ``<build root>/src``: ``build_root`` (the ``$BUILDDIR/<pkgbase>``
     the build used, ``makepkg_env.build_root``) first, then
     ``pacman.get_builddir()/<pkgbase>``, then the PKGBUILD dir, where makepkg
-    builds when ``BUILDDIR`` is unset (3.5.0-B84).
+    builds when ``BUILDDIR`` is unset (3.5.0-B84). ``only_build_root`` looks
+    nowhere else: a sandboxed build's tree is in the chroot, and one found on
+    the host is from another build (4.0.1-B22).
     """
     pkgbuild_dir = Path(pkgbuild_dir)
     pkgbuild_path = pkgbuild_dir / "PKGBUILD"
@@ -342,7 +345,9 @@ def read_built_upstream_commit(pkgbuild_dir: Path, *, timeout: int = 10,
     if src is None:
         return None
     clone_name, _, _ = src
-    src_dir = next((d for d in _srcdir_candidates(pkgbuild_dir, meta, build_root)
+    candidates = ([Path(build_root) / "src"] if only_build_root and build_root
+                  else _srcdir_candidates(pkgbuild_dir, meta, build_root))
+    src_dir = next((d for d in candidates
                     if (d / clone_name).is_dir()), None)
     if src_dir is None:
         return None

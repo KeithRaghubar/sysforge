@@ -52,6 +52,15 @@ _LSPCI_VGA_RE = re.compile(
 )
 
 
+# Whole words: a server's management chip is an "Intelligent Management system
+# chip w/VGA support", which is no Intel GPU (4.0.1-B23).
+_GPU_VENDOR_NAMES = (
+    ("nvidia", re.compile(r"\bnvidia\b")),
+    ("amd", re.compile(r"\b(?:amd|advanced micro|radeon)\b")),
+    ("intel", re.compile(r"\bintel\b")),
+)
+
+
 def parse_gpu_vendors(lspci_text: str) -> list[str]:
     """
     Extract GPU vendor names from lspci output.
@@ -64,14 +73,7 @@ def parse_gpu_vendors(lspci_text: str) -> list[str]:
         if not m:
             continue
         desc = m.group(1).lower()
-        if "nvidia" in desc:
-            tag = "nvidia"
-        elif "amd" in desc or "advanced micro" in desc or "radeon" in desc:
-            tag = "amd"
-        elif "intel" in desc:
-            tag = "intel"
-        else:
-            tag = "other"
+        tag = next((t for t, rx in _GPU_VENDOR_NAMES if rx.search(desc)), "other")
         if tag not in seen:
             seen.append(tag)
     return seen

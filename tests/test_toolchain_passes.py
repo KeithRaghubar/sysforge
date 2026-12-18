@@ -5,6 +5,8 @@
 """
 toolchain/passes.py + reuse.py — one package, one pass, and Pass-4 reuse.
 """
+from types import SimpleNamespace
+
 import pytest
 
 from sysforge.pipeline.stages.toolchain.passes import build_pass
@@ -233,6 +235,45 @@ def test_build_pass_rebuilds_when_input_changes(tmp_path):
                     install=False, pgo_build=True, reuse_ctx=ctx2)
     assert len(calls) == 1  # rebuilt — never reuses across a config change
 
+def _reuse_run(tmp_path, pkgbuild, **ctx):
+    calls = []
+    with patch("sysforge.pipeline.stages.toolchain.passes.makepkg_run",
+               side_effect=lambda pb, options=None: calls.append(pb)):
+        build_pass("p", {"llvm": pkgbuild}, make_options(dry_run=False),
+                   install=False, pgo_build=True, reuse_ctx=_reuse_ctx(tmp_path, **ctx))
+    return calls
+
+
+def test_build_pass_says_why_it_rebuilds(tmp_path, monkeypatch):
+    """4.0.1-F3: a reuse miss names the inputs that changed, at info level."""
+    from sysforge.pipeline.stages.toolchain import passes
+    pkgbuild = make_pkgbuild(tmp_path, "llvm")
+    _make_artifact(tmp_path / "llvm", "llvm")
+    lines = []
+    monkeypatch.setattr(passes, "_log", SimpleNamespace(
+        info=lines.append, ui=lambda *a: None, warn=lambda *a: None))
+    _reuse_run(tmp_path, pkgbuild, consult=False, config_digest="OLD")
+    assert not [ln for ln in lines if "rebuilding" in ln]  # reuse is off
+    assert _reuse_run(tmp_path, pkgbuild, consult=True, config_digest="NEW")
+    assert [ln for ln in lines if "rebuilding" in ln] == [
+        "  [PGO] llvm: rebuilding, inputs changed: config_digest"]
+
+
+def test_build_pass_hit_fills_in_an_older_entrys_inputs(tmp_path):
+    """A cache from before 4.0.1-F3 still hits (no schema bump: that would cost
+    an LLVM rebuild), and the hit records the inputs for the next miss."""
+    pkgbuild = make_pkgbuild(tmp_path, "llvm")
+    _make_artifact(tmp_path / "llvm", "llvm")
+    _reuse_run(tmp_path, pkgbuild, consult=False)
+    path = tmp_path / "build_cache.json"
+    cache = bf.load_cache(path)
+    key = bf.cache_key("build-pgo", "llvm")
+    del cache[key]["inputs"]
+    bf.save_cache(path, cache)
+    assert _reuse_run(tmp_path, pkgbuild, consult=True) == []
+    assert bf.load_cache(path)[key]["inputs"]["config_digest"] == "d"
+
+
 def test_build_pass_dry_run_does_no_cache_io(tmp_path):
     """dry-run never consults or writes the cache (no artifacts to validate)."""
     pkgbuild = make_pkgbuild(tmp_path, "llvm")
@@ -249,10 +290,10 @@ def test_build_pass_dry_run_does_no_cache_io(tmp_path):
 def test_pkg_fingerprint_merkle_chain_changes(tmp_path):
     """A consumer's fingerprint shifts when a staged dep's fingerprint shifts."""
     pkgbuild = make_pkgbuild(tmp_path, "clang")
-    ctx_v1 = _reuse_ctx(tmp_path, pass_id="build-nonpgo", staged_dep_fps=["fp-llvm-v1"])
-    ctx_v2 = _reuse_ctx(tmp_path, pass_id="build-nonpgo", staged_dep_fps=["fp-llvm-v2"])
-    _, fp1 = pkg_fingerprint(ctx_v1, "clang", pkgbuild, None, "-fp=/p", None, None, [])
-    _, fp2 = pkg_fingerprint(ctx_v2, "clang", pkgbuild, None, "-fp=/p", None, None, [])
+    ctx_v1 = _reuse_ctx(tmp_path, pass_id="build-nonpgo", staged_dep_fps={"llvm": "fp-llvm-v1"})
+    ctx_v2 = _reuse_ctx(tmp_path, pass_id="build-nonpgo", staged_dep_fps={"llvm": "fp-llvm-v2"})
+    _, fp1, _ = pkg_fingerprint(ctx_v1, "clang", pkgbuild, None, "-fp=/p", None, None, [])
+    _, fp2, _ = pkg_fingerprint(ctx_v2, "clang", pkgbuild, None, "-fp=/p", None, None, [])
     assert fp1 != fp2
 
 def test_pkg_fingerprint_changes_with_llvm_pgo(tmp_path):
@@ -288,8 +329,8 @@ def test_pkg_fingerprint_stable_across_staged_vs_system_clang(tmp_path):
     system = _fake_clang(tmp_path / "usr" / "clang", "clang version 19.1.0",
                          "installed-bytes-differ")
     ctx = _reuse_ctx(tmp_path)
-    _, fp_staged = pkg_fingerprint(ctx, "llvm", pkgbuild, staged, None, None, None, [])
-    _, fp_system = pkg_fingerprint(ctx, "llvm", pkgbuild, system, None, None, None, [])
+    _, fp_staged, _ = pkg_fingerprint(ctx, "llvm", pkgbuild, staged, None, None, None, [])
+    _, fp_system, _ = pkg_fingerprint(ctx, "llvm", pkgbuild, system, None, None, None, [])
     assert fp_staged == fp_system
 
 def test_pkg_fingerprint_changes_across_compiler_version(tmp_path):
@@ -300,8 +341,8 @@ def test_pkg_fingerprint_changes_across_compiler_version(tmp_path):
     v19 = _fake_clang(tmp_path / "a" / "clang", "clang version 19.1.0")
     v20 = _fake_clang(tmp_path / "b" / "clang", "clang version 20.0.0")
     ctx = _reuse_ctx(tmp_path)
-    _, fp19 = pkg_fingerprint(ctx, "llvm", pkgbuild, v19, None, None, None, [])
-    _, fp20 = pkg_fingerprint(ctx, "llvm", pkgbuild, v20, None, None, None, [])
+    _, fp19, _ = pkg_fingerprint(ctx, "llvm", pkgbuild, v19, None, None, None, [])
+    _, fp20, _ = pkg_fingerprint(ctx, "llvm", pkgbuild, v20, None, None, None, [])
     assert fp19 != fp20
 
 def test_dep_versions_excludes_build_set_members(monkeypatch):
@@ -333,15 +374,15 @@ def test_pkg_fingerprint_stable_across_build_set_member_install(tmp_path, monkey
     from sysforge.pipeline.stages import toolchain
 
     pb = _clang_pkgbuild(tmp_path)
-    ctx = _reuse_ctx(tmp_path, pass_id="build-nonpgo", staged_dep_fps=["fp-llvm"])
+    ctx = _reuse_ctx(tmp_path, pass_id="build-nonpgo", staged_dep_fps={"llvm": "fp-llvm"})
     ctx.exclude_deps = frozenset({"llvm", "llvm-libs", "clang"})
 
     monkeypatch.setattr(toolchain.verify, "query_pacman_versions",
                         lambda names: {n: _DEPS_BEFORE_INSTALL[n] for n in names})
-    _, fp_before = pkg_fingerprint(ctx, "clang", pb, None, None, None, None, [])
+    _, fp_before, _ = pkg_fingerprint(ctx, "clang", pb, None, None, None, None, [])
     monkeypatch.setattr(toolchain.verify, "query_pacman_versions",
                         lambda names: {n: _DEPS_AFTER_INSTALL[n] for n in names})
-    _, fp_after = pkg_fingerprint(ctx, "clang", pb, None, None, None, None, [])
+    _, fp_after, _ = pkg_fingerprint(ctx, "clang", pb, None, None, None, None, [])
     assert fp_before == fp_after
 
 def test_pkg_fingerprint_changes_when_external_dep_bumps(tmp_path, monkeypatch):
@@ -350,15 +391,15 @@ def test_pkg_fingerprint_changes_when_external_dep_bumps(tmp_path, monkeypatch):
     from sysforge.pipeline.stages import toolchain
 
     pb = _clang_pkgbuild(tmp_path)
-    ctx = _reuse_ctx(tmp_path, pass_id="build-nonpgo", staged_dep_fps=["fp-llvm"])
+    ctx = _reuse_ctx(tmp_path, pass_id="build-nonpgo", staged_dep_fps={"llvm": "fp-llvm"})
     ctx.exclude_deps = frozenset({"llvm", "llvm-libs", "clang"})
 
     monkeypatch.setattr(toolchain.verify, "query_pacman_versions",
                         lambda names: {n: {"cmake": "3.0-1"}.get(n, "0") for n in names})
-    _, fp_old = pkg_fingerprint(ctx, "clang", pb, None, None, None, None, [])
+    _, fp_old, _ = pkg_fingerprint(ctx, "clang", pb, None, None, None, None, [])
     monkeypatch.setattr(toolchain.verify, "query_pacman_versions",
                         lambda names: {n: {"cmake": "3.1-1"}.get(n, "0") for n in names})
-    _, fp_new = pkg_fingerprint(ctx, "clang", pb, None, None, None, None, [])
+    _, fp_new, _ = pkg_fingerprint(ctx, "clang", pb, None, None, None, None, [])
     assert fp_old != fp_new
 
 def _fp_with_deps(tmp_path, monkeypatch, *, match, versions, sonames):
@@ -370,7 +411,7 @@ def _fp_with_deps(tmp_path, monkeypatch, *, match, versions, sonames):
     pb.parent.mkdir(parents=True, exist_ok=True)
     pb.write_text("pkgname=clang\npkgver=1.0\npkgrel=1\n"
                   "depends=('llvm-libs' 'libffi')\nmakedepends=('cmake' 'llvm')\n")
-    ctx = _reuse_ctx(tmp_path, pass_id="build-nonpgo", staged_dep_fps=["fp-llvm"])
+    ctx = _reuse_ctx(tmp_path, pass_id="build-nonpgo", staged_dep_fps={"llvm": "fp-llvm"})
     ctx.exclude_deps = frozenset({"llvm", "llvm-libs", "clang"})
     ctx.dep_match = match
     monkeypatch.setattr(toolchain.verify, "query_pacman_versions",
@@ -472,9 +513,9 @@ def test_pkg_fingerprint_changes_with_the_std_export_table(tmp_path, monkeypatch
     from sysforge.primitives import llvm_std_exports
     pkgbuild = make_pkgbuild(tmp_path, "llvm")
     ctx = _reuse_ctx(tmp_path, pass_id="build-pgo")
-    _, before = pkg_fingerprint(ctx, "llvm", pkgbuild, None, None, None, None, [])
+    _, before, _ = pkg_fingerprint(ctx, "llvm", pkgbuild, None, None, None, None, [])
     monkeypatch.setattr(llvm_std_exports, "STD_EXPORTS", llvm_std_exports.STD_EXPORTS[:-1])
-    _, after = pkg_fingerprint(ctx, "llvm", pkgbuild, None, None, None, None, [])
+    _, after, _ = pkg_fingerprint(ctx, "llvm", pkgbuild, None, None, None, None, [])
     assert before != after
 
 

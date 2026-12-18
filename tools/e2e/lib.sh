@@ -67,6 +67,19 @@ assert_json() {
     python3 -c 'import json, sys; json.load(sys.stdin)' || fail "not valid JSON"
 }
 
+# known_failure ID COMMAND...: a check that fails until roadmap item ID is fixed.
+# It failing is the recorded state; it passing fails the scenario, so the fix's
+# own change drops this wrapper. (A whole scenario uses `# xfail:` instead.)
+# COMMAND runs in a subshell, since an assertion exits.
+known_failure() {
+    local id=$1
+    shift
+    if ("$@") >/dev/null 2>&1; then
+        fail "\`$*\` passes now: drop its known_failure $id"
+    fi
+    echo "known failure ($id): $*"
+}
+
 # installed PKG: PKG itself is installed. Exact name only: pacman -Q also
 # answers for a package that provides PKG (`pacman -Qq sh` prints bash), so a
 # drop-in would pass for the package it replaced.

@@ -74,6 +74,7 @@ joins a file onto the state dir that this section does not name.
 /var/lib/sysforge/                   # the state dir (--state-dir / SYSFORGE_STATE_DIR override it)
     pipeline_state.toml              # pipeline checkpoint state
     build_state.toml                 # per-package build metadata (sysforge build/update)
+    installed_artifacts.json         # path + SHA-256 of each installed package file, without a PKGDEST
     source_meta.toml                 # per-package AUR RPC + git HEAD snapshot (source_sync scheduler)
     hardware_profile.toml            # hardware stage output
     artifacts.toml                   # managed-artifact registry

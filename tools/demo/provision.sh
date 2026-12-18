@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# provision.sh -- as root on a fresh archlinux:base-devel system: the packages
+# provision.sh -- as root on a fresh Arch system (base-devel image or VM): the packages
 # and unprivileged `demo` user the recordings (tools/record-demo.sh) and the
 # end-to-end tier (tools/e2e/) start from. The Containerfile runs it at image
 # build; `tools/e2e/run.sh --here` runs it directly, as in CI.
@@ -10,7 +10,7 @@ set -euo pipefail
 
 # devtools: pkgctl, which `sysforge build` uses to check out a repo package's
 # PKGBUILD. less: the pager a review's [v]iew diff opens, as on most systems.
-pacman -Syu --noconfirm --needed git sudo python pyalpm uv python-installer devtools less
+pacman -Syu --noconfirm --needed base-devel git sudo python pyalpm uv python-installer devtools less
 pacman -Scc --noconfirm
 
 id demo >/dev/null 2>&1 || useradd -m -G wheel demo

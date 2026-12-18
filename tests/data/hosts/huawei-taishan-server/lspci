@@ -1,0 +1,116 @@
+00:00.0 PCI bridge [0604]: Huawei Technologies Co., Ltd. HiSilicon PCIe Root Port with Gen4 [19e5:a120] (rev 21) (prog-if 00 [Normal decode])
+	Kernel driver in use: pcieport
+00:04.0 PCI bridge [0604]: Huawei Technologies Co., Ltd. HiSilicon PCIe Root Port with Gen4 [19e5:a120] (rev 21) (prog-if 00 [Normal decode])
+	Kernel driver in use: pcieport
+00:08.0 PCI bridge [0604]: Huawei Technologies Co., Ltd. HiSilicon PCIe Root Port with Gen4 [19e5:a120] (rev 21) (prog-if 00 [Normal decode])
+	Kernel driver in use: pcieport
+00:0c.0 PCI bridge [0604]: Huawei Technologies Co., Ltd. HiSilicon PCIe Root Port with Gen4 [19e5:a120] (rev 21) (prog-if 00 [Normal decode])
+	Kernel driver in use: pcieport
+00:10.0 PCI bridge [0604]: Huawei Technologies Co., Ltd. HiSilicon PCIe Root Port with Gen4 [19e5:a120] (rev 21) (prog-if 00 [Normal decode])
+	Kernel driver in use: pcieport
+00:11.0 PCI bridge [0604]: Huawei Technologies Co., Ltd. HiSilicon PCIe Root Port with Gen4 [19e5:a120] (rev 21) (prog-if 00 [Normal decode])
+	Kernel driver in use: pcieport
+00:12.0 PCI bridge [0604]: Huawei Technologies Co., Ltd. HiSilicon PCIe Root Port with Gen4 [19e5:a120] (rev 21) (prog-if 00 [Normal decode])
+	Kernel driver in use: pcieport
+03:00.0 RAID bus controller [0104]: Broadcom / LSI MegaRAID Tri-Mode SAS3508 [1000:0016] (rev 01)
+	Subsystem: Huawei Technologies Co., Ltd. MegaRAID Tri-Mode SAS3508 [19e5:d215]
+	Kernel driver in use: megaraid_sas
+	Kernel modules: megaraid_sas
+05:00.0 Signal processing controller [1180]: Huawei Technologies Co., Ltd. iBMA Virtual Network Adapter [19e5:1710] (rev 01)
+	Subsystem: Huawei Technologies Co., Ltd. iBMA Virtual Network Adapter [19e5:0000]
+06:00.0 VGA compatible controller [0300]: Huawei Technologies Co., Ltd. Hi171x Series [iBMC Intelligent Management system chip w/VGA support] [19e5:1711] (rev 01) (prog-if 00 [VGA controller])
+	Kernel driver in use: hibmc-drm
+	Kernel modules: hibmc_drm
+74:01.0 PCI bridge [0604]: Huawei Technologies Co., Ltd. HiSilicon PCI-PCI Bridge [19e5:a121] (rev 20) (prog-if 00 [Normal decode])
+	Kernel driver in use: pcieport
+74:02.0 Serial Attached SCSI controller [0107]: Huawei Technologies Co., Ltd. HiSilicon SAS 3.0 HBA [19e5:a230] (rev 21)
+	Kernel driver in use: hisi_sas_v3_hw
+	Kernel modules: hisi_sas_v3_hw
+74:03.0 SATA controller [0106]: Huawei Technologies Co., Ltd. HiSilicon AHCI HBA [19e5:a235] (rev 21) (prog-if 01 [AHCI 1.0])
+	Kernel driver in use: ahci
+	Kernel modules: ahci
+74:04.0 Serial Attached SCSI controller [0107]: Huawei Technologies Co., Ltd. HiSilicon SAS 3.0 HBA [19e5:a230] (rev 21)
+	Kernel driver in use: hisi_sas_v3_hw
+	Kernel modules: hisi_sas_v3_hw
+75:00.0 Network and computing encryption device [1000]: Huawei Technologies Co., Ltd. HiSilicon SEC Engine [19e5:a255] (rev 21)
+	Kernel driver in use: hisi_sec2
+	Kernel modules: hisi_sec2
+7a:00.0 USB controller [0c03]: Huawei Technologies Co., Ltd. HiSilicon USB 1.1 Host Controller [19e5:a23b] (rev 21) (prog-if 10 [OHCI])
+	Kernel driver in use: ohci-pci
+7a:01.0 USB controller [0c03]: Huawei Technologies Co., Ltd. HiSilicon USB 2.0 2-port Host Controller [19e5:a239] (rev 21) (prog-if 20 [EHCI])
+	Kernel driver in use: ehci-pci
+7a:02.0 USB controller [0c03]: Huawei Technologies Co., Ltd. HiSilicon USB 3.0 Host Controller [19e5:a238] (rev 21) (prog-if 30 [XHCI])
+	Kernel driver in use: xhci_hcd
+	Kernel modules: xhci_pci
+7b:00.0 System peripheral [0880]: Huawei Technologies Co., Ltd. HiSilicon Embedded DMA Engine [19e5:a122] (rev 21)
+7c:00.0 PCI bridge [0604]: Huawei Technologies Co., Ltd. HiSilicon PCI-PCI Bridge [19e5:a121] (rev 20) (prog-if 00 [Normal decode])
+	Kernel driver in use: pcieport
+7d:00.0 Ethernet controller [0200]: Huawei Technologies Co., Ltd. HNS GE/10GE/25GE RDMA Network Controller [19e5:a222] (rev 21)
+	Kernel driver in use: hns3
+	Kernel modules: hclge, hns3, hns_roce_hw_v2
+7d:00.1 Ethernet controller [0200]: Huawei Technologies Co., Ltd. HNS GE/10GE/25GE Network Controller [19e5:a221] (rev 21)
+	Kernel driver in use: hns3
+	Kernel modules: hclge, hns3
+7d:00.2 Ethernet controller [0200]: Huawei Technologies Co., Ltd. HNS GE/10GE/25GE RDMA Network Controller [19e5:a222] (rev 21)
+	Kernel driver in use: hns3
+	Kernel modules: hclge, hns3, hns_roce_hw_v2
+7d:00.3 Ethernet controller [0200]: Huawei Technologies Co., Ltd. HNS GE/10GE/25GE Network Controller [19e5:a221] (rev 21)
+	Kernel driver in use: hns3
+	Kernel modules: hclge, hns3
+80:00.0 PCI bridge [0604]: Huawei Technologies Co., Ltd. HiSilicon PCIe Root Port with Gen4 [19e5:a120] (rev 21) (prog-if 00 [Normal decode])
+	Kernel driver in use: pcieport
+80:08.0 PCI bridge [0604]: Huawei Technologies Co., Ltd. HiSilicon PCIe Root Port with Gen4 [19e5:a120] (rev 21) (prog-if 00 [Normal decode])
+	Kernel driver in use: pcieport
+80:0a.0 PCI bridge [0604]: Huawei Technologies Co., Ltd. HiSilicon PCIe Root Port with Gen4 [19e5:a120] (rev 21) (prog-if 00 [Normal decode])
+	Kernel driver in use: pcieport
+80:0c.0 PCI bridge [0604]: Huawei Technologies Co., Ltd. HiSilicon PCIe Root Port with Gen4 [19e5:a120] (rev 21) (prog-if 00 [Normal decode])
+	Kernel driver in use: pcieport
+80:0e.0 PCI bridge [0604]: Huawei Technologies Co., Ltd. HiSilicon PCIe Root Port with Gen4 [19e5:a120] (rev 21) (prog-if 00 [Normal decode])
+	Kernel driver in use: pcieport
+80:10.0 PCI bridge [0604]: Huawei Technologies Co., Ltd. HiSilicon PCIe Root Port with Gen4 [19e5:a120] (rev 21) (prog-if 00 [Normal decode])
+	Kernel driver in use: pcieport
+81:00.0 PCI bridge [0604]: Huawei Technologies Co., Ltd. Hi1822 Family Virtual Bridge [19e5:371e] (rev 45) (prog-if 00 [Normal decode])
+82:00.0 PCI bridge [0604]: Huawei Technologies Co., Ltd. Hi1822 Family Virtual Bridge [19e5:371e] (rev 45) (prog-if 00 [Normal decode])
+82:01.0 PCI bridge [0604]: Huawei Technologies Co., Ltd. Hi1822 Family Virtual Bridge [19e5:371e] (rev 45) (prog-if 00 [Normal decode])
+82:02.0 PCI bridge [0604]: Huawei Technologies Co., Ltd. Hi1822 Family Virtual Bridge [19e5:371e] (rev 45) (prog-if 00 [Normal decode])
+82:03.0 PCI bridge [0604]: Huawei Technologies Co., Ltd. Hi1822 Family Virtual Bridge [19e5:371e] (rev 45) (prog-if 00 [Normal decode])
+83:00.0 Ethernet controller [0200]: Huawei Technologies Co., Ltd. Hi1822 Family (4*25GE) [19e5:1822] (rev 45)
+	Subsystem: Huawei Technologies Co., Ltd. Hi1822 SP580 (4*25GE) [19e5:d136]
+	Kernel driver in use: hinic
+	Kernel modules: hinic
+84:00.0 Ethernet controller [0200]: Huawei Technologies Co., Ltd. Hi1822 Family (4*25GE) [19e5:1822] (rev 45)
+	Subsystem: Huawei Technologies Co., Ltd. Hi1822 SP580 (4*25GE) [19e5:d136]
+	Kernel driver in use: hinic
+	Kernel modules: hinic
+85:00.0 Ethernet controller [0200]: Huawei Technologies Co., Ltd. Hi1822 Family (4*25GE) [19e5:1822] (rev 45)
+	Subsystem: Huawei Technologies Co., Ltd. Hi1822 SP580 (4*25GE) [19e5:d136]
+	Kernel driver in use: hinic
+	Kernel modules: hinic
+86:00.0 Ethernet controller [0200]: Huawei Technologies Co., Ltd. Hi1822 Family (4*25GE) [19e5:1822] (rev 45)
+	Subsystem: Huawei Technologies Co., Ltd. Hi1822 SP580 (4*25GE) [19e5:d136]
+	Kernel driver in use: hinic
+	Kernel modules: hinic
+b4:01.0 PCI bridge [0604]: Huawei Technologies Co., Ltd. HiSilicon PCI-PCI Bridge [19e5:a121] (rev 20) (prog-if 00 [Normal decode])
+	Kernel driver in use: pcieport
+b4:02.0 Serial Attached SCSI controller [0107]: Huawei Technologies Co., Ltd. HiSilicon SAS 3.0 HBA [19e5:a230] (rev 21)
+	Kernel driver in use: hisi_sas_v3_hw
+	Kernel modules: hisi_sas_v3_hw
+b4:03.0 SATA controller [0106]: Huawei Technologies Co., Ltd. HiSilicon AHCI HBA [19e5:a235] (rev 21) (prog-if 01 [AHCI 1.0])
+	Kernel driver in use: ahci
+	Kernel modules: ahci
+b4:04.0 Serial Attached SCSI controller [0107]: Huawei Technologies Co., Ltd. HiSilicon SAS 3.0 HBA [19e5:a230] (rev 21)
+	Kernel driver in use: hisi_sas_v3_hw
+	Kernel modules: hisi_sas_v3_hw
+b5:00.0 Network and computing encryption device [1000]: Huawei Technologies Co., Ltd. HiSilicon SEC Engine [19e5:a255] (rev 21)
+	Kernel driver in use: hisi_sec2
+	Kernel modules: hisi_sec2
+ba:00.0 USB controller [0c03]: Huawei Technologies Co., Ltd. HiSilicon USB 1.1 Host Controller [19e5:a23b] (rev 21) (prog-if 10 [OHCI])
+	Kernel driver in use: ohci-pci
+ba:01.0 USB controller [0c03]: Huawei Technologies Co., Ltd. HiSilicon USB 2.0 2-port Host Controller [19e5:a239] (rev 21) (prog-if 20 [EHCI])
+	Kernel driver in use: ehci-pci
+ba:02.0 USB controller [0c03]: Huawei Technologies Co., Ltd. HiSilicon USB 3.0 Host Controller [19e5:a238] (rev 21) (prog-if 30 [XHCI])
+	Kernel driver in use: xhci_hcd
+	Kernel modules: xhci_pci
+bb:00.0 System peripheral [0880]: Huawei Technologies Co., Ltd. HiSilicon Embedded DMA Engine [19e5:a122] (rev 21)
+bc:00.0 PCI bridge [0604]: Huawei Technologies Co., Ltd. HiSilicon PCI-PCI Bridge [19e5:a121] (rev 20) (prog-if 00 [Normal decode])
+	Kernel driver in use: pcieport

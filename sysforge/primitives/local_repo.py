@@ -115,16 +115,21 @@ def _same_file(a: Path, b: Path) -> bool:
     return (sa.st_size, sa.st_mtime_ns) == (sb.st_size, sb.st_mtime_ns)
 
 
-def _link_in(src: Path, dest_dir: Path) -> Path:
+def _link_in(src: Path, dest_dir: Path, *, link: bool = True) -> Path:
+    """Put *src* in *dest_dir*; ``link=False`` copies, for a *src* that a later
+    sandboxed build can write to: a hard link would change with it."""
     dest = dest_dir / src.name
     if dest.exists():
         if _same_file(src, dest):
             return dest
         dest.unlink()  # a same-version rebuild: replace the stale bytes
-    try:
-        os.link(src, dest)
-    except OSError:
-        shutil.copy2(src, dest)  # PKGDEST on another filesystem
+    if link:
+        try:
+            os.link(src, dest)
+            return dest
+        except OSError:
+            pass  # PKGDEST on another filesystem
+    shutil.copy2(src, dest)
     return dest
 
 
@@ -162,7 +167,7 @@ def sync(state_dir, pkgdest) -> SyncResult:
     source_built: set | None = None
     foreign: set | None = None
     for name in sorted(host_only):
-        art = _sandbox.installed_artifact(name, pkgdest) if pkgdest else None
+        art = _sandbox.installed_artifact(name, pkgdest)
         if art is None:
             if source_built is None:
                 source_built = _sandbox.source_built_packages(state_dir)
@@ -194,7 +199,8 @@ def sync(state_dir, pkgdest) -> SyncResult:
                           f"{_sandbox.unbuildable_foreign_hint([name])}")
             else:
                 _log.warn(f"local repo: no built artifact for installed {name} in "
-                          f"{pkgdest}; the container will use the repo version")
+                          f"{pkgdest or 'the directory it was built in'}; "
+                          "the container will use the repo version")
             continue
         desired[name] = art
 
@@ -204,7 +210,7 @@ def sync(state_dir, pkgdest) -> SyncResult:
     to_remove = sorted(set(current) - set(desired) - kept)
     try:
         if to_add:
-            files = [str(_link_in(desired[n], rdir)) for n in to_add]
+            files = [str(_link_in(desired[n], rdir, link=bool(pkgdest))) for n in to_add]
             # No -R: it deletes <dir>/<old filename> after adding, which for a
             # same-version rebuild is the file just linked in. Superseded files
             # with a different name are deleted below instead.

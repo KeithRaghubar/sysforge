@@ -78,7 +78,7 @@ class ReuseCtx:
     profdata_sha: str | None
     pkgdest: Path | None
     consult: bool
-    staged_dep_fps: list[str] = field(default_factory=list)
+    staged_dep_fps: dict[str, str] = field(default_factory=dict)  # pkgbase -> fingerprint
     exclude_deps: frozenset[str] = frozenset()
     # toolchain.toml reuse_dep_match (4.0.1-F4): "strict" | "loose".
     dep_match: str = "strict"
@@ -143,8 +143,11 @@ def pkg_fingerprint(
     extra_flags,
     *,
     llvm_pgo: tuple[str, str] | None = None,
-) -> tuple[str, str]:
-    """Return ``(pkgbase, fingerprint)`` for one PKGBUILD in pass ``ctx.pass_id``.
+) -> tuple[str, str, dict]:
+    """``(pkgbase, fingerprint, inputs)`` for one PKGBUILD in pass ``ctx.pass_id``.
+
+    ``inputs`` is what the fingerprint was computed from, with the staged
+    dependencies by name, for ``build_fingerprint.miss_reason`` (4.0.1-F3).
 
     Parses the PKGBUILD once (for pkgbase + dep versions) and folds every input
     that determines the build output into the fingerprint. Parse failure is
@@ -181,9 +184,10 @@ def pkg_fingerprint(
         "profdata_sha": ctx.profdata_sha,
         "makedep_versions": _dep_versions_from_globals(
             globals_, ctx.exclude_deps, match=ctx.dep_match),
-        "staged_dep_fps": sorted(ctx.staged_dep_fps),
+        "staged_dep_fps": sorted(ctx.staged_dep_fps.values()),
         # The std:: export parity block (3.5.0-F4) reaches only the patched
         # PKGBUILD, so pkgbuild_sha never sees an STD_EXPORTS edit.
         "std_exports": build_fingerprint.hash_obj(llvm_std_exports.render_prepare_block()),
     }
-    return pkgbase, build_fingerprint.compute_fingerprint(components)
+    inputs = {**components, "staged_dep_fps": dict(ctx.staged_dep_fps)}
+    return pkgbase, build_fingerprint.compute_fingerprint(components), inputs

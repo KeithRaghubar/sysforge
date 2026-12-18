@@ -96,7 +96,24 @@ def _alpm():
 
 
 _PACMAN_CONF = Path("/etc/pacman.conf")
+_PACMAN_DB = Path("/var/lib/pacman")
 _alpm_handle = None
+_alpm_handle_stamp: tuple[int | None, ...] = ()
+
+
+def _alpm_db_stamp() -> tuple[int | None, ...]:
+    """When the local and sync databases last changed.
+
+    Every install, reinstall and removal adds or removes an entry directory
+    under ``local``, and a refresh replaces the files in ``sync``, so the two
+    directories' mtimes move with them.
+    """
+    def mtime(path: Path) -> int | None:
+        try:
+            return path.stat().st_mtime_ns
+        except OSError:
+            return None
+    return tuple(mtime(_PACMAN_DB / d) for d in ("local", "sync"))
 
 
 def _read_sync_repo_names() -> list[str]:
@@ -121,17 +138,23 @@ def _read_sync_repo_names() -> list[str]:
 
 
 def _get_alpm_handle():
-    """Return a memoized libalpm handle with sync DBs registered."""
-    global _alpm_handle
-    if _alpm_handle is not None:
+    """Return a memoized libalpm handle with sync DBs registered.
+
+    A handle keeps the databases as it first read them, so one is reused only
+    until a transaction changes them: kept longer, it answered every question
+    after an install with the packages from before it (4.0.1-B20).
+    """
+    global _alpm_handle, _alpm_handle_stamp
+    stamp = _alpm_db_stamp()
+    if _alpm_handle is not None and stamp == _alpm_handle_stamp:
         return _alpm_handle
-    handle = _alpm().Handle("/", "/var/lib/pacman")
+    handle = _alpm().Handle("/", str(_PACMAN_DB))
     for repo in _read_sync_repo_names():
         try:
             handle.register_syncdb(repo, 0)
         except _alpm().error:
             continue
-    _alpm_handle = handle
+    _alpm_handle, _alpm_handle_stamp = handle, stamp
     return _alpm_handle
 
 
@@ -812,6 +835,9 @@ def record_installed_artifacts(pkg_paths, sentinel_dir=None) -> None:
         [n for n in (read_pkgname_from_file(p) for p in pkg_paths) if n],
         sentinel_dir=sentinel_dir,
     )
+    if sentinel_dir is None:
+        from sysforge.primitives import installed_artifacts
+        installed_artifacts.record(pkg_paths)
 
 
 # A pacman hook that failed: libalpm's hook wrapper prints the WARNING when a

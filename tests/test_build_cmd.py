@@ -315,6 +315,15 @@ def test_summary_lists_built_and_failed(capsys):
     assert "PGO-skipped:" not in out
 
 
+def test_summary_gives_the_reason_for_a_dependency_failure(capsys):
+    _print_build_summary(BuildOutcome(
+        failed_pkgs=["foo", "bar"], dep_failed={"bar": "needs lib, which failed to build"}))
+    out = capsys.readouterr().err
+    assert "0 built, 2 failed" in out
+    assert "Failed:      foo\n" in out
+    assert "Failed:      bar: needs lib, which failed to build" in out
+
+
 def test_summary_marks_install_failure_and_optional_sections(capsys):
     outcome = BuildOutcome(
         built_pkgs=["foo"],

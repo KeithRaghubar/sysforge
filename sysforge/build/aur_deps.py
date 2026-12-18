@@ -13,6 +13,7 @@ left the primitives layer.
 Public API:
     build_resolved_deps(deps, *, profile_conf, cc_override, cxx_override,
                         ld_override, state_dir, interactive) -> list[str]
+    DepBuildError — a dependency failed; carries what was built before it
 """
 from __future__ import annotations
 
@@ -28,6 +29,21 @@ from sysforge.primitives.makepkg_artifacts import _find_built_packages
 from sysforge.primitives.pacman import get_pkgdest
 
 _log = log.get_logger("AUR_RESOLVE")  # unchanged tag across the move
+
+
+class DepBuildError(RuntimeError):
+    """A dependency failed to build or install, stopping the chain (4.0.1-B13).
+
+    ``failed`` names the members of the PKGBUILD that failed, ``built`` the
+    dependencies already built and installed, ``unreached`` the ones after it.
+    """
+
+    def __init__(self, cause, *, failed: list[str], built: list[str],
+                 unreached: list[str]):
+        super().__init__(str(cause))
+        self.failed = failed
+        self.built = built
+        self.unreached = unreached
 
 
 def build_resolved_deps(
@@ -54,7 +70,8 @@ def build_resolved_deps(
     live output / prompts for the dependency builds too, not only the main
     target.
 
-    Returns list of successfully built dep names.
+    Returns list of successfully built dep names. The first failure stops the
+    chain with :class:`DepBuildError`.
     """
     # Opens the "AUR dep" tracker; refuse before any build (3.3.0-F2).
     progress_hooks.hooks().require_no_tracker("build_resolved_deps")
@@ -94,12 +111,18 @@ def build_resolved_deps(
             )
             _dep_start = time.time()
             try:
-                makepkg_wrapper.run(dep_pkgbuild, options=opts)
-            except makepkg_wrapper.AlreadyBuilt:
-                _log.info(f"  {dep.name}: already built; installing the existing package")
-            _tick.note(f"installing {dep.name}")
-            makepkg_wrapper.install_built_packages(
-                dep_pkgbuild.parent, noconfirm=not interactive)
+                try:
+                    makepkg_wrapper.run(dep_pkgbuild, options=opts)
+                except makepkg_wrapper.AlreadyBuilt:
+                    _log.info(f"  {dep.name}: already built; installing the existing package")
+                _tick.note(f"installing {dep.name}")
+                makepkg_wrapper.install_built_packages(
+                    dep_pkgbuild.parent, noconfirm=not interactive)
+            except (RuntimeError, SystemExit) as e:
+                raise DepBuildError(
+                    e, failed=names, built=built,
+                    unreached=[n for _d, _p, later in aur_deps[i + 1:] for n in later],
+                ) from e
             _tick.resume()
             built.extend(names)
             # One count per PKGBUILD (one bar step). A failure raises out of

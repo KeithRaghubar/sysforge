@@ -26,6 +26,10 @@ it as the `demo` user (`tools/demo/install.sh`) and saves two start states:
 | `installed` | Quick start step 1: the package installed | the Quick start itself |
 | `ready` | the one-time setup too (`run reconfigure`, `run hardware`) | everything else |
 
+A scenario whose header says `# needs: systemd` needs a booted system, which a container is not: the
+build sandbox starts `systemd-nspawn`. `make e2e` reports it as `SKIP`, and `make vm-e2e` runs it in
+the test VM ([`tools/vm/README.md`](../vm/README.md)).
+
 Each scenario then gets a fresh container from its start state and runs in one `podman exec`,
 that is one login session. With `--here` every scenario shares the one system in order, and the
 first `ready` scenario runs the setup itself when the Quick start did not.
@@ -48,6 +52,7 @@ running `make e2e`.
 | `40-pre-install-failure` | a build failing before any install leaves no sentinel |
 | `45-interactive` | `update --interactive` and `build --interactive` put pacman's conflict question to the user; without the flag the install stops and nothing changes |
 | `46-dropin-batch` | a drop-in replacement installed beside an unrelated conflict stops instead of removing the unrelated package; alone, it replaces its target without a question |
+| `48-sandbox` | `[security] sandbox_builds` in the VM (`make vm-e2e`): a plain build, one whose dependency only the local repo has, a `-git` build and an AUR build, each from the chroot and recorded as sandboxed; `--no-sandbox` builds on the host |
 | `50-maintain` | `state list`, `resolve`, `log`, `packages add`/`list`/`remove`/`add-group`, `state forget` and `uninstall` on a source-built package |
 | `60-revert-to-stock` | a source-built repo package replaced by the stock one, its record dropped |
 | `70-config` | `config check`, `clean` and `reset`, and `setup --preset` undone by `config reset` |
@@ -58,12 +63,13 @@ running `make e2e`.
 | `90-source-policy` | `[aur] enabled = false` and `freeze_sources` refuse before any checkout; `search` with the AUR off |
 | `95-stage-dry-run` | `run toolchain`/`run kernel --dry-run` with non-default configs change nothing, and the kernel's shows its plan |
 | `96-toolchain-kernel-handoff` | the compiler `run toolchain` registers (`skip_build`, llvm then gcc) is the one `run kernel --dry-run` plans with |
+| `97-toolchain-bolt` | the BOLT sequence on a stand-in `llvm`: a full run, `--bolt-only` on the tree it left, a plain run that reuses the build, then `[bolt]` off |
 | `99-self-uninstall` | a repo package reverted, a local one kept, then the package, its data, group and `IgnoreGroup` entry gone; last, since nothing runs after it |
 
 Packages come from `pkgs/`, local PKGBUILDs with no network sources, so an outage can't flake the
-tier. Five scenarios need the network, because it is the point: `10-quickstart` (the AUR, and
-pacman for build dependencies), `60-revert-to-stock`, `65-external-install` and `99-self-uninstall`
-(the stock packages from the mirrors) and `90-source-policy` (the AUR lookup a frozen build makes before refusing the
+tier. Seven scenarios need the network, because it is the point: `10-quickstart` (the AUR, and
+pacman for build dependencies), `48-sandbox` (the chroot's packages and an AUR package), `60-revert-to-stock`, `65-external-install`, `97-toolchain-bolt` and
+`99-self-uninstall` (the stock packages from the mirrors) and `90-source-policy` (the AUR lookup a frozen build makes before refusing the
 clone).
 `pkgs/tree` is a stand-in named after a repo package, which puts `build` on its repo opt-in path
 without fetching Arch's packaging repo. `pkgs/e2e-hello-git` is a VCS package whose source is a git
@@ -71,6 +77,9 @@ repository its scenario creates, so `update --devel` runs `git ls-remote` and `p
 `pkgs/e2e-hello-alt` conflicts with `e2e-hello` without providing it, so installing either over
 the other raises pacman's conflict question. `pkgs/e2e-hello-dropin` conflicts with and provides `e2e-hello` (a drop-in)
 and also conflicts with `e2e-hello-alt`, so one install raises both kinds of question.
+`pkgs/llvm` stands in for the repos' `llvm`: it builds a three-file library shaped like the tree the
+BOLT step reads, for the repos' own `llvm-bolt` to rewrite, and repackages the installed clang so the
+compiler still works once the stage has installed it.
 
 A scenario can't catch a change in what the live repos contain, because `pkgs/` stands in for
 them. That is the live-mirror tier's job (`make test-live`, `tests/test_live_stock_toolchain.py`).
@@ -89,15 +98,17 @@ little it checks: the check finds a missing scenario, not a weak one.
 ## Writing a scenario
 
 A scenario is a bash fragment in `scenarios/`, sourced with `set -euo pipefail` after `lib.sh`,
-running as `demo` in `~`. Its header names where it starts, and optionally a roadmap item it
-fails until fixed:
+running as `demo` in `~`. Its header names where it starts, and optionally that it needs the
+VM and a roadmap item it fails until fixed:
 
 ```bash
 # What the scenario shows, in a sentence or two.
 # start: ready
+# needs: systemd
 # xfail: <roadmap ID>
 ```
 
 An `xfail` scenario's failure reports `XFAIL` and keeps the run green; once it passes it reports
-`XPASS` and fails the run, so the marker comes off in the fix's own change. Keep it local: build
+`XPASS` and fails the run, so the marker comes off in the fix's own change. When only one check of a
+scenario fails for an open item, wrap that check instead: `known_failure <roadmap ID> <command>`. Keep it local: build
 from `stage_pkg <name>`, not a networked package, unless the network is the point.

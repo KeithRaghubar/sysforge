@@ -102,6 +102,22 @@ Design ambition is broad (every kconfig domain in the registry, every CPU/GPU br
 - GPU: virtio (`gpu_vendors` likely empty or `["other"]`)
 - Storage: virtio-blk or NVMe depending on VM config
 
+**Covered by recorded hosts** (`4.0.1-DEV4`). `tests/data/hosts/<name>/` holds what a real machine printed (`lspci -vvnn`, `/proc/cpuinfo`, `uname -m`), trimmed by `tools/add_host.py` and never edited. `tests/test_recorded_hosts.py` runs each one through the CPU option, branch-sampling, GPU vendor, LLVM target, mesa driver, NVMe and device-audit derivations and pins the result. That covers *detection* on that hardware; no kernel, LLVM or mesa has been built or run on it.
+
+| Host | CPU | PCI devices |
+|---|---|---|
+| `reference-ryzen-5800x3d` | Zen 3 desktop | Nvidia GPU |
+| `framework-13-ryzen-7840u` | Zen 4 mobile | AMD GPU |
+| `ryzen-9-9950x` | Zen 5 desktop | not captured |
+| `thinkpad-t14-ryzen-4750u` | Zen 2 mobile | AMD GPU |
+| `core-ultra-9-285` | Intel Arrow Lake | not captured |
+| `intel-alder-lake-laptop` | not captured | Intel GPU |
+| `asus-px13-hybrid-gpu` | not captured | Nvidia and AMD GPUs |
+| `neoverse-v2` | aarch64 server | not captured |
+| `huawei-taishan-server` | not captured | aarch64 server, no NVMe, a management chip for a GPU |
+
+No sysfs tree is stored: `lspci -nn` names every field of a PCI modalias, so `tests/recorded_hosts.py` rebuilds the tree from the capture. The device audit matches it against `tests/data/hosts/modules.alias`, the lines of a stock kernel's table that concern these devices, and the result is checked against the `Kernel modules:` each machine's own kernel reported. USB devices are not recorded, since a USB list describes what its owner had plugged in. A user report on new hardware becomes a host: run `tools/add_host.py` on its output and add the expected row.
+
 **Implemented but never exercised against real hardware:**
 - `host_arch ∈ {aarch64, armv7l, armv6l, riscv64, riscv32, ppc64le, ppc64, ppc, mips, mips64, sparc, sparc64, loongarch64}` — registry entries exist and are unit-tested, but no kernel has been built on any of these.
 - Intel CPUs (`GenuineIntel`) — code path falls through to `CONFIG_GENERIC_CPU`, no Intel-specific CPU kconfig mapping exists.

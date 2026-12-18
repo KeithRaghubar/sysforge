@@ -115,8 +115,11 @@ def _print_build_summary(outcome) -> None:
         _log.ui(f"  {log.green('Built:')}       {' '.join(landed)}")
     for pb, reason in outcome.not_installed.items():
         _log.ui(f"  {log.red('Not installed:')} {pb} ({reason})")
-    if outcome.failed_pkgs:
-        _log.ui(f"  {log.red('Failed:')}      {' '.join(outcome.failed_pkgs)}")
+    failed = [pb for pb in outcome.failed_pkgs if pb not in outcome.dep_failed]
+    if failed:
+        _log.ui(f"  {log.red('Failed:')}      {' '.join(failed)}")
+    for pb, why in outcome.dep_failed.items():
+        _log.ui(f"  {log.red('Failed:')}      {pb}: {why}")
     if outcome.review_skipped:
         _log.ui(f"  {log.dim('Skipped:')}     {' '.join(outcome.review_skipped)} (PKGBUILD review)")
     for pb, why in outcome.review_refused.items():
