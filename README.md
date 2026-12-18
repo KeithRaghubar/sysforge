@@ -1,6 +1,6 @@
 # SysForge
 
-SysForge is an AUR helper that builds and tracks packages tuned to your CPU. Every package it builds, from the AUR or your own PKGBUILDs, gets `-march=native`, LTO, or whichever rule-based compiler-flag profile matches its PKGBUILD. It can go further with profile-guided optimization (PGO): per package, for the kernel (AutoFDO and Propeller), and for its own LLVM/Clang toolchain, which it can also rewrite with BOLT. It records what it built and with which flags, so `sysforge update` can tell when a package's source, flags or toolchain have moved on. Pacman owns the package database; SysForge owns the build configuration layer above it.
+SysForge is an AUR helper that builds and tracks packages tuned to your CPU. Every package it builds, from the AUR or your own PKGBUILDs, gets `-march=native`, LTO, or whichever rule-based compiler-flag profile matches its PKGBUILD. It can go further with profile-guided optimization (PGO): per package, and for the kernel (AutoFDO and Propeller). It records what it built and with which flags, so `sysforge update` can tell when a package's source, flags or toolchain have moved on. Pacman owns the package database; SysForge owns the build configuration layer above it.
 
 ![On a fresh install, sysforge build cbonsai -si reviews the AUR package's PKGBUILD, builds it with -march=native and installs it; sysforge update then finds nothing to rebuild](docs/assets/quickstart.gif)
 
@@ -40,7 +40,7 @@ Each guide covers one feature, step by step:
 
 - [Drift and rebuilds](docs/guides/drift.md): what `update` rebuilds on its own after a profile or
   compiler change, and what it only reports.
-- [Profile-guided optimization](docs/guides/pgo.md): package PGO, toolchain PGO, and kernel
+- [Profile-guided optimization](docs/guides/pgo.md): package PGO and kernel
   AutoFDO/Propeller, including how to collect a profile that actually helps.
 - [Sandboxed builds](docs/guides/sandbox.md): running PKGBUILDs in a clean chroot instead of as you.
 - [Freezing sources](docs/guides/freeze.md): `--frozen`, `--thaw`, reviewing changed sources and

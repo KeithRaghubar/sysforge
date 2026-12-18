@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # The BOLT sequence (4.0.1-DEV2): `run toolchain` with [bolt] on, then
 # --bolt-only, then a plain run, then [bolt] off. Each run meets what the one
-# before it left: the BOLTed tree and its kept original, the repackaged archives,
+# before it left, down to `pgo = false` putting stock back (4.0.1-F7): the BOLTed tree and its kept original, the repackaged archives,
 # the reuse records and build_state. llvm is a stand-in (pkgs/llvm) that runs
 # the repos' llvm-bolt on a small library; a seeded profile skips Passes 1 to 3.
 # start: ready
@@ -27,12 +27,12 @@ sed -i "s/@PKGVER@/${version%-*}/; s/@PKGREL@/${version##*-}/" ~/src/llvm/PKGBUI
 # profiles.toml, whose default toolchain the stage sets.
 sudo cp "$tc" "$tc.e2e"
 sudo cp /etc/sysforge/profiles.toml /etc/sysforge/profiles.toml.e2e
-# write_config BOLT: toolchain.toml with [bolt] enabled = BOLT.
+# write_config BOLT [PGO]: toolchain.toml with [bolt] enabled = BOLT, pgo = PGO.
 write_config() {
     sudo tee "$tc" >/dev/null <<TOML
 enabled = true
 compiler = "llvm"
-pgo = true
+pgo = ${2:-true}
 reuse_unchanged = true
 min_build_free_gb = 1
 
@@ -150,9 +150,17 @@ not_logged "BOLT"
 assert_not_bolted "/usr/lib/sysforge-e2e/$lib"
 [[ $(state_get clang-libs build_mode) != bolt_llvm ]] || fail "clang-libs is still recorded bolt_llvm"
 
-step "the stock LLVM comes back"
-sudo pacman -S --noconfirm "${suite[@]}" >/dev/null
-sysforge state forget "${suite[@]}" </dev/null
+step "pgo = false puts the stock LLVM back, at the same version"
+[[ -e /usr/lib/sysforge-e2e/$lib ]] || fail "the stand-in is not installed"
+write_config false false
+toolchain
+logged "replacing sysforge's builds of: clang clang-libs llvm"
+not_logged "DEPRECATED"
+[[ ! -e /usr/lib/sysforge-e2e/$lib ]] || fail "the stand-in is still installed"
+[[ $(pacman -Q llvm) == "llvm $version" ]] || fail "llvm is at $(pacman -Q llvm), not $version"
+for pkg in "${suite[@]}"; do
+    [[ -z $(state_get "$pkg" build_mode) ]] || fail "$pkg is still recorded as a sysforge build"
+done
 sudo mv "$tc.e2e" "$tc"
 sudo mv /etc/sysforge/profiles.toml.e2e /etc/sysforge/profiles.toml
 rm -rf ~/src/llvm ~/builds/llvm

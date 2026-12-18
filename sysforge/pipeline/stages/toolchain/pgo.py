@@ -344,6 +344,14 @@ def install_only(
     return suite, "/usr/bin/clang", "/usr/bin/clang++", "lld", "pgo_llvm"
 
 
+def cannot_train(pgo_map: dict[str, Path], pgo_store: Path) -> bool:
+    """True when a PGO build could only fail: no saved profile to reuse, and an
+    llvm recipe the training passes are refused on."""
+    from sysforge.primitives.pkgbuild_patcher import llvm_recipe_bootstraps
+    return (any(llvm_recipe_bootstraps(p) for p in set(pgo_map.values()))
+            and profdata.check_existing_profdata(pgo_store, pgo_map)[0] != "ready")
+
+
 def _refuse_training_a_bootstrapped_recipe(pgo_map: dict[str, Path]) -> None:
     """Stop before the training passes on an llvm recipe that builds its own
     compiler first (4.0.1-B24).

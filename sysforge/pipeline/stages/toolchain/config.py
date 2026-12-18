@@ -26,6 +26,7 @@ from sysforge.primitives.paths import resolve_packages_path
 from sysforge.pipeline.stages.toolchain import constants
 
 from sysforge.primitives import config as prim_config
+from sysforge.primitives.deprecations import warn_used
 from sysforge import log
 
 _log = log.get_logger("TOOLCHAIN")
@@ -369,6 +370,16 @@ class ToolchainConfig:
         """
         return bool(self.pgo) if self.compiler == "llvm" else False
 
+    def asks_for_pgo(self, options) -> bool:
+        """Whether the user asked for the PGO build, not just left ``pgo`` unset.
+
+        ``--bolt`` and the flags that retrain or reuse a PGO build count as
+        asking, like the key.
+        """
+        return "pgo" in self.raw or any(
+            getattr(options, f, None)
+            for f in ("rebuild_profdata", "bolt", "bolt_only", "install_only"))
+
     @classmethod
     def from_toml(cls, data: dict | None) -> "ToolchainConfig | None":
         """Build the typed config from toolchain.toml's parsed dict.
@@ -405,6 +416,51 @@ class ToolchainConfig:
             bench_corpus=corpus,
             bench_after_build=after_build,
         )
+
+
+def warn_deprecated_flags(options) -> None:
+    """Warn for each ``run toolchain`` flag that goes with the PGO build (4.0.1-F7).
+
+    Either spelling of a tristate flag warns: the flag itself is removed.
+    """
+    if getattr(options, "rebuild_profdata", False):
+        warn_used("run toolchain --rebuild-profdata")
+    if getattr(options, "reuse_built", None) is not None:
+        warn_used("run toolchain --reuse-built")
+    if getattr(options, "bolt", None) is not None:
+        warn_used("run toolchain --bolt")
+    if getattr(options, "build_docs", None) is not None:
+        warn_used("run toolchain --docs")
+    if getattr(options, "bolt_only", False):
+        warn_used("run toolchain --bolt-only")
+    if getattr(options, "install_only", False):
+        warn_used("run toolchain --install-only")
+
+
+def warn_deprecated_keys(tcfg: ToolchainConfig) -> None:
+    """Warn for the config behind a PGO toolchain build (4.0.1-F7).
+
+    Called once a run is known to take the PGO path, so a config with
+    ``pgo = false`` stays quiet whatever else it still sets. An unset ``pgo``
+    that takes the path (a saved profile to reuse) warns like ``pgo = true``.
+    A setting this run's flag decided is named by the flag's own warning.
+    """
+    raw, by_flag = tcfg.raw, dict(tcfg.run_flags)
+    warn_used("toolchain.pgo")
+    if "pgo_store" in raw:
+        warn_used("toolchain.pgo_store")
+    if any(k in raw for k in ("pgo_staging", "pgo_staging1", "pgo_staging3")):
+        warn_used("toolchain.pgo_staging")
+    if tcfg.bolt.enabled and "bolt" not in by_flag:
+        warn_used("toolchain.bolt")
+    if tcfg.build_docs and "build_docs" not in by_flag:
+        warn_used("toolchain.build_docs")
+    if "training_corpus" in (raw.get("packages") or {}):
+        warn_used("toolchain.training_corpus")
+    if tcfg.reuse_unchanged:
+        warn_used("toolchain.reuse_unchanged")
+    if "reuse_dep_match" in raw:
+        warn_used("toolchain.reuse_dep_match")
 
 
 def load() -> "ToolchainConfig | None":

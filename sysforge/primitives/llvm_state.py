@@ -608,12 +608,13 @@ def detect_toolchain_config_mismatch(
         return ()
     pgo = bool(cfg.get("pgo", True))  # PGO defaults on for the llvm path
 
-    # pgo off + packages.toml repo_mode=pacman: the stage installs the stock
+    # pgo off (or unset: the stage then installs stock when it cannot train a
+    # profile, 4.0.1-F7) + packages.toml repo_mode=pacman: the stage installs the stock
     # LLVM suite from the repos on purpose (no build), so a stock install is the
     # chosen path, not a mismatch. (PGO always builds from source regardless of
     # repo_mode, so this only applies when pgo is off.) Nothing else can fire
     # here — the profdata-skew arm is pgo-only — so return early.
-    if not pgo and _packages_repo_mode_is_pacman():
+    if not cfg.get("pgo") and _packages_repo_mode_is_pacman():
         return ()
 
     # Lazy import: the lockstep suite is the single source of truth for which
@@ -654,7 +655,7 @@ def detect_toolchain_config_mismatch(
             ),
             remediation=(
                 "run `sysforge run toolchain` to build/install the custom "
-                "toolchain, or set `compiler = \"gcc\"` in toolchain.toml"
+                "toolchain, or set `pgo = false` in toolchain.toml to use stock LLVM"
             ),
         ))
     if pgo and report.has_pgo_profdata_mismatch:
@@ -665,7 +666,8 @@ def detect_toolchain_config_mismatch(
                 "PGO profdata version does not match the target LLVM: a rebuild "
                 "would not reuse the stored profile."
             ),
-            remediation="run `sysforge run toolchain --rebuild-profdata`",
+            remediation=("set `pgo = false` in toolchain.toml and run `sysforge run "
+                         "toolchain`: the PGO toolchain build is deprecated"),
         ))
     return tuple(findings)
 

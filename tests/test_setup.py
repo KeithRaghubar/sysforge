@@ -518,7 +518,6 @@ def test_preset_performance_via_menu(preset_env, monkeypatch, capsys):
     setup_cmd._setup_preset(None)
     assert writes == [("profiles.toml", "defaults", "profile", "optimized"),
                       ("profiles.toml", "defaults", "toolchain", "llvm")]
-    assert "sysforge run toolchain" in capsys.readouterr().out
 
 
 def test_preset_declined_writes_nothing(preset_env, monkeypatch, capsys):
@@ -535,7 +534,7 @@ def test_preset_flag_needs_no_terminal_or_input(preset_env, monkeypatch, capsys)
     monkeypatch.setattr("builtins.input", lambda *a: pytest.fail("prompted"))
     setup_cmd._setup_preset("low-friction")
     assert ("packages.toml", "build", "review", False) in writes
-    assert ("toolchain.toml", None, "reuse_unchanged", True) in writes
+    assert not [w for w in writes if w[0] == "toolchain.toml"]  # deprecated key (4.0.1-F7)
     assert "sandbox_builds" not in _written_keys(writes)  # already false
     out = capsys.readouterr().out
     assert "not logged or listed" in out
@@ -646,9 +645,9 @@ def test_hardened_paste_block_keeps_dlopen_working():
     assert "nodlopen" not in setup_cmd._HARDENED_BLOCK
 
 
-def test_performance_note_names_the_llvm_compiler():
+def test_performance_does_not_suggest_the_deprecated_pgo_toolchain():
     from sysforge.primitives import config_presets
-    assert any('compiler = "llvm"' in n for n in config_presets.PRESETS["performance"].notes)
+    assert not any("toolchain" in n for n in config_presets.PRESETS["performance"].notes)
 
 
 def test_performance_warns_when_enabled_gcc_toolchain_stage_will_reset(preset_env, capsys):

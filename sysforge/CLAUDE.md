@@ -273,8 +273,9 @@ Mechanism lives in the cited §DESIGN section.
   `llvm_state.detect_toolchain_config_mismatch` are facts, **not** a third checker.
 - **Stages = 3 gates, build split from install, snapshot+auto-restore.** Build is `install=False`;
   Gate 2 outside `sentinel_scope`, install→Gate-3→rollback inside. **GCC path never builds GCC**
-  (register-only). LLVM `pgo=false` + repo_mode=`pacman` → install stock from repos; **PGO always
-  builds from source**. `repo_mode` read via `config.resolve_repo_mode` only.
+  (register-only). LLVM `pgo=false` + repo_mode=`pacman` → install stock from repos, replacing
+  tracked sysforge builds (`toolchain_members`); **PGO always builds from source** and is
+  deprecated (`4.0.1-F7`): a new PGO-only key or flag warns in `toolchain/config.py`. `repo_mode` read via `config.resolve_repo_mode` only.
 - **The pgo PKGBUILD gets PGO only as LLVM cmake options** (`4.0.0-B12`): `BuildOptions.llvm_pgo`
   → `pkgbuild_patcher.patch_llvm_pgo` (Pass 1 generate, Pass 4a + BOLT repackage use), never
   `compiler_flags_extra`: makepkg's exported CFLAGS reach the runtimes sub-build, which the

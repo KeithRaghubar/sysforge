@@ -116,6 +116,7 @@ class ToolchainStage(Stage):
                     )
             return
 
+        config.warn_deprecated_flags(options)
         compiler = tcfg.compiler
         pgo_enabled = tcfg.pgo_enabled
         # resolve_pgo_store owns its own precedence and takes the whole table.
@@ -187,50 +188,7 @@ class ToolchainStage(Stage):
         if not pgo_enabled and (
             config.resolve_packages_repo_mode(sysforge_config) == prim_config.REPO_MODE_PACMAN
         ):
-            pgo_pkgs, non_pgo_pkgs, lib32_pkgs = (
-            list(tcfg.pgo_pkgs), list(tcfg.non_pgo_pkgs), list(tcfg.lib32_pkgs)
-        )
-            suite = pgo_pkgs + non_pgo_pkgs + lib32_pkgs
-            cc, cxx, ld = identity.compiler_paths(compiler)
-            _log.ui(
-                f"repo_mode=pacman, PGO off; installing {len(suite)} LLVM "
-                f"package(s) from repo (no build): {' '.join(suite)}",
-            )
-            if options.dry_run:
-                _log.ui(
-                    f"[dry-run] would install from repo: {' '.join(suite)}"
-                )
-            else:
-                # sudo must be usable before the sentinel goes down, or a
-                # declined prompt leaves a recovery for an install that never
-                # ran (3.5.0-B75, as 3.5.0-B30 for the from-source install).
-                if not sudo_session.authenticate():
-                    raise RuntimeError(
-                        "[TOOLCHAIN] sudo was not authorized, so nothing was "
-                        "installed; rerun: sysforge run toolchain")
-                # Install is the mutation window — wrap in the sentinel so an
-                # interrupted/failed install blocks the next run with a recovery
-                # command.
-                with sentinel_scope(
-                    options.state_dir,
-                    "toolchain",
-                    recovery=Recovery.pacman_sync(suite),
-                    retry_cmd="sysforge run toolchain",
-                    compiler=compiler,
-                    pgo=pgo_enabled,
-                ):
-                    pacman.install_repo_pkgs(suite)
-            result = {"cc": cc, "cxx": cxx, "variant": "stock_llvm"}
-            if ld is not None:
-                result["ld"] = ld
-            state.set_stage_result("toolchain", result)
-            try:
-                state.save()
-            except PermissionError:
-                _log.warn(
-                    "Cannot write state: toolchain results will not be checkpointed",
-                )
-            identity.propagate_default_toolchain(compiler, options)
+            self._install_stock(state, options, tcfg)
             return
 
         # From source. The stage counts its own steps on the bar (3.5.0-F6):
@@ -244,6 +202,70 @@ class ToolchainStage(Stage):
                             on_done=step_recorder(timings_dir, options)):
             progress.step("preflight")
             self._build_from_source(sysforge_config, state, options, tcfg, no_build)
+
+    def _install_stock(self, state, options, tcfg):
+        """Install the stock LLVM suite from the repos and register it.
+
+        A sysforge build already installed at the repo's version is replaced
+        too, with every other member the stage built: leaving clang-libs behind
+        would pair a sysforge libclang-cpp with the stock libLLVM (4.0.1-F7).
+        """
+        from sysforge.pipeline.state import resolve_state_dir
+        from sysforge.primitives.build_state import BuildState, toolchain_members
+
+        suite = [*tcfg.pgo_pkgs, *tcfg.non_pgo_pkgs, *tcfg.lib32_pkgs]
+        state_dir = resolve_state_dir(options.state_dir)[0]
+        tracked = toolchain_members(BuildState(state_dir).all_packages(), suite)
+        installed = set(pacman.get_all_installed_packages()) if tracked else set()
+        replaced = [n for n in tracked if n in installed]
+        names = list(dict.fromkeys([*suite, *replaced]))
+        cc, cxx, ld = identity.compiler_paths(tcfg.compiler)
+        _log.ui(
+            f"repo_mode=pacman, PGO off; installing {len(names)} LLVM "
+            f"package(s) from repo (no build): {' '.join(names)}",
+        )
+        if replaced:
+            _log.ui(f"replacing sysforge's builds of: {' '.join(replaced)}")
+        if options.dry_run:
+            _log.ui(f"[dry-run] would install from repo: {' '.join(names)}")
+        else:
+            # sudo must be usable before the sentinel goes down, or a
+            # declined prompt leaves a recovery for an install that never
+            # ran (3.5.0-B75, as 3.5.0-B30 for the from-source install).
+            if not sudo_session.authenticate():
+                raise RuntimeError(
+                    "[TOOLCHAIN] sudo was not authorized, so nothing was "
+                    "installed; rerun: sysforge run toolchain")
+            # Install is the mutation window — wrap in the sentinel so an
+            # interrupted/failed install blocks the next run with a recovery
+            # command.
+            with sentinel_scope(
+                options.state_dir,
+                "toolchain",
+                recovery=Recovery.pacman_sync(names),
+                retry_cmd="sysforge run toolchain",
+                compiler=tcfg.compiler,
+                pgo=False,
+            ):
+                pacman.install_repo_pkgs(names, needed=not replaced)
+                # Records of builds that are gone, installed or not: pacman
+                # owns the suite now.
+                if tracked:
+                    bs = BuildState(state_dir)  # re-read: the install ran hooks
+                    for name in tracked:
+                        bs.delete(name)
+                    bs.save()
+        result = {"cc": cc, "cxx": cxx, "variant": "stock_llvm"}
+        if ld is not None:
+            result["ld"] = ld
+        state.set_stage_result("toolchain", result)
+        try:
+            state.save()
+        except PermissionError:
+            _log.warn(
+                "Cannot write state: toolchain results will not be checkpointed",
+            )
+        identity.propagate_default_toolchain(tcfg.compiler, options)
 
     def _build_from_source(self, sysforge_config, state, options, tcfg, no_build):
         """Resolve, gate, build, audit, install and verify the LLVM suite."""
@@ -282,6 +304,26 @@ class ToolchainStage(Stage):
             _log.ui(f"[dry-run] would clone {', '.join(missing.pkgbases)}; the preview "
                     "stops here, since the rest of the plan reads their PKGBUILDs")
             return
+
+        # An unset `pgo` with nothing to reuse and a recipe that can't be
+        # trained on (4.0.1-B24) means "not PGO", not an error (4.0.1-F7).
+        # Decided here, before the tree checks, because the recipe is only
+        # known now and the stock packages need no clean checkout.
+        if pgo_enabled and not tcfg.asks_for_pgo(options) and pgo.cannot_train(
+                {n: pkgbuild_map[n] for n in pgo_pkgs}, pgo_store):
+            from dataclasses import replace
+
+            tcfg = replace(tcfg, pgo=False)
+            pgo_enabled = False
+            _log.ui("PGO: off (`pgo` is not set, there is no saved profile to reuse, and "
+                    "this llvm PKGBUILD cannot be trained on)")
+            if (config.resolve_packages_repo_mode(sysforge_config)
+                    == prim_config.REPO_MODE_PACMAN):
+                progress.plan_steps([])
+                self._install_stock(state, options, tcfg)
+                return
+        if pgo_enabled:
+            config.warn_deprecated_keys(tcfg)
 
         # LLVM safety pre-flight: refuse-by-default on dirty/diverged trees.
         # Strict mode is rule-driven from sysforge.toml [safety]; the CLI

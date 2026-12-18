@@ -973,8 +973,11 @@ def batch_install_makedeps(deps: list) -> None:
         raise RuntimeError(f"makedep install failed (exit {result.returncode})")
 
 
-def install_repo_pkgs(names: list) -> None:
+def install_repo_pkgs(names: list, *, needed: bool = True) -> None:
     """Install repo packages via ``sudo pacman -S --needed --noconfirm``.
+
+    ``needed=False`` drops ``--needed``, so a sysforge build at the repo's
+    version is replaced too.
 
     Mutates the system; callers wrap this in an install-bearing sentinel scope.
     Raises RuntimeError on a non-zero pacman exit.
@@ -982,7 +985,8 @@ def install_repo_pkgs(names: list) -> None:
     _log.info(f"Installing {len(names)} repo package(s): {names}")
     ensure_credentials()
     result = subprocess.run(  # noqa: TID251 — privileged pacman inherits the TTY, status inspected
-        privileged_argv(["pacman", "-S", "--needed", "--noconfirm", "--", *names]),
+        privileged_argv(["pacman", "-S", *(["--needed"] if needed else []),
+                         "--noconfirm", "--", *names]),
         preexec_fn=lift_for_child,
     )
     if result.returncode != 0:

@@ -290,6 +290,7 @@ CFLAGS   = "-march=native -O2 -pipe -ftrivial-auto-var-init=zero -fstrict-flex-a
 CXXFLAGS = "$CFLAGS -Wp,-D_GLIBCXX_ASSERTIONS"
 LDFLAGS  = "-Wl,-O1,--sort-common,--as-needed,-z,relro,-z,now,-z,noexecstack"
 
+# DEPRECATED, removed in 5.0.0: the repos' LLVM is already built with PGO.
 [profiles.pgo_llvm_toolchain]
 extends = "optimized"
 build_mode = "pgo_llvm_toolchain"
@@ -328,13 +329,6 @@ makepkg_flags = ["--noprogressbar", "--log", "--cleanbuild"]
 #makedepends_all = ["cmake", "ninja"]
 #profile         = "optimized"
 #priority        = 5
-
-# Example: LLVM toolchain packages (used with sysforge run toolchain)
-#[[rules]]
-#pkgnames = ["llvm", "clang", "lld"]
-#profile  = "pgo_llvm_toolchain"
-#priority = 20
-#append_groups = ["pgo"]
 
 # Example: a kernel built with `sysforge build` (`sysforge run kernel` needs
 # no rule; see [profiles.kernel])

@@ -68,7 +68,131 @@ class Deprecation:
 # The registry. `deprecated_in` values are recovered from git history (the commit
 # that introduced the replacement, resolved to its first containing tag), not
 # guessed.
-_REGISTRY: tuple[Deprecation, ...] = ()
+#
+# 4.0.1-F7: the PGO and BOLT toolchain build. `toolchain.pgo_staging` stands for
+# pgo_staging1 and pgo_staging3 too.
+_REGISTRY: tuple[Deprecation, ...] = (
+    Deprecation(
+        surface="toolchain.pgo",
+        kind=CONFIG_KEY,
+        function=COMPAT,
+        deprecated_in="4.1.0",
+        removed_in="5.0.0",
+        replacement="`pgo = false` (the repos' clang is already built with PGO and ThinLTO)",
+    ),
+    Deprecation(
+        surface="toolchain.pgo_store",
+        kind=CONFIG_KEY,
+        function=COMPAT,
+        deprecated_in="4.1.0",
+        removed_in="5.0.0",
+        replacement="`pgo = false`; it only affects the PGO toolchain build",
+    ),
+    Deprecation(
+        surface="toolchain.pgo_staging",
+        kind=CONFIG_KEY,
+        function=COMPAT,
+        deprecated_in="4.1.0",
+        removed_in="5.0.0",
+        replacement="`pgo = false`; it only affects the PGO toolchain build",
+    ),
+    Deprecation(
+        surface="toolchain.bolt",
+        kind=CONFIG_KEY,
+        function=COMPAT,
+        deprecated_in="4.1.0",
+        removed_in="5.0.0",
+        replacement="`pgo = false`; it only affects the PGO toolchain build",
+    ),
+    Deprecation(
+        surface="toolchain.training_corpus",
+        kind=CONFIG_KEY,
+        function=COMPAT,
+        deprecated_in="4.1.0",
+        removed_in="5.0.0",
+        replacement="`pgo = false`; it only affects the PGO toolchain build",
+    ),
+    Deprecation(
+        surface="toolchain.reuse_unchanged",
+        kind=CONFIG_KEY,
+        function=COMPAT,
+        deprecated_in="4.1.0",
+        removed_in="5.0.0",
+        replacement="`pgo = false`; it only affects the PGO toolchain build",
+    ),
+    Deprecation(
+        surface="toolchain.reuse_dep_match",
+        kind=CONFIG_KEY,
+        function=COMPAT,
+        deprecated_in="4.1.0",
+        removed_in="5.0.0",
+        replacement="`pgo = false`; it only affects the PGO toolchain build",
+    ),
+    Deprecation(
+        surface="toolchain.build_docs",
+        kind=CONFIG_KEY,
+        function=COMPAT,
+        deprecated_in="4.1.0",
+        removed_in="5.0.0",
+        replacement="`pgo = false`; it only affects the PGO toolchain build",
+    ),
+    Deprecation(
+        surface="profiles.build_mode=pgo_llvm_toolchain",
+        kind=CONFIG_KEY,
+        function=COMPAT,
+        deprecated_in="4.1.0",
+        removed_in="5.0.0",
+        replacement="a profile without that build_mode",
+    ),
+    Deprecation(
+        surface="run toolchain --rebuild-profdata",
+        kind=CLI_FLAG,
+        function=COMPAT,
+        deprecated_in="4.1.0",
+        removed_in="5.0.0",
+        replacement="`pgo = false` in toolchain.toml; it only affects the PGO toolchain build",
+    ),
+    Deprecation(
+        surface="run toolchain --reuse-built",
+        kind=CLI_FLAG,
+        function=COMPAT,
+        deprecated_in="4.1.0",
+        removed_in="5.0.0",
+        replacement="`pgo = false` in toolchain.toml; it only affects the PGO toolchain build",
+    ),
+    Deprecation(
+        surface="run toolchain --bolt",
+        kind=CLI_FLAG,
+        function=COMPAT,
+        deprecated_in="4.1.0",
+        removed_in="5.0.0",
+        replacement="`pgo = false` in toolchain.toml; it only affects the PGO toolchain build",
+    ),
+    Deprecation(
+        surface="run toolchain --bolt-only",
+        kind=CLI_FLAG,
+        function=COMPAT,
+        deprecated_in="4.1.0",
+        removed_in="5.0.0",
+        replacement="`pgo = false` in toolchain.toml; it only affects the PGO toolchain build",
+    ),
+    Deprecation(
+        surface="run toolchain --docs",
+        kind=CLI_FLAG,
+        function=COMPAT,
+        deprecated_in="4.1.0",
+        removed_in="5.0.0",
+        replacement="`pgo = false` in toolchain.toml; it only affects the PGO toolchain build",
+    ),
+    Deprecation(
+        surface="run toolchain --install-only",
+        kind=CLI_FLAG,
+        function=COMPAT,
+        deprecated_in="4.1.0",
+        removed_in="5.0.0",
+        replacement="`pgo = false` in toolchain.toml; it only affects the PGO toolchain build",
+    ),
+)
 
 _BY_SURFACE: dict[str, Deprecation] = {d.surface: d for d in _REGISTRY}
 

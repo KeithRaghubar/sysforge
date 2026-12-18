@@ -72,6 +72,7 @@ from sysforge.primitives.makepkg_artifacts import (
 )
 from sysforge.primitives.makepkg_conf import emit_makepkg_conf, serialize_effective_flags
 from sysforge.primitives import build_sandbox
+from sysforge.primitives import deprecations
 from sysforge.primitives.makepkg_env import build_root, resolve_env_vars
 from sysforge.primitives.makepkg_flags import (
     CLEANBUILD_FLAGS,
@@ -1744,6 +1745,7 @@ def run(pkgbuild_path, options: BuildOptions | None = None) -> Path | None:
         # for the others, 4.0.0-B12); we must not override or prompt.
         effective_flags_extra = options.compiler_flags_extra
         if build_mode == "pgo_llvm_toolchain" and not options.pgo_managed:
+            deprecations.warn_used("profiles.build_mode=pgo_llvm_toolchain")
             pkgname = pkgbuild_path.parent.name
             pgo_state, pgo_info = _resolve_pgo_state(pkgbuild_path)
             if pgo_state == "ready":

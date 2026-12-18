@@ -171,6 +171,6 @@ Measure before and after rather than assuming a gain; see
 
 ## In sysforge
 
-sysforge uses instrumented PGO for packages such as mesa and for its LLVM toolchain build,
-AutoFDO and Propeller for the kernel, and BOLT for the toolchain's libraries. The
+sysforge uses instrumented PGO for packages such as mesa, and AutoFDO and Propeller for the
+kernel. Its PGO build of the LLVM toolchain, with BOLT, is deprecated. The
 [PGO guide](../guides/pgo.md) covers which one to use and every step of running it.

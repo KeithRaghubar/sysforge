@@ -231,10 +231,12 @@ class RunToolchainVerb(_RunVerbBase):
         p.add_argument("--state-dir", metavar="DIR", dest="state_dir",
             help="Override state directory.")
         p.add_argument("--rebuild-profdata", action="store_true", dest="rebuild_profdata",
-            help="Force a full 4-pass PGO build even if compatible profdata already exists.")
+            help="Deprecated, removed in 5.0.0. "
+                 "Force a full 4-pass PGO build even if compatible profdata already exists.")
         p.add_argument("--reuse-built", action=argparse.BooleanOptionalAction,
             default=None, dest="reuse_built",
-            help="Skip rebuilding a final-pass (Pass 4) PGO package whose inputs "
+            help="Deprecated, removed in 5.0.0. "
+                 "Skip rebuilding a final-pass (Pass 4) PGO package whose inputs "
                  "are unchanged (PKGBUILD, source commit, profdata, flags, "
                  "compiler, dep versions) and whose built artifact is still on "
                  "disk, e.g. to rerun after a late-package failure without "
@@ -243,13 +245,15 @@ class RunToolchainVerb(_RunVerbBase):
                  "reuse_unchanged = true.")
         p.add_argument("--bolt", action=argparse.BooleanOptionalAction,
             default=None, dest="bolt",
-            help="BOLT libclang-cpp in this run's PGO build (or, with --no-bolt, "
+            help="Deprecated, removed in 5.0.0. "
+                 "BOLT libclang-cpp in this run's PGO build (or, with --no-bolt, "
                  "do not). Overrides toolchain.toml [bolt] enabled; the other "
                  "[bolt] keys apply. A changed setting rebuilds Pass 4 even with "
                  "reuse_unchanged.")
         p.add_argument("--docs", action=argparse.BooleanOptionalAction,
             default=None, dest="build_docs",
-            help="Build the man pages in the PGO build's final pass (or, with "
+            help="Deprecated, removed in 5.0.0. "
+                 "Build the man pages in the PGO build's final pass (or, with "
                  "--no-docs, do not). Overrides toolchain.toml build_docs.")
         p.add_argument("--bench", action=argparse.BooleanOptionalAction,
             default=None, dest="bench_after_build",
@@ -257,7 +261,8 @@ class RunToolchainVerb(_RunVerbBase):
                  "installed and verified (or, with --no-bench, do not). Overrides "
                  "toolchain.toml [bench] after_build.")
         p.add_argument("--bolt-only", action="store_true", dest="bolt_only",
-            help="Build nothing: BOLT the llvm build tree the last run left, "
+            help="Deprecated, removed in 5.0.0. "
+                 "Build nothing: BOLT the llvm build tree the last run left, "
                  "repackage llvm, then audit, install and verify as usual. "
                  "Refuses unless that tree is the last Pass-4a build of the "
                  "PKGBUILD's version and repackaging it would rebuild nothing: true "
@@ -265,7 +270,8 @@ class RunToolchainVerb(_RunVerbBase):
                  "one that reused the profile (use --no-reuse-built --bolt then). "
                  "The other [bolt] keys apply. Implies --no-update.")
         p.add_argument("--install-only", action="store_true", dest="install_only",
-            help="Build nothing: install the packages the last run built (e.g. "
+            help="Deprecated, removed in 5.0.0. "
+                 "Build nothing: install the packages the last run built (e.g. "
                  "after an install step failed or its sudo prompt timed out), "
                  "with the usual audit, snapshot and verify. Refuses unless the "
                  "last llvm build is the PGO build of the PKGBUILD's version and "

@@ -1515,8 +1515,8 @@ def _step_preview(config, state, options, editor: str) -> str:
             with TOOLCHAIN_PATH.open("rb") as f:
                 tcfg = tomllib.load(f)
             compiler = tcfg.get("compiler", "gcc")
-            pgo = tcfg.get("pgo", True) if compiler == "llvm" else False
-            pgo_label = " + PGO (4-pass)" if pgo else ""
+            pgo = compiler == "llvm" and tcfg.get("pgo") is True
+            pgo_label = " + PGO (deprecated)" if pgo else ""
             _log.ui(f"  Toolchain: {compiler}{pgo_label}")
         except (OSError, tomllib.TOMLDecodeError) as e:
             _log.ui(f"  Toolchain: toolchain.toml present but unreadable ({e})")
