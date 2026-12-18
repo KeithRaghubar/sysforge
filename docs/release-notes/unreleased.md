@@ -86,6 +86,10 @@ https://keepachangelog.com/en/1.1.0/
 
 - **`4.0.1-DEV7` — dev scripts pass shellcheck 0.12.0.** **Before:** shellcheck 0.12.0 (now in the Arch repos CI installs from) added SC2337 and SC2336, which failed the `lint` gate on six `cmd | grep -q` pipes in `tools/dev_install.sh`, `tools/preflight.sh` and `tools/release.sh`, and on a `cp -r` in `tools/e2e/lib.sh`. Under `pipefail`, `grep -q` can exit before the command feeding it is done, and that command's SIGPIPE then turns a match into a failure, so `release.sh` could decide a tag already on the remote was missing. **Now:** each check feeds `grep -q` from a here-string or a process substitution, so only grep's exit status counts, and the copy uses `cp -R`.
 
+---
+
+- **`4.0.1-DEV8` — the bump evidence names the line the entry is on.** **Before:** `derive_bump` deleted the accumulator's instruction comment before counting lines, so the evidence that `--require-bump` and `tools/release.sh` print cited a line about 28 too early (`## Added, line 7` for an entry on line 35). **Now:** the comment is blanked line for line, so the cited line is the entry's line in the file.
+
 ## Fixed
 
 - **`4.0.0-B5` — a drop-in in a batch no longer auto-confirms the other conflicts in it.** When a built package is a drop-in for an installed one (it `replaces` it, or conflicts with and provides it, as `wayland-git` does `wayland`), the install answers pacman's "Remove …?" question yes, and pacman gives that answer to every conflict question in the transaction. **Before:** an `update` that rebuilt a drop-in in the same batch as a package that merely conflicts with something installed removed that installed package without asking. **Now:** the yes is given only when every conflict the install raises is with a package one of the built packages declares it replaces. Otherwise pacman answers no and the install stops, as it would with no drop-in present, with a warning naming the unexpected conflict. A new end-to-end scenario, `46-dropin-batch`, installs a drop-in that also conflicts with an unrelated package and checks that the unrelated package survives.
