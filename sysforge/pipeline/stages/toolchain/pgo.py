@@ -344,6 +344,26 @@ def install_only(
     return suite, "/usr/bin/clang", "/usr/bin/clang++", "lld", "pgo_llvm"
 
 
+def _refuse_training_a_bootstrapped_recipe(pgo_map: dict[str, Path]) -> None:
+    """Stop before the training passes on an llvm recipe that builds its own
+    compiler first (4.0.1-B24).
+
+    Such a recipe compiles the llvm it ships with its stage-1 clang, not the
+    ``CC`` a pass sets. Pass 3 would run that clang instead of the instrumented
+    one and collect no profile, hours in. Reusing a profile is unaffected.
+    """
+    from sysforge.primitives.pkgbuild_patcher import llvm_recipe_bootstraps
+    for path in sorted(set(pgo_map.values())):
+        if llvm_recipe_bootstraps(path):
+            raise RuntimeError(
+                f"[TOOLCHAIN] {path} builds its own clang first and compiles llvm with "
+                "that, so sysforge cannot train a PGO profile on it. Nothing was built. "
+                "Reuse an existing profile of the same LLVM major version (answer yes "
+                "to the reuse prompt, without --rebuild-profdata), or set pgo = false "
+                "in toolchain.toml: the recipe and the stock package already use a "
+                "profile of their own")
+
+
 def build_llvm_pgo_inner(
     pgo_map: dict[str, Path],
     non_pgo_map: dict[str, Path],
@@ -474,6 +494,7 @@ def build_llvm_pgo_inner(
         )
 
     if not skip_profgen and not options.dry_run:
+        _refuse_training_a_bootstrapped_recipe(pgo_map)
         import shutil as _shutil
 
         # Prompt #2 — purge staging/pgo_store. rmtree is silently destructive

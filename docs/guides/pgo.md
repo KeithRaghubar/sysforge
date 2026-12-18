@@ -229,6 +229,11 @@ Best practices:
 - **The profile is reused** across same-major LLVM rebuilds. After an LLVM *major* version
   bump it is incompatible and gets regenerated. Force a fresh one any time with
   `--rebuild-profdata`.
+- **Training does not work on Arch's llvm 23.1.7-2 and later.** That PKGBUILD first builds a
+  clang of its own and compiles llvm with it, so the training pass cannot collect a profile,
+  and sysforge stops before building anything. A profile you already have for the same major
+  version can still be reused. Arch's package now has PGO and ThinLTO too: compare it with
+  your build using `sysforge bench toolchain` (below).
 - **If a late package fails**, rerun with `--reuse-built` to skip re-optimizing the packages
   that already succeeded. If you set `reuse_unchanged = true` to make that the default,
   `--no-reuse-built` rebuilds everything for one run.

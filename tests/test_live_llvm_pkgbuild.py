@@ -17,6 +17,7 @@ device builds never inherit, and that the result is still valid bash.
 Skipped by ``make test``; ``make test-live`` runs it. It downloads one text
 file.
 """
+import re
 import subprocess
 import urllib.error
 import urllib.request
@@ -27,6 +28,8 @@ from sysforge.primitives.pkgbuild_patcher import (
     _PGO_RT_SENTINEL,
     _cmake_statement_end,
     patch_llvm_pgo,
+    patch_llvm_targets,
+    validate_patched_pkgbuild,
 )
 
 pytestmark = [pytest.mark.network]
@@ -47,9 +50,17 @@ def live_pkgbuild() -> str:
 
 
 def _main_configure(text: str) -> str:
-    start = text.index("cmake -S llvm")
-    line_start = text.rfind("\n", 0, start) + 1
-    return text[start:_cmake_statement_end(text, line_start)]
+    """The first configure of the build directory package() installs from
+    (``build``, not a bootstrap stage's), with the argument arrays it expands.
+    Found by name, not by sysforge's own anchor, so the two check each other."""
+    m = re.search(r"(?m)^[ \t]*cmake -S llvm -B build(?=\s)", text)
+    assert m, "the recipe no longer configures llvm in build/"
+    statement = text[m.start():_cmake_statement_end(text, m.start())]
+    for name in re.findall(r"\$\{(\w+)\[@\]\}", statement):
+        array = re.search(rf"(?ms)^[ \t]*(?:local )?{name}=\(\n.*?^[ \t]*\)$", text)
+        assert array, f"{name}=( … ) not found"
+        statement += "\n" + array.group(0)
+    return statement
 
 
 @pytest.mark.parametrize(("mode", "path", "expected"), [
@@ -65,6 +76,21 @@ def test_live_llvm_pgo_lands_in_main_configure(tmp_path, live_pkgbuild, mode, pa
     assert text.count(expected) == 1
     result = subprocess.run(["bash", "-n", str(p)], capture_output=True, text=True)  # noqa: TID251 — syntax check of a downloaded fixture, never executed
     assert result.returncode == 0, result.stderr
+
+
+def test_live_llvm_targets_land_in_main_configure(tmp_path, live_pkgbuild):
+    """4.0.1-B24: the target filter reaches the llvm that ships, once, and the
+    patched recipe passes the check every build runs before makepkg."""
+    orig = tmp_path / "PKGBUILD"
+    orig.write_text(live_pkgbuild)
+    p = tmp_path / "PKGBUILD.sysforge"
+    p.write_text(live_pkgbuild)
+    assert patch_llvm_targets(p, ["X86", "AMDGPU"]) is True
+    text = p.read_text()
+    expected = '-DLLVM_TARGETS_TO_BUILD="X86;AMDGPU"'
+    assert expected in _main_configure(text)
+    assert text.count(expected) == 1
+    validate_patched_pkgbuild(orig, p)
 
 
 def test_live_llvm_pgo_generate_hooks_offload_in_prepare(tmp_path, live_pkgbuild):

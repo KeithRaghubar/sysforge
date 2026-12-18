@@ -1579,6 +1579,15 @@ _CMAKE_COMMAND_RE = re.compile(r"^([ \t]*)cmake[ \t]+(?P<rest>\S.*)$", re.MULTIL
 # `cmake --build build`, so these are skipped when picking the anchor.
 _CMAKE_ACTION_MODE = ("--build", "--install", "--open", "--version", "-E", "-P")
 
+# A configure's source and build directories, as a PKGBUILD spells them.
+_CMAKE_SOURCE_RE = re.compile(r"""(?<!\S)-S[ \t]*(?:"([^"]*)"|'([^']*)'|(\S+))""")
+_CMAKE_BUILD_RE = re.compile(r"""(?<!\S)-B[ \t]*(?:"([^"]*)"|'([^']*)'|(\S+))""")
+
+# ``VAR=value `` words before a command, which the shell passes to it as
+# environment (``CFLAGS="-O2 -pipe" cmake …``).
+_ENV_ASSIGNMENTS_RE = re.compile(
+    r"""(?:[A-Za-z_]\w*=(?:"(?:[^"\\]|\\.)*"|'[^']*'|[^\s"';&|])*[ \t]+)*""")
+
 # Matches `-DLLVM_DIR=...` (optional :PATH/:STRING type tag and optional
 # surrounding quotes). Anchored on the full `LLVM_DIR=` token so it never
 # matches `-DLLVM_DISTRIBUTION_COMPONENTS=` and friends.
@@ -1705,6 +1714,58 @@ def _cmake_statement_end(text: str, search_from: int) -> int:
     return n
 
 
+def _cmake_configures(text: str) -> list[re.Match]:
+    """Every cmake *configure* invocation, in order (action modes skipped)."""
+    found = []
+    for m in _CMAKE_COMMAND_RE.finditer(text):
+        rest = m.group("rest").lstrip()
+        if not any(rest == flag or rest.startswith(flag + " ")
+                   for flag in _CMAKE_ACTION_MODE):
+            found.append(m)
+    return found
+
+
+def _llvm_configures(text: str) -> list[tuple[re.Match, str]]:
+    """``(match, build directory)`` of each configure of the ``llvm`` source
+    tree (``cmake -S llvm -B build``), in order."""
+    def _dir(rx: re.Pattern, statement: str) -> str:
+        m = rx.search(statement)
+        return next((g for g in m.groups() if g is not None), "") if m else ""
+
+    found = []
+    for m in _cmake_configures(text):
+        statement = text[m.start():_cmake_statement_end(text, m.start())]
+        if _dir(_CMAKE_SOURCE_RE, statement).rstrip("/").rsplit("/", 1)[-1] == "llvm":
+            found.append((m, _dir(_CMAKE_BUILD_RE, statement)))
+    return found
+
+
+def _bootstrap_spans(text: str) -> list[tuple[int, int]]:
+    """The configures of an llvm recipe's bootstrap stages (4.0.1-B24).
+
+    Arch's llvm (since 23.1.7-2) first builds a minimal clang in its own build
+    directory, to compile the llvm it ships. The last build directory configured
+    from the llvm tree is the one that ships; the others are stages, whose
+    options are the recipe's own business. Empty for a single-stage recipe.
+    """
+    configures = _llvm_configures(text)
+    shipped = configures[-1][1] if configures else ""
+    return [(m.start(), _cmake_statement_end(text, m.start()))
+            for m, build_dir in configures if build_dir != shipped]
+
+
+def llvm_recipe_bootstraps(pkgbuild_path) -> bool:
+    """True when the PKGBUILD compiles its llvm with a clang it builds first."""
+    return bool(_bootstrap_spans(Path(pkgbuild_path).read_text()))
+
+
+def _search_shipped(pattern: re.Pattern, text: str):
+    """``pattern.search``, ignoring matches in a bootstrap stage's configure."""
+    spans = _bootstrap_spans(text)
+    return next((m for m in pattern.finditer(text)
+                 if not any(a <= m.start() < b for a, b in spans)), None)
+
+
 def _find_cmake_configure_anchor(text: str):
     """Return the regex match for the cmake *configure* invocation to anchor a
     ``-D…`` injection on, or ``None`` if the PKGBUILD has no such command.
@@ -1713,20 +1774,16 @@ def _find_cmake_configure_anchor(text: str):
     ``cmake`` element inside a multi-line ``makedepends=(...)`` array is never
     chosen (the spirv-llvm-translator exit-12 brick) — and skips cmake
     action-mode invocations (``cmake --build`` / ``--install`` / ``-E`` …) which
-    ignore the ``-D`` cache args. Returns the first surviving match: the
-    configure call.
+    ignore the ``-D`` cache args. Returns the first surviving match outside an
+    llvm recipe's bootstrap stages (:func:`_bootstrap_spans`): the configure call
+    of the build that ships.
 
     The match's ``group(1)`` is the indent. Callers must pass ``match.start()``
     (not ``.end()``) to :func:`_cmake_statement_end` so that a trailing ``\\`` on
     the cmake line *itself* is seen as a continuation.
     """
-    for m in _CMAKE_COMMAND_RE.finditer(text):
-        rest = m.group("rest").lstrip()
-        if any(rest == flag or rest.startswith(flag + " ")
-               for flag in _CMAKE_ACTION_MODE):
-            continue
-        return m
-    return None
+    stages = {start for start, _end in _bootstrap_spans(text)}
+    return next((m for m in _cmake_configures(text) if m.start() not in stages), None)
 
 
 def patch_llvm_targets(patched_path, targets: list[str]) -> bool:
@@ -1748,11 +1805,11 @@ def patch_llvm_targets(patched_path, targets: list[str]) -> bool:
     text = patched_path.read_text()
 
     # (1) Already present? — replace if value differs, no-op if same.
-    existing = _LLVM_TARGETS_RE.search(text)
+    existing = _search_shipped(_LLVM_TARGETS_RE, text)
     if existing:
         if existing.group(0) == replacement:
             return False
-        new_text = _LLVM_TARGETS_RE.sub(replacement, text, count=1)
+        new_text = text[:existing.start()] + replacement + text[existing.end():]
         patched_path.write_text(new_text)
         _log.info(f"Replaced LLVM_TARGETS_TO_BUILD: {existing.group(0)!r} → {replacement!r}")
         return True
@@ -1805,11 +1862,11 @@ def patch_llvm_dir(patched_path, llvm_dir: str) -> bool:
     text = patched_path.read_text()
 
     # (1) Already present? — replace if value differs, no-op if same.
-    existing = _LLVM_DIR_RE.search(text)
+    existing = _search_shipped(_LLVM_DIR_RE, text)
     if existing:
         if existing.group(0) == replacement:
             return False
-        new_text = _LLVM_DIR_RE.sub(replacement, text, count=1)
+        new_text = text[:existing.start()] + replacement + text[existing.end():]
         patched_path.write_text(new_text)
         _log.info(f"Replaced LLVM_DIR: {existing.group(0)!r} → {replacement!r}")
         return True
@@ -1935,16 +1992,17 @@ def _set_llvm_pgo_runtime_block(text: str, wanted: bool) -> str:
 def _replace_cmake_defines(text: str, wanted: dict[str, str]) -> tuple[str, list[str]]:
     """Rewrite each ``-D<key>=…`` already in *text* to ``wanted[key]``.
 
-    The first occurrence only: as a cache variable the first configure sets it.
+    The first occurrence outside a bootstrap stage only: as a cache variable the
+    first configure sets it.
     Returns ``(text, missing)``, the args whose key *text* does not set, for a
     caller that appends them (:func:`patch_llvm_pgo`) or has nothing to add
     (:func:`patch_llvm_skip`).
     """
     missing = []
     for key, arg in wanted.items():
-        bare = _cmake_define_re(key, with_lead=False)
-        if bare.search(text):
-            text = bare.sub(lambda _m, a=arg: a, text, count=1)
+        existing = _search_shipped(_cmake_define_re(key, with_lead=False), text)
+        if existing:
+            text = text[:existing.start()] + arg + text[existing.end():]
         else:
             missing.append(arg)
     return text, missing
@@ -2434,8 +2492,8 @@ def validate_patched_pkgbuild(original_path, patched_path, *, rename=None) -> No
 
     **G2 — managed ``-D…`` args ride a cmake command.** Joins ``\\``-continuations
     and, for each managed token actually present, requires its logical line to
-    begin with ``cmake``. Catches a ``-D…`` arg orphaned as its own command (the
-    clang composition exit-4 brick).
+    begin with ``cmake``, after any ``VAR=value`` words. Catches a ``-D…`` arg
+    orphaned as its own command (the clang composition exit-4 brick).
 
     ``rename`` (the dict returned by :func:`patch_package_suffix`) relaxes G1 for
     the five identity globals a rename intentionally mutates
@@ -2497,7 +2555,7 @@ def validate_patched_pkgbuild(original_path, patched_path, *, rename=None) -> No
     # (3.5.0-B68).
     joined = Path(patched_path).read_text(encoding="utf-8").replace("\\\n", " ")
     for line in joined.splitlines():
-        stripped = line.strip()
+        stripped = _ENV_ASSIGNMENTS_RE.sub("", line.strip(), count=1)
         command = stripped[:_cmake_statement_end(stripped, 0)]
         for token in _MANAGED_CMAKE_TOKENS:
             if token in stripped and not (stripped.startswith("cmake") and token in command):

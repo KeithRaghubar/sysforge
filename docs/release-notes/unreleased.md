@@ -181,3 +181,7 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.0.1-B23` — a server's management chip is no longer taken for an Intel GPU.** **Before:** sysforge looked for `intel` anywhere in a graphics device's name, so an "Intelligent Management system chip" (Huawei servers) counted as an Intel GPU, and the hardware stage chose Intel's Mesa drivers for it. `doctor` made the same mistake. **Now:** the vendor must appear as a whole word, and `doctor` uses the hardware stage's own check.
+
+---
+
+- **`4.0.1-B24` — `llvm` builds from Arch's new PKGBUILD, and PGO training on it stops at the start.** **Before:** since 23.1.7-2, Arch's `llvm` PKGBUILD builds a small clang first and compiles the packaged llvm with it. `run toolchain`, and any build of `llvm` with target filtering on, failed right away with `injected cmake arg is not attached to a cmake command`. The target filter had also been put on that first clang instead of the packaged llvm. **Now:** the build starts, and the target filter and a reused PGO profile go to the packaged llvm. Training a new profile (a first PGO run, or `--rebuild-profdata`) cannot work on this PKGBUILD, because it ignores the instrumented compiler, so `run toolchain` says so before it deletes or builds anything. To continue, reuse a profile of the same LLVM major version, or set `pgo = false`: Arch's PKGBUILD and package now use a PGO profile of their own.

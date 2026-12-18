@@ -1173,3 +1173,107 @@ def test_patched_llvm_pgo_is_valid_bash(tmp_path, steps):
         patch_llvm_pgo(p, mode, path)
     result = subprocess.run(["bash", "-n", str(p)], capture_output=True, text=True)  # noqa: TID251 — syntax check of a test fixture
     assert result.returncode == 0, result.stderr
+
+
+# ---------------------------------------------------------------------------
+# A recipe that bootstraps itself (4.0.1-B24): Arch's llvm since 23.1.7-2
+# configures a minimal stage-1 clang first, then the llvm it ships.
+# ---------------------------------------------------------------------------
+
+_BOOTSTRAPPED = """\
+pkgbase=llvm
+pkgname=('llvm' 'clang')
+pkgver=23.1.7
+makedepends=('cmake' 'ninja')
+
+_build_stage1() {
+  CFLAGS="-O2 -pipe" CXXFLAGS="-O2 -pipe" LDFLAGS="-Wl,-O1" \\
+  cmake -S llvm -B build-stage1 -G Ninja \\
+    -DLLVM_TARGETS_TO_BUILD=Native \\
+    -DENABLE_LINKER_BUILD_ID=ON
+  ninja -C build-stage1 clang lld
+}
+
+build() {
+  _build_stage1
+  local _profdata=/usr/lib/pgo-data/llvm/llvm.profdata
+  local cmake_args=(
+    -G Ninja
+    -DCMAKE_C_COMPILER="$PWD/build-stage1/bin/clang"
+    ${_profdata:+-DLLVM_PROFDATA_FILE="$_profdata"}
+  )
+  cmake -S llvm -B build "${cmake_args[@]}"
+  cmake -S llvm -B build "${cmake_args[@]}" -DLLVM_DISTRIBUTION_COMPONENTS="a;b"
+  ninja -C build
+  cmake -B build-device -S runtimes -DCMAKE_C_COMPILER="$PWD/build/bin/clang"
+}
+"""
+
+
+def _cmake_calls(text: str) -> dict[str, list[str]]:
+    """Run ``build()`` with stubs: build directory -> its configures' arguments."""
+    out = _run_build(text)
+    calls: dict[str, list[str]] = {}
+    for line in out.splitlines():
+        if line.startswith("cmake:"):
+            calls.setdefault(line.split("-B ", 1)[1].split()[0], []).append(line)
+    return calls
+
+
+def test_bootstrapped_recipe_filters_targets_of_the_shipped_build(tmp_path):
+    orig = tmp_path / "PKGBUILD"
+    orig.write_text(_BOOTSTRAPPED)
+    p = tmp_path / "PKGBUILD.sysforge"
+    p.write_text(_BOOTSTRAPPED)
+    assert patch_llvm_targets(p, ["X86", "NVPTX"]) is True
+    assert patch_llvm_dir(p, _STAGED_LLVM_DIR) is True
+    validate_patched_pkgbuild(orig, p)  # must not raise
+    calls = _cmake_calls(p.read_text())
+    assert "-DLLVM_TARGETS_TO_BUILD=Native" in calls["build-stage1"][0]
+    assert "-DLLVM_DIR" not in calls["build-stage1"][0]
+    assert "-DLLVM_TARGETS_TO_BUILD=X86;NVPTX" in calls["build"][0]
+    assert f"-DLLVM_DIR={_STAGED_LLVM_DIR}" in calls["build"][0]
+    once = p.read_text()
+    assert patch_llvm_targets(p, ["X86", "NVPTX"]) is False
+    assert patch_llvm_dir(p, _STAGED_LLVM_DIR) is False
+    assert p.read_text() == once
+
+
+def test_bootstrapped_recipe_takes_the_profile_in_the_shipped_build(tmp_path):
+    from sysforge.primitives.pkgbuild_patcher import patch_llvm_pgo
+    p = tmp_path / "PKGBUILD.sysforge"
+    p.write_text(_BOOTSTRAPPED)
+    assert patch_llvm_pgo(p, "use", "/store/clang.profdata") is True
+    calls = _cmake_calls(p.read_text())
+    assert "PROFDATA" not in calls["build-stage1"][0]
+    assert "-DLLVM_PROFDATA_FILE=/store/clang.profdata" in calls["build"][0]
+
+
+def test_validate_accepts_variables_before_cmake(tmp_path):
+    """The unpatched recipe passes: its own stage-1 targets follow ``VAR=… cmake``."""
+    p = tmp_path / "PKGBUILD"
+    p.write_text(_BOOTSTRAPPED)
+    validate_patched_pkgbuild(p, p)
+
+
+def test_validate_still_rejects_an_arg_after_variables_without_cmake(tmp_path):
+    orig = tmp_path / "PKGBUILD"
+    orig.write_text("pkgname=llvm\nbuild() {\n  cmake ..\n}\n")
+    p = tmp_path / "PKGBUILD.sysforge"
+    p.write_text('pkgname=llvm\nbuild() {\n  CFLAGS="-O2 -g" ninja -DLLVM_DIR="/x"\n}\n')
+    with pytest.raises(PkgbuildPatchError, match="not attached to a cmake"):
+        validate_patched_pkgbuild(orig, p)
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    (_BOOTSTRAPPED, True),
+    (_PKGBUILD_NO_TARGETS, False),
+    ('build() {\n  cmake -S llvm -B build "${a[@]}"\n'
+     '  cmake -S llvm -B build "${a[@]}" -DX=1\n  cmake -S runtimes -B dev\n}\n', False),
+    (_PKGBUILD_NO_CMAKE, False),
+])
+def test_llvm_recipe_bootstraps(tmp_path, text, expected):
+    from sysforge.primitives.pkgbuild_patcher import llvm_recipe_bootstraps
+    p = tmp_path / "PKGBUILD"
+    p.write_text(text)
+    assert llvm_recipe_bootstraps(p) is expected
