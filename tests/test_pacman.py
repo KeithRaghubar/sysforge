@@ -1732,3 +1732,15 @@ def test_installed_soname_provides_keeps_only_library_provides(monkeypatch):
                         lambda argv, **kw: SimpleNamespace(returncode=0, stdout=out, stderr=""))
     assert pacman.installed_soname_provides(["libffi", "cmake", "xz"]) == {
         "libffi": ["libffi.so=8-64"], "cmake": [], "xz": ["liblzma.so=5-64"]}
+
+
+def test_collect_builddeps_keeps_a_name_whose_version_is_unresolved(tmp_path):
+    """4.0.1-B25: Arch's llvm computes the version of llvm-pgo-data, and the
+    whole dependency was dropped, so the build died on the missing profile."""
+    pb = tmp_path / "llvm" / "PKGBUILD"
+    pb.parent.mkdir()
+    pb.write_text(
+        "pkgname=llvm\npkgver=23.1.7\nmakedepends=('cmake' \"$(uname -m)-x\" \"lib-${foo}>=2\")\n"
+        "makedepends_x86_64=(\"llvm-pgo-data>=${pkgver%%.*}\" "
+        "\"llvm-pgo-data<$((${pkgver%%.*} + 1))\")\n")
+    assert collect_builddeps([pb]) == ["cmake", "llvm-pgo-data"]

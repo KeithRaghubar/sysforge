@@ -794,7 +794,7 @@ def _order_targets_by_intra_deps(targets) -> tuple[list, dict[str, set[str]]]:
     """
     from graphlib import CycleError, TopologicalSorter
 
-    from sysforge.primitives.aur_resolve import _looks_unresolved, _strip_version
+    from sysforge.primitives.aur_resolve import dep_name
     from sysforge.primitives.pkgbuild_meta import parse_pkgbuild
 
     if len(targets) < 2:
@@ -813,18 +813,15 @@ def _order_targets_by_intra_deps(targets) -> tuple[list, dict[str, set[str]]]:
         for pn in (getattr(t, "pkgnames", None) or []):
             provider_of.setdefault(pn, t.pkgbase)
         for prov in globals_.get("provides", []) or []:
-            if _looks_unresolved(prov):
-                continue
-            provider_of.setdefault(_strip_version(prov), t.pkgbase)
+            if (provided := dep_name(prov)) is not None:
+                provider_of.setdefault(provided, t.pkgbase)
 
     intra_deps: dict[str, set[str]] = {}
     for t in targets:
         dep_bases: set[str] = set()
         for key in ("depends", "makedepends", "checkdepends"):
             for spec in metas[t.pkgbase].get(key, []) or []:
-                if _looks_unresolved(spec):
-                    continue
-                dep_base = provider_of.get(_strip_version(spec))
+                dep_base = provider_of.get(dep_name(spec) or "")
                 if dep_base is not None and dep_base != t.pkgbase:
                     dep_bases.add(dep_base)
         if dep_bases:

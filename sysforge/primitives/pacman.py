@@ -53,7 +53,7 @@ import subprocess
 from pathlib import Path
 
 from sysforge import log
-from sysforge.primitives.aur_resolve import _looks_unresolved, _strip_version
+from sysforge.primitives.aur_resolve import dep_name
 from sysforge.primitives.makepkg_flags import INSTALL_FLAGS, SYNC_FLAGS
 from sysforge.primitives.privilege import ensure_credentials, privileged_argv
 from sysforge.primitives.pty_runner import strip_ansi
@@ -895,8 +895,8 @@ _PKGNAME_RE = re.compile(r"[A-Za-z0-9@_+][A-Za-z0-9@._+-]*")
 def _collect_dep_names(pkgbuild_paths: list, keys, *, strict: bool = False) -> list:
     """Parse PKGBUILDs and return a sorted unique list of names from ``keys``.
 
-    Version constraints are stripped ("cmake>=3.16" → "cmake") and any token the
-    static parser left as un-evaluated shell syntax is skipped so it is never
+    Version constraints are stripped ("cmake>=3.16" → "cmake") and any token whose
+    name the static parser left as un-evaluated shell syntax is skipped so it is never
     handed to the repo ``pacman -S`` transaction as a bogus name.
 
     An unreadable PKGBUILD warns and is skipped by default, which suits the
@@ -914,9 +914,9 @@ def _collect_dep_names(pkgbuild_paths: list, keys, *, strict: bool = False) -> l
                 if isinstance(raw, str):
                     raw = [raw]
                 for dep in raw:
-                    if _looks_unresolved(dep):
+                    name = dep_name(dep)
+                    if name is None:
                         continue
-                    name = _strip_version(dep)
                     if not _PKGNAME_RE.fullmatch(name):
                         # A name pacman's grammar rejects (a leading `-` would
                         # parse as an option to a root pacman) never reaches
