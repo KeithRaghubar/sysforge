@@ -222,8 +222,8 @@ make vm-e2e               # the scenarios a container cannot run; SCENARIO= pick
 make vm-stop
 ```
 
-Copies the checkout into the VM and runs `tools/e2e/run.sh --here` there, which creates a `demo`
-user and installs sysforge built from the committed `HEAD`. It needs the network and no
+Copies the checkout into the VM, removes any sysforge installed there with its config and state
+(`reset-sysforge.sh`), and runs `tools/e2e/run.sh --here`, which creates a `demo` user and installs sysforge built from the committed `HEAD`. It needs the network and no
 `vm-pkg-*` first. `VM_SSH_KEY=<file>` logs in with a key of the VM's own. See
 [`tools/e2e/README.md`](../e2e/README.md).
 

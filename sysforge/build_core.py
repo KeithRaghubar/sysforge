@@ -794,7 +794,7 @@ def _order_targets_by_intra_deps(targets) -> tuple[list, dict[str, set[str]]]:
     """
     from graphlib import CycleError, TopologicalSorter
 
-    from sysforge.primitives.aur_resolve import _looks_unresolved, _strip_version
+    from sysforge.primitives.aur_resolve import dep_name
     from sysforge.primitives.pkgbuild_meta import parse_pkgbuild
 
     if len(targets) < 2:
@@ -813,18 +813,15 @@ def _order_targets_by_intra_deps(targets) -> tuple[list, dict[str, set[str]]]:
         for pn in (getattr(t, "pkgnames", None) or []):
             provider_of.setdefault(pn, t.pkgbase)
         for prov in globals_.get("provides", []) or []:
-            if _looks_unresolved(prov):
-                continue
-            provider_of.setdefault(_strip_version(prov), t.pkgbase)
+            if (provided := dep_name(prov)) is not None:
+                provider_of.setdefault(provided, t.pkgbase)
 
     intra_deps: dict[str, set[str]] = {}
     for t in targets:
         dep_bases: set[str] = set()
         for key in ("depends", "makedepends", "checkdepends"):
             for spec in metas[t.pkgbase].get(key, []) or []:
-                if _looks_unresolved(spec):
-                    continue
-                dep_base = provider_of.get(_strip_version(spec))
+                dep_base = provider_of.get(dep_name(spec) or "")
                 if dep_base is not None and dep_base != t.pkgbase:
                     dep_bases.add(dep_base)
         if dep_bases:
@@ -1261,7 +1258,7 @@ def build_and_install(
     _ui_progress.phase("resolving dependencies")
     dep_refused: dict[str, str] = {}
     dep_failed: dict[str, str] = {}
-    with timer.phase("dep prep"):
+    with timer.phase("dep prep", aside=build_sandbox.take_upkeep):
         proceed = prepare_deps(
             pkgbuild_paths,
             config,
@@ -1420,7 +1417,7 @@ def build_and_install(
                 if forced and "-f" not in batch_flags
                 else batch_flags
             )
-            with timer.phase(f"build: {target.pkgbase}"):
+            with timer.phase(f"build: {target.pkgbase}", aside=build_sandbox.take_upkeep):
                 try:
                     build_run(target.pkgbuild_path, options=BuildOptions(
                         pkg_log=pkg_log,
@@ -1536,7 +1533,10 @@ def build_and_install(
 
     # Post-build feedback: estimated vs actual (only when history existed).
     if _est_known > 0:
-        _actual = int(time.monotonic() - _actual_start)
+        # The estimate sums package build times, which leave upkeep out.
+        _upkeep_s = sum(r.duration_ms for r in timer.records
+                        if r.name == build_sandbox.UPKEEP_PHASE) / 1000
+        _actual = int(time.monotonic() - _actual_start - _upkeep_s)
         _log.ui(f"[SYSFORGE] {_estimate.format_estimate_vs_actual(_est_seconds, _actual)}")
 
     # Final bulk install: everything built this run except files the

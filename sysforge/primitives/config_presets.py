@@ -61,8 +61,6 @@ PRESETS = {
             PresetRow("profiles", "defaults", "profile", "optimized", "standard"),
             PresetRow("profiles", "defaults", "toolchain", "llvm", "gcc"),
         ),
-        notes=("  For more, a PGO-built LLVM toolchain: set enabled = true and "
-               'compiler = "llvm" in toolchain.toml, then run `sysforge run toolchain`.',),
     ),
     "low-friction": Preset(
         "low-friction", "fewest prompts: no plan confirmation, no source review",
@@ -70,7 +68,6 @@ PRESETS = {
             PresetRow("packages", "build", "confirm_plan", False, True),
             PresetRow("packages", "build", "review", False, True),
             PresetRow("sysforge", "security", "auto_fetch_pgp_keys", True, False),
-            PresetRow("toolchain", None, "reuse_unchanged", True, False),
         ),
         notes=(LOW_FRICTION_REVIEW_WARNING,),
     ),

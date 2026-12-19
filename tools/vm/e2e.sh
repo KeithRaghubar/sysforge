@@ -4,8 +4,9 @@
 # systemd-nspawn needs. Driven by `make vm-e2e`.
 #
 # Copies this checkout into the VM and runs `tools/e2e/run.sh --here` there as
-# root. That provisions a `demo` user and installs sysforge built from HEAD, so
-# boot with `make vm-snapshot`, whose writes are discarded.
+# root. That removes the VM's own sysforge with its config and state
+# (reset-sysforge.sh), provisions a `demo` user and installs sysforge built from
+# HEAD, so boot with `make vm-snapshot`, whose writes are discarded.
 #
 # Usage: e2e.sh [SCENARIO...]     default: the ones that need the VM
 #
@@ -48,4 +49,5 @@ cd "$repo"
 
 echo "==> Running in the VM: ${scenarios[*]}"
 ssh -t "${ssh_opts[@]}" root@localhost \
-    "bash /root/sysforge/tools/e2e/run.sh --here $(printf '%q ' "${scenarios[@]}")"
+    "bash /root/sysforge/tools/vm/reset-sysforge.sh &&
+     bash /root/sysforge/tools/e2e/run.sh --here $(printf '%q ' "${scenarios[@]}")"

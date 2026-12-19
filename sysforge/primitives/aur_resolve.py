@@ -83,6 +83,16 @@ def _looks_unresolved(dep: str) -> bool:
     return any(c in dep for c in "${}`(")
 
 
+def dep_name(spec: str) -> str | None:
+    """The package *spec* names, or None when the name itself is unresolved.
+
+    A version the static parser cannot evaluate does not hide the name:
+    Arch's llvm needs ``llvm-pgo-data>=${pkgver%%.*}`` (4.0.1-B25).
+    """
+    name = _strip_version(spec)
+    return None if not name or _looks_unresolved(name) else name
+
+
 def _deps_need_rpc_rescue(depends: list[str], makedepends: list[str]) -> bool:
     """True if any statically-parsed dep token is still unresolved shell syntax."""
     return any(_looks_unresolved(d) for d in (*depends, *makedepends))
@@ -148,15 +158,18 @@ def _resolve_deps(
         return
 
     # Build name -> original spec mapping, skip already-visited and any token
-    # that still carries un-evaluated shell syntax (not a real package name).
+    # whose name still carries un-evaluated shell syntax. With only the version
+    # unresolved, the bare name stands in for the spec.
     name_map: dict[str, str] = {}
     for spec in dep_specs:
-        if _looks_unresolved(spec):
+        name = dep_name(spec)
+        if name is None:
             _log.info(
                 f"skipping unresolved dep token {spec!r} (required by {required_by})"
             )
             continue
-        name = _strip_version(spec)
+        if _looks_unresolved(spec):
+            spec = name
         if name and name in visited:
             # A shared dep reached again from another requirer: record it, so
             # walking required_by upward finds every target that needs it.

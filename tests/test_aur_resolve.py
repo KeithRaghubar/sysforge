@@ -505,3 +505,28 @@ def test_shared_dep_records_every_requirer():
     _resolve_deps(["libdep"], None, False, visited, set(), [], depth=0,
                   required_by="b")
     assert visited["libdep"].required_by == ["a", "b"]  # no duplicates
+
+
+@pytest.mark.parametrize(("spec", "name"), [
+    ("cmake>=3.16", "cmake"),
+    ("llvm-pgo-data>=${pkgver%%.*}", "llvm-pgo-data"),
+    ("llvm-pgo-data<$((${pkgver%%.*} + 1))", "llvm-pgo-data"),
+    ("${_pydeps[@]/#/python-}", None),
+    ("lib-${foo}>=2", None),
+    ("$(uname -m)", None),
+    ("", None),
+])
+def test_dep_name(spec, name):
+    from sysforge.primitives.aur_resolve import dep_name
+    assert dep_name(spec) == name
+
+
+def test_resolver_checks_the_bare_name_when_the_version_is_unresolved(monkeypatch):
+    from sysforge.primitives import aur_resolve
+    asked = []
+    monkeypatch.setattr(aur_resolve, "_get_missing_deps",
+                        lambda specs: asked.extend(specs) or [])
+    aur_resolve._resolve_deps(
+        ["cmake>=3", "llvm-pgo-data>=${pkgver%%.*}", "$(uname -m)"],
+        None, False, {}, set(), [], 0, "llvm")
+    assert asked == ["cmake>=3", "llvm-pgo-data"]

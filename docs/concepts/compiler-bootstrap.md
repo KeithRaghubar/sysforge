@@ -115,7 +115,8 @@ That makes replacing a toolchain unusually risky:
 
 ## In sysforge
 
-`sysforge run toolchain` runs this sequence for LLVM: an instrumented build, training on the
+With `pgo = true`, `sysforge run toolchain` runs this sequence for LLVM (deprecated: the
+repos' clang is now built this way itself): an instrumented build, training on the
 packages you choose, an optimized build, optionally BOLT, then an audit, one install of the
 whole suite with a snapshot to restore, and a verification. The toolchain section of the
 [PGO guide](../guides/pgo.md#toolchain-pgo-optimized-clang) covers running it.

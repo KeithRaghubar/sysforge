@@ -48,13 +48,21 @@ enabled = false
 #                  hashes a ~100 MB+ shared object on every drift check.
 drift_detect = "fingerprint"
 
-# compiler — "gcc" (default when unset) or "llvm". LLVM enables the 4-pass
-#   PGO bootstrap, but is fragile across LLVM major bumps — leave on "gcc"
-#   unless you specifically want PGO LLVM.
+# compiler — "gcc" (default when unset) or "llvm". With "llvm" and PGO off
+#   (below), the stage installs the repos' LLVM suite, or builds it once when
+#   packages.toml sets repo_mode to "build_from_source".
 #compiler = "gcc"
 
-# pgo — LLVM only: enable 4-pass PGO bootstrap (ignored for gcc)
-#pgo     = true
+# pgo — DEPRECATED, removed in 5.0.0 with every key below that only affects
+#   it: pgo_staging*, pgo_store, reuse_unchanged, reuse_dep_match, build_docs
+#   and training_corpus, plus the whole [bolt] table. LLVM only: build LLVM
+#   with PGO instead of installing it. The repos' clang is already built with
+#   PGO and ThinLTO, and a new profile cannot be trained on Arch's llvm
+#   PKGBUILD.
+#   false puts the repos' LLVM back, replacing a build sysforge installed.
+#   Unset: a saved profile is reused (with a warning); with none to reuse on a
+#   PKGBUILD that cannot be trained on, the same as false.
+#pgo     = false
 
 # skip_build — default false. true registers the existing system compiler
 #   into pipeline state without building anything (useful to re-propagate
@@ -123,7 +131,7 @@ drift_detect = "fingerprint"
 #                          you to rebuild manually (`sysforge build <pkgs>`).
 #rebuild_soname_consumers = "prompt"
 
-# reuse_unchanged — opt-in input-fingerprint reuse for the multi-package PGO
+# reuse_unchanged — DEPRECATED with the PGO build. Opt-in input-fingerprint reuse for the multi-package PGO
 #   build (Pass 4 only). When true (or with --reuse-built), a Pass-4 package
 #   whose inputs are unchanged — PKGBUILD content, source commit, profdata,
 #   resolved flags, compiler identity, and installed build-dep versions — and
@@ -136,7 +144,7 @@ drift_detect = "fingerprint"
 #   --no-reuse-built rebuilds everything for one run when this is true.
 #reuse_unchanged = false
 
-# reuse_dep_match — how reuse_unchanged compares the installed build
+# reuse_dep_match — DEPRECATED with the PGO build. How reuse_unchanged compares the installed build
 #   dependencies of a Pass-4 package with the ones its cached build saw.
 #   "strict" (default) — each dependency's exact version (pkgver-pkgrel), so
 #              any repo rebuild of, e.g., libffi or xz rebuilds llvm.
@@ -150,7 +158,7 @@ drift_detect = "fingerprint"
 #   Changing this setting rebuilds Pass 4 once, like any edit to this file.
 #reuse_dep_match = "strict"
 
-# build_docs — build the man pages (Sphinx) in the PGO build's final pass.
+# build_docs — DEPRECATED with the PGO build. Build the man pages (Sphinx) in the PGO build's final pass.
 #   Off by default: the installed clang, llvm, lld, lldb and polly packages
 #   then carry no man pages (`man clang` finds nothing; `--help` still works).
 #   On costs a Sphinx run in that pass. The intermediate passes (1 to 3) never
@@ -160,19 +168,19 @@ drift_detect = "fingerprint"
 #build_docs = false
 
 # ---------------------------------------------------------------------------
-# BOLT post-link optimization (LLVM/PGO path only) — EXPERIMENTAL
+# BOLT post-link optimization (LLVM/PGO path only) — DEPRECATED, removed in
+# 5.0.0 with the PGO build
 #
 # After the PGO passes build the optimized LLVM, BOLT (Binary Optimization and
 # Layout Tool) rewrites clang's library from a profile of it compiling code: the
-# PGO→BOLT "fast clang" stack. It runs inside the llvm build, right after the
+# PGO→BOLT stack. It runs inside the llvm build, right after the
 # optimized build and before anything is installed: sysforge instruments
 # libclang-cpp (and libLLVM with `libllvm`), compiles a sample of LLVM's own
 # sources with it, rewrites the libraries, checks the result still compiles,
 # and repackages. It uses the BOLT tools built in the same tree, so it needs the
 # repos' single `llvm` package, and it profiles by instrumentation, so it does
 # not need `perf` or any CPU feature. Every step is best-effort: a failure warns
-# and the PGO toolchain installs without BOLT. Off by default; not yet run
-# through a full toolchain build.
+# and the PGO toolchain installs without BOLT. Off by default.
 #
 [bolt]
 # enabled — opt-in; BOLT libclang-cpp inside the llvm build.
@@ -231,7 +239,7 @@ enabled = false
 #non_pgo = ["clang", "lld", "polly", "compiler-rt", "openmp", "spirv-llvm-translator"]
 #lib32   = ["lib32-llvm", "lib32-llvm-libs", "lib32-clang", "lib32-spirv-llvm-translator"]
 
-# training_corpus — extra packages compiled by the instrumented stage1 clang
+# training_corpus — DEPRECATED with the PGO build. Extra packages compiled by the instrumented stage1 clang
 #   during Pass 3 to enrich clang.profdata. "llvm" is the implicit base (the
 #   self-build always trains on LLVM); adding "mesa" broadens the corpus
 #   toward graphics/C-heavy codegen the LLVM self-compilation under-exercises,

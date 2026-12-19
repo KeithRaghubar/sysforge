@@ -111,14 +111,12 @@ def _dep_versions_from_globals(
     a build tool's changes reach the output. When the provides query fails,
     every dependency keeps its version (strict is the fail-safe direction).
     """
-    from sysforge.primitives.aur_resolve import _looks_unresolved, _strip_version
+    from sysforge.primitives.aur_resolve import dep_name
 
     names: set[str] = set()
     for key in ("depends", "makedepends", "checkdepends"):
         for tok in globals_.get(key, []) or []:
-            if not tok or _looks_unresolved(tok):
-                continue
-            bare = _strip_version(tok)
+            bare = dep_name(tok)
             if bare and bare not in exclude:
                 names.add(bare)
     if not names:

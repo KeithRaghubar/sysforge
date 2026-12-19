@@ -66,6 +66,10 @@ https://keepachangelog.com/en/1.1.0/
 
 - **`4.0.1-F5` — `run kernel` counts its steps on the progress bar and shows the kernel build's percentage.** **Before:** the bar showed `kernel` and the elapsed time for the whole run: the kernel build prints no `[done/total]` status as ninja does, so it had no percentage, and the stage did not count its steps as `run toolchain` does. **Now:** the bar reads `kernel 4/7 · build · kbuild 62% · 38m · ~21m left`. The steps are `source`, `config`, `preflight`, `build`, `audit`, `install` and `verify`, and each step's duration is recorded so later runs show the time left. During the build the percentage is measured against the median step count of the last five builds of that kernel, recorded in the new state file `kbuild_steps.toml`; the first build shows its count (`kbuild 1200 steps`) instead, and a build that outgrows the estimate holds at 99%. With the config review open the build has the terminal, so the percentage shows on runs that skip the review (`--no-review-config`, `review_config = false`, `--unattended`); those reviewed builds still record their count.
 
+---
+
+- **`4.0.1-F9` — the sandbox's chroot is kept up to date.** **Before:** sysforge updated only the copy of the chroot that each build uses and then throws away, never the chroot itself (`<sandbox_chroot_dir>/root`). Every sandboxed build repeated all the updates since the chroot was last updated, so builds got slower as it aged. **Now:** the first sandboxed build of a run updates the chroot, and later builds start from that. The time it takes is listed on its own, not as part of the first package's build. If the update fails, sysforge warns and builds anyway, each build updating its own copy as before. `sandbox_update = false` turns both off.
+
 ## Changed
 
 - **`3.5.0-DEV29` — the build sandbox is tested end to end, in the VM.** **Before:** no end-to-end scenario turned `[security] sandbox_builds` on, because a container cannot start the sandbox, so its bugs showed up only in use. **Now:** `make vm-e2e` runs the new `48-sandbox` scenario in the test VM: a plain build, one that needs another sysforge build from the local repo, a `-git` build and an AUR build, each checked to come from the chroot. `make release-vm-stable` includes it, and it found `4.0.1-B21` and `4.0.1-B22`.
@@ -89,6 +93,14 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.0.1-DEV8` — the bump evidence names the line the entry is on.** **Before:** `derive_bump` deleted the accumulator's instruction comment before counting lines, so the evidence that `--require-bump` and `tools/release.sh` print cited a line about 28 too early (`## Added, line 7` for an entry on line 35). **Now:** the comment is blanked line for line, so the cited line is the entry's line in the file.
+
+---
+
+- **`4.0.1-DEV9` — `make vm-e2e` runs in a VM that already has sysforge installed.** **Before:** the run installs `sysforge-git` built from `HEAD`, and with the stable `sysforge` package in the VM, pacman's question about removing it was answered no, so the run stopped with "unresolvable package conflicts" before the first scenario. **Now:** the run first removes either flavor from the VM, with `/etc/sysforge`, `/var/lib/sysforge` and `/var/cache/sysforge`, so the scenarios start from a fresh install and not an older version's leftovers (`tools/vm/reset-sysforge.sh`).
+
+## Deprecated
+
+- **`4.0.1-F7` — the PGO and BOLT build of the LLVM toolchain is deprecated, and `pgo = false` puts the stock clang back.** **Before:** `run toolchain` with `compiler = "llvm"` built LLVM with PGO unless `pgo = false` was set. Arch's own clang is now built with PGO and ThinLTO, and a new profile can't be trained on its PKGBUILD, so without a saved profile the run stopped with an error. With `pgo = false`, a sysforge build at the repos' version stayed installed but was recorded as stock. **Now:** a run that uses the PGO build warns that it is removed in 5.0.0. The warning covers `toolchain.toml` `pgo`, `pgo_store`, `pgo_staging*`, `reuse_unchanged`, `reuse_dep_match`, `build_docs`, `[bolt]` and `[packages] training_corpus`; `--rebuild-profdata`, `--reuse-built`, `--bolt`, `--docs`, `--bolt-only` and `--install-only` (and their `--no-` forms); and the `pgo_llvm_toolchain` build mode. With `pgo` unset and no profile to reuse, the run installs the repos' LLVM (or builds it once under `repo_mode = "build_from_source"`) instead of failing. `pgo = false` replaces every LLVM package sysforge built, at any version, and stops tracking them. The `low-friction` preset no longer sets `reuse_unchanged`, and the `performance` preset no longer suggests the PGO build. Choosing gcc or clang, `bench toolchain`, `build --pgo` and kernel AutoFDO/Propeller are unchanged.
 
 ## Fixed
 
@@ -181,3 +193,19 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.0.1-B23` — a server's management chip is no longer taken for an Intel GPU.** **Before:** sysforge looked for `intel` anywhere in a graphics device's name, so an "Intelligent Management system chip" (Huawei servers) counted as an Intel GPU, and the hardware stage chose Intel's Mesa drivers for it. `doctor` made the same mistake. **Now:** the vendor must appear as a whole word, and `doctor` uses the hardware stage's own check.
+
+---
+
+- **`4.0.1-B24` — `llvm` builds from Arch's new PKGBUILD, and PGO training on it stops at the start.** **Before:** since 23.1.7-2, Arch's `llvm` PKGBUILD builds a small clang first and compiles the packaged llvm with it. `run toolchain`, and any build of `llvm` with target filtering on, failed right away with `injected cmake arg is not attached to a cmake command`. The target filter had also been put on that first clang instead of the packaged llvm. **Now:** the build starts, and the target filter and a reused PGO profile go to the packaged llvm. Training a new profile (a first PGO run, or `--rebuild-profdata`) cannot work on this PKGBUILD, because it ignores the instrumented compiler, so `run toolchain` says so before it deletes or builds anything. To continue, reuse a profile of the same LLVM major version, or set `pgo = false`: Arch's PKGBUILD and package now use a PGO profile of their own.
+
+---
+
+- **`4.0.1-B25` — a build dependency whose version is computed in the PKGBUILD is installed.** **Before:** a dependency such as Arch `llvm`'s `"llvm-pgo-data>=${pkgver%%.*}"` was dropped without a message, because sysforge reads a PKGBUILD without running it and could not work out the version. The package was never installed, and `run toolchain` stopped right after `llvm`'s first stage with `A failure occurred in build()` and no reason. **Now:** the package is installed by name. The same goes for finding AUR dependencies, ordering a batch, and deciding whether a toolchain build can be reused.
+
+---
+
+- **`4.0.1-B26` — a sandboxed build starts when the container's base is months behind the repos.** **Before:** before each sandboxed build, sysforge checks that the container can install your own packages it depends on. It checked against the container's base as it was last updated, though the build updates its copy first. Once Arch moved openssl from 3 to 4, a build that needed one of your packages linked to openssl was refused with `installing openssl (4.1.1-1) breaks dependency 'libcrypto.so=3-64' required by …`, naming packages the update was about to replace. **Now:** the check counts that update in. With `sandbox_update = false` nothing is updated, so it still checks the base as it is.
+
+---
+
+- **`4.0.1-B27` — over SSH, a long command no longer asks for a password to keep the machine awake.** **Before:** `build`, `update`, `bench` and the build stages of `run` take a lock that stops the machine from suspending (`4.0.0-F1`). Outside the desktop session, polkit asked for an administrator's password for it on the terminal, over sysforge's own prompts and reading the keys typed for them, so a build could wait at a review prompt that did not answer. **Now:** the command never asks. Where the lock needs a password it runs without one, as documented, and the machine may suspend while it works.

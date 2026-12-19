@@ -332,8 +332,9 @@ sandbox_chroot_dir = "~/chroot"
 # Sync a pristine copy of the chroot before each build (-c). Off reuses the
 # working copy: faster, but a previous build's leftovers stay visible.
 sandbox_clean = true
-# Update the working copy before building (-u), so a build never links against
-# a stale chroot.
+# Update the chroot before building, so a build never links against a stale
+# one: <dir>/root once per run, then each build's working copy (-u). Off leaves
+# both as they are.
 sandbox_update = true
 # Publish the packages you built from source, at the versions you have
 # installed, into a local pacman repo ([sysforge-local], under the state dir)

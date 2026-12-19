@@ -134,6 +134,19 @@ _ERROR_MAX_LINES = 6
 _ERROR_MAX_CHARS = 600
 
 
+def toolchain_members(packages: dict, suite) -> list[str]:
+    """Tracked sysforge builds of the LLVM toolchain: *suite*'s own names plus
+    every other member the toolchain stage built (clang-libs, lldb, ...).
+
+    What has to be reinstalled together to put stock LLVM back (4.0.1-F7).
+    """
+    names = set(suite)
+    return sorted(
+        n for n, e in packages.items()
+        if is_source_build_mode(e.get("build_mode"))
+        and (n in names or e.get("owner_stage") == "toolchain"))
+
+
 def _now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 

@@ -1341,3 +1341,42 @@ def test_bolt_only_refreshes_the_4a_record_only_when_the_config_has_bolt_on(
                       options, tcfg=toolchain_cfg(bolt={"enabled": config_bolt}))
     hit = bf.cache_hit(bf.load_cache(cache_file), key, "fp-4a")
     assert (hit == [art]) is refreshed
+
+
+@pytest.mark.parametrize("rebuild", [True, False])
+def test_training_on_a_bootstrapped_recipe_is_refused_before_any_purge(tmp_path, rebuild):
+    """4.0.1-B24: Arch's llvm compiles itself with its own stage-1 clang, so the
+    training pass would never run the instrumented compiler. A saved profile
+    survives the refusal; reusing it still builds."""
+    llvm = make_pkgbuild(tmp_path / "builds", "llvm")
+    llvm.write_text(llvm.read_text() + (
+        "_build_stage1() {\n  cmake -S llvm -B build-stage1\n}\n"
+        'build() {\n  _build_stage1\n  cmake -S llvm -B build "${cmake_args[@]}"\n}\n'))
+    store = tmp_path / "pgo_store"
+    store.mkdir()
+    profdata = store / "clang.profdata"
+    profdata.write_bytes(b"fake")
+    built = []
+    T = "sysforge.pipeline.stages.toolchain."
+    with patch(T + "profdata.validate_pgo_environment"), \
+         patch(T + "profdata.check_existing_profdata", return_value=("ready", str(profdata))), \
+         patch(T + "pgo.pgo_confirm"), \
+         patch(T + "passes.build_pass",
+               side_effect=lambda label, *a, **kw: built.append(label) or {}), \
+         patch(T + "profdata.extract_built_to_staging"), \
+         patch(T + "profdata.assert_staging_has_llvm_cmake"), \
+         patch(T + "profdata.remove_staging"), \
+         patch("subprocess.run", return_value=MagicMock(returncode=0, stderr="")):
+        def run():
+            build_llvm_pgo_inner(
+                {"llvm": llvm}, {}, {}, tmp_path / "s1", tmp_path / "s2", tmp_path / "s3",
+                store, make_options(dry_run=False, rebuild_profdata=rebuild,
+                                    state_dir=tmp_path / "state"))
+        if rebuild:
+            with pytest.raises(RuntimeError, match="cannot train a PGO profile"):
+                run()
+            assert built == []
+        else:
+            run()
+            assert built
+    assert profdata.read_bytes() == b"fake"

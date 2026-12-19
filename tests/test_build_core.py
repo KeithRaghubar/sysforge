@@ -975,6 +975,30 @@ def test_build_and_install_records_phase_timings(tmp_path):
     assert all(r.duration_ms >= 0 for r in outcome.phase_records)
 
 
+def test_build_and_install_lists_chroot_upkeep_apart_from_the_first_package(tmp_path):
+    from sysforge.primitives import build_sandbox
+    from sysforge.primitives.timing import PhaseRecord
+    target = _make_target(tmp_path)
+    artifact = target.pkgbuild_path.parent / "foo-1-1-x86_64.pkg.tar.zst"
+
+    def fake_run(pkgbuild_path, options=None):
+        build_sandbox._session.upkeep.append(
+            PhaseRecord(build_sandbox.UPKEEP_PHASE, 0))
+        _touch_future(artifact)
+
+    with _ctx(_patch_build_env(
+        run_side_effect=fake_run,
+        snapshot_return=frozenset({artifact}),
+        install_capture=lambda paths, **_kw: True,
+    )):
+        outcome = build_core.build_and_install(
+            [target], config={}, sync_source=False,
+        )
+    assert [r.name for r in outcome.phase_records] == [
+        "dep prep", build_sandbox.UPKEEP_PHASE, "build: foo", "install",
+    ]
+
+
 def test_build_and_install_accumulates_on_caller_timer(tmp_path):
     """A caller-supplied PhaseTimer (the update path) collects the records."""
     from sysforge.primitives.timing import PhaseRecord, PhaseTimer

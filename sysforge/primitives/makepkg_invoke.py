@@ -449,6 +449,9 @@ def invoke_makepkg(pkgbuild_path, conf_path, resolved_profile,
             # The toolchain -I is part of F10 and gated with it.
             exports=(extra_env or {}) if sandbox.local_repo else None,
             conf_path=conf_path)
+        # After the local repo is in place (the base lists it) and before the
+        # check below, which reads the base.
+        build_sandbox.update_root(sandbox)
         # makechrootpkg ignores a failed -I transaction and builds without it,
         # so the set is dry-run first and an uninstallable one refuses here,
         # with pacman's reason, instead of as an unrelated build error later.

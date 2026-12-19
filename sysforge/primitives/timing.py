@@ -17,7 +17,8 @@ logs — the caller renders ``render_report()`` lines under its own tag
 (``update`` under ``[UPDATE]``, ``build`` under ``[BUILD]``).
 
 Public API:
-    PhaseTimer().phase(name)        — context manager recording one phase
+    PhaseTimer().phase(name, aside) — context manager recording one phase, with
+                                      what *aside* returns recorded apart
     PhaseTimer().start(name)/stop() — explicit pair for long inline regions
     PhaseTimer().total_ms()         — sum of recorded durations
     render_report(timer, title=...) -> list[str]
@@ -25,7 +26,7 @@ Public API:
 from __future__ import annotations
 
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
@@ -46,14 +47,23 @@ class PhaseTimer:
     _open: tuple[str, int] | None = field(default=None, repr=False)
 
     @contextmanager
-    def phase(self, name: str) -> Generator[None]:
-        """Time the enclosed block; a raising body still records its duration."""
+    def phase(self, name: str,
+              aside: Callable[[], list[PhaseRecord]] | None = None) -> Generator[None]:
+        """Time the enclosed block; a raising body still records its duration.
+
+        *aside* returns what ran inside the block without being part of it (the
+        sandbox's chroot upkeep, inside whichever build came first). Each gets
+        a record of its own, and its time is taken off this phase's.
+        """
         start = time.monotonic_ns()
         try:
             yield
         finally:
-            elapsed_ms = (time.monotonic_ns() - start) // 1_000_000
-            self.records.append(PhaseRecord(name, int(elapsed_ms)))
+            elapsed_ms = int((time.monotonic_ns() - start) // 1_000_000)
+            for rec in aside() if aside is not None else []:
+                self.records.append(rec)
+                elapsed_ms -= rec.duration_ms
+            self.records.append(PhaseRecord(name, max(0, elapsed_ms)))
 
     def start(self, name: str) -> None:
         """Begin an open phase, paired with :meth:`stop` — for long inline

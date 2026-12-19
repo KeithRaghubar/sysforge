@@ -708,17 +708,17 @@ _sysforge_run_toolchain() {
     '--cache-report[print ccache/sccache summary after run]' \
     '--abi-check[post-build ABI check on built shared libraries]' \
     '--state-dir[override state directory]:directory:_files -/' \
-    '--rebuild-profdata[force a full 4-pass PGO build]' \
-    '(--no-reuse-built)--reuse-built[reuse unchanged Pass-4 packages]' \
-    '(--reuse-built)--no-reuse-built[rebuild every Pass-4 package this run]' \
-    '(--no-bolt)--bolt[BOLT libclang-cpp this run, despite the config]' \
-    '(--bolt)--no-bolt[no BOLT this run, despite the config]' \
-    '(--no-docs)--docs[build the man pages in the final pass]' \
-    '(--docs)--no-docs[no man pages this run, despite the config]' \
+    '--rebuild-profdata[deprecated\: force a full 4-pass PGO build]' \
+    '(--no-reuse-built)--reuse-built[deprecated\: reuse unchanged Pass-4 packages]' \
+    '(--reuse-built)--no-reuse-built[deprecated\: rebuild every Pass-4 package this run]' \
+    '(--no-bolt)--bolt[deprecated\: BOLT libclang-cpp this run]' \
+    '(--bolt)--no-bolt[deprecated\: no BOLT this run]' \
+    '(--no-docs)--docs[deprecated\: build the man pages in the final pass]' \
+    '(--docs)--no-docs[deprecated\: no man pages this run]' \
     '(--no-bench)--bench[bench the toolchain after a verified build]' \
     '(--bench)--no-bench[no bench this run, despite the config]' \
-    '--bolt-only[BOLT the last build tree and install; no build]' \
-    '--install-only[install the last built toolchain; no build]' \
+    '--bolt-only[deprecated\: BOLT the last build tree and install]' \
+    '--install-only[deprecated\: install the last built PGO toolchain]' \
     '--yes[bypass PGO confirmation prompts]' \
     '--allow-dirty-llvm[bypass the dirty-tree pre-flight refusal]' \
     '--allow-version-skew[override the Gate-1 pkgver-skew abort]' \

@@ -59,8 +59,10 @@ def test_hold_runs_a_block_lock_for_the_body_and_releases_it(tmp_path, monkeypat
         assert _wait_for(argv_log)
         # The lock holder is alive for the whole body.
         assert procs[0].poll() is None
+    # --no-ask-password: over SSH, polkit would otherwise ask for a password on
+    # the terminal and read the keys meant for sysforge's own prompts (4.0.1-B27).
     assert argv_log.read_text().splitlines() == [
-        "--what=sleep:idle", "--who=sysforge", "--why=sysforge build",
+        "--no-ask-password", "--what=sleep:idle", "--who=sysforge", "--why=sysforge build",
         "--mode=block", "cat",
     ]
     # Closing the pipe ended it: the lock is gone with the body.

@@ -70,6 +70,8 @@ Public API:
     devtools_slice(env) -> str
     slice_limits(policy, throttle, env) -> ctx
     missing_toolchain(policy, exports) -> dict
+    update_root(policy) -> None                    (once per run)
+    take_upkeep() -> list[PhaseRecord]; UPKEEP_PHASE
     provision_toolchain(policy, exports) -> None
     register_artifacts(paths) / install_args(pkgbuild, ..., exports, conf_path) / reset_session()
     check_install_set(policy, install_pkgs, sync_dbs) -> None  (raises SandboxUnavailable)
@@ -100,17 +102,19 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from sysforge import log
-from sysforge.primitives import paths, run
+from sysforge.primitives import paths, progress_hooks, run
 from sysforge.primitives.build_throttle import (
     CGROUP_PROPERTY_DEFAULTS,
     BuildThrottle,
     cgroup_properties,
 )
 from sysforge.primitives.privilege import run_privileged
+from sysforge.primitives.timing import PhaseRecord
 
 _log = log.get_logger("SANDBOX")
 
@@ -626,6 +630,67 @@ def provision_profile_data(policy: SandboxPolicy, exports: dict | None,
             ) from exc
 
 
+UPKEEP_PHASE = "sandbox chroot upkeep"
+
+
+@contextlib.contextmanager
+def _upkeep(label: str):
+    """Work on the chroot base, which every build of the run shares.
+
+    It happens inside the first build that needs it, so it is kept off that
+    package's clocks: the bar's and ``build_seconds`` by the ``aside`` progress hook,
+    the phase table by :func:`take_upkeep`.
+    """
+    start = time.monotonic_ns()
+    try:
+        with progress_hooks.hooks().aside(label):
+            yield
+    finally:
+        _session.upkeep.append(PhaseRecord(
+            UPKEEP_PHASE, int((time.monotonic_ns() - start) // 1_000_000)))
+
+
+def take_upkeep() -> list[PhaseRecord]:
+    """Upkeep since the last call, for ``PhaseTimer.phase(aside=)``."""
+    out, _session.upkeep = _session.upkeep, []
+    return out
+
+
+def update_root(policy: SandboxPolicy) -> None:
+    """Bring the chroot base up to date, once per run (4.0.1-F9).
+
+    makechrootpkg's ``-u`` upgrades the *working copy*, which ``-c`` reseeds
+    from the base for every build, so without this each build repeated every
+    upgrade since the base was made. ``-u`` stays: it covers what this run
+    publishes to the local repo after the base was updated, and it is what keeps
+    a build correct when this fails. Hence a failure only warns, and is not
+    retried for the next package.
+
+    Under an exclusive lock on the file makechrootpkg locks (shared) while it
+    copies the base; ``arch-nspawn`` itself takes no lock. ``-Syuu`` as ``-u``
+    runs it, so the base and the copy agree on downgrades too.
+    """
+    if not policy.enabled or not policy.update or not policy.chroot_dir:
+        return
+    chroot = _chroot_dir(policy)
+    root = chroot / "root"
+    if root in _session.updated_roots or not (root / "etc" / "pacman.conf").is_file():
+        return
+    _session.updated_roots.add(root)
+    _log.info(f"sandbox: updating the chroot base {root}")
+    try:
+        with _upkeep("updating the sandbox chroot"):
+            run_privileged(
+                ["flock", str(chroot / "root.lock"),
+                 "arch-nspawn", str(root), "pacman", "-Syuu", "--noconfirm"],
+                tag="SANDBOX", operation="chroot base update",
+                mutates=False,  # the build chroot, not the host
+            )
+    except Exception as exc:
+        _log.warn(f"could not update the chroot base {root}: {exc}; each build "
+                  f"updates its own copy instead, which takes longer")
+
+
 def provision_toolchain(policy: SandboxPolicy, exports: dict | None,
                         conf_path=None) -> None:
     """Install the profile's toolchain into the chroot root, if it is absent.
@@ -671,11 +736,12 @@ def provision_toolchain(policy: SandboxPolicy, exports: dict | None,
         + ": installing " + ", ".join(packages) + " into " + str(root)
     )
     try:
-        run_privileged(
-            ["arch-nspawn", str(root), "pacman", "-Syu", "--needed",
-             "--noconfirm", *packages],
-            tag="SANDBOX", mutates=False,  # the build chroot, not the host
-        )
+        with _upkeep(f"installing {', '.join(packages)} into the sandbox chroot"):
+            run_privileged(
+                ["arch-nspawn", str(root), "pacman", "-Syu", "--needed",
+                 "--noconfirm", *packages],
+                tag="SANDBOX", mutates=False,  # the build chroot, not the host
+            )
     except Exception as exc:
         raise SandboxUnavailable(
             f"could not install the profile's toolchain "
@@ -1146,6 +1212,10 @@ def build_argv(
 @dataclass
 class _Session:
     artifacts: list[Path] = field(default_factory=list)
+    # Chroot bases :func:`update_root` has tried this run, failures included.
+    updated_roots: set[Path] = field(default_factory=set)
+    # Time spent on the base inside a package's build, until a timer takes it.
+    upkeep: list[PhaseRecord] = field(default_factory=list)
 
 
 _session = _Session()
@@ -1772,6 +1842,53 @@ def _last_per_pkgname(paths: list) -> list:
 _HOST_SYNC_DIR = Path("/var/lib/pacman/sync")
 
 
+def _overlay_update(pacman_argv: list, dbpath: Path) -> str | None:
+    """Make *dbpath*'s local DB what ``-Syuu`` will leave; a reason if it can't.
+
+    ``pacman -U`` takes no ``-u``, so the upgrade is forecast with a ``-Suu``
+    dry run and written over a private copy of the local DB: symlinks to the
+    root's own entries, except that an upgraded package's entry is its ``desc``
+    from the sync DB (the two share a format) and a replaced package has none.
+    """
+    res = run.probe([*pacman_argv, "-Suu", "--print", "--print-format", "%r %n %v"],
+                    timeout=120)
+    if res.returncode != 0:
+        return (res.stderr or "").strip() or f"pacman exit {res.returncode}"
+    sync = dbpath / "sync"
+    by_repo: dict = {}
+    for line in (res.stdout or "").splitlines():
+        parts = line.split()
+        if len(parts) == 3 and (sync / f"{parts[0]}.db").exists():
+            by_repo.setdefault(parts[0], {})[parts[1]] = f"{parts[1]}-{parts[2]}"
+    if not by_repo:
+        return None
+
+    new = dbpath / "upgraded"
+    new.mkdir()
+    for repo, entries in by_repo.items():
+        res = run.probe(["bsdtar", "-x", "-f", str(sync / f"{repo}.db"), "-C", str(new),
+                         *(f"{entry}/desc" for entry in entries.values())], timeout=120)
+        if res.returncode != 0:
+            return (res.stderr or "").strip() or f"bsdtar exit {res.returncode}"
+    gone = {name for entries in by_repo.values() for name in entries}
+    for entry in new.iterdir():
+        (entry / "files").touch()
+        _, _, replaces = (entry / "desc").read_text(
+            encoding="utf-8", errors="replace").partition("%REPLACES%\n")
+        gone.update(re.split(r"[<>=]", dep)[0]
+                    for dep in replaces.split("\n\n")[0].split())
+
+    local = dbpath / "local"
+    old = local.resolve()
+    local.unlink()
+    new.rename(local)
+    for entry in old.iterdir():
+        # <name>-<pkgver>-<pkgrel>; the version file beside them has no dashes.
+        if entry.name.rsplit("-", 2)[0] not in gone:
+            (local / entry.name).symlink_to(entry)
+    return None
+
+
 def check_install_set(policy: SandboxPolicy, install_pkgs, *, sync_dbs=None,
                       host_sync_dir: Path = _HOST_SYNC_DIR) -> None:
     """Refuse a ``-I`` set the container could not install, with pacman's reason.
@@ -1781,9 +1898,16 @@ def check_install_set(policy: SandboxPolicy, install_pkgs, *, sync_dbs=None,
     The build then fails on something unrelated-looking (``rustc`` on the host
     libLLVM, a C++ build on old headers), or worse, succeeds against the wrong
     dependency. This is the same transaction as a ``--print`` dry run, against
-    the chroot root's local DB and *fresh* sync DBs: the host's (its ``-Syu``
-    is what the working copy's ``-u`` will match) over the root's own, plus
+    the chroot root's local DB and *fresh* sync DBs: the newer of the host's and
+    the root's own (either may have synced last; pacman keeps the mirror's
+    timestamp on the file), which the working copy's ``-u`` will match, plus
     *sync_dbs* (``{repo: db file}``) for a repo the root has never synced.
+
+    With ``policy.update`` the local DB is the root's as ``-u`` will leave it
+    (:func:`_overlay_update`), because makechrootpkg upgrades the copy before it
+    installs the set. Against the root as it was, a soname bump in between
+    (openssl 3 to 4) read as the set breaking packages the upgrade was about to
+    replace (4.0.1-B26).
 
     Only a pacman verdict refuses. A check that cannot run warns and the build
     goes ahead, as it did before the check existed.
@@ -1802,18 +1926,26 @@ def check_install_set(policy: SandboxPolicy, install_pkgs, *, sync_dbs=None,
         sources: dict = {}
         for src_dir in (root / "var" / "lib" / "pacman" / "sync", Path(host_sync_dir)):
             if src_dir.is_dir():
-                sources.update({f.name: f for f in src_dir.glob("*.db")})
+                for f in src_dir.glob("*.db"):
+                    held = sources.get(f.name)
+                    if held is None or f.stat().st_mtime >= held.stat().st_mtime:
+                        sources[f.name] = f
         for repo, db in (sync_dbs or {}).items():
             if Path(db).is_file():
                 sources[f"{repo}.db"] = Path(db)
         for name, src in sources.items():
             (sync / name).symlink_to(src.resolve())
+        pacman_argv = ["pacman", "--config", str(conf), "--root", str(root),
+                       "--dbpath", str(dbpath), "--noconfirm"]
         try:
-            res = run.probe(
-                ["pacman", "--config", str(conf), "--root", str(root),
-                 "--dbpath", str(dbpath), "--noconfirm",
-                 "-U", "--print", "--print-format", "%n", *pkgs],
-                timeout=120)
+            blocked = _overlay_update(pacman_argv, dbpath) if policy.update else None
+            if blocked:
+                _log.warn(f"sandbox: could not work out what updating the container "
+                          f"will change ({blocked}); building without checking the "
+                          f"packages seeded into it")
+                return
+            res = run.probe([*pacman_argv, "-U", "--print", "--print-format", "%n", *pkgs],
+                            timeout=120)
         except (OSError, subprocess.SubprocessError) as exc:
             _log.warn(f"sandbox: could not dry-run the packages seeded into the "
                       f"container ({exc}); building without the check")
@@ -1842,6 +1974,8 @@ def check_install_set(policy: SandboxPolicy, install_pkgs, *, sync_dbs=None,
 def reset_session() -> None:
     """Forget every registered artifact and any pending provenance."""
     _session.artifacts.clear()
+    _session.updated_roots.clear()
+    _session.upkeep.clear()
     clear_provenance()
 
 

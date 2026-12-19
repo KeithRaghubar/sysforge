@@ -20,6 +20,9 @@ hold it open past sysforge.
 It never stands in a verb's way: with no ``systemd-inhibit`` (the container
 and ``ci-local`` tiers) or a lock polkit refuses (a non-active session, such
 as SSH), the verb runs unprotected and the reason is one ``debug()`` line.
+``--no-ask-password`` is what makes that a refusal: without it polkit asks for
+an admin password on the terminal, reading the keys meant for sysforge's own
+prompts (4.0.1-B27).
 
 Turned off by ``[build] inhibit_sleep = false`` or the global
 ``--no-inhibit-sleep`` for one run (:func:`enabled`).
@@ -83,8 +86,8 @@ def hold(what: str, why: str) -> Generator[bool]:
         _log.debug("systemd-inhibit not found: running without a sleep inhibitor")
         yield False
         return
-    argv = [exe, f"--what={what}", "--who=sysforge", f"--why={why}",
-            "--mode=block", "cat"]
+    argv = [exe, "--no-ask-password", f"--what={what}", "--who=sysforge",
+            f"--why={why}", "--mode=block", "cat"]
     try:
         proc = subprocess.Popen(  # noqa: TID251 — held open for the verb's life; the lock lives on this stdin pipe
             argv, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,

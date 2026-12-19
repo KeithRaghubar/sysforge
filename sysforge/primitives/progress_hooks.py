@@ -70,6 +70,11 @@ class ProgressHooks(Protocol):
         """Context manager: hand the terminal to a ``"prompt"`` or a ``"child"``."""
         ...
 
+    def aside(self, label: str) -> contextlib.AbstractContextManager[None]:
+        """Context manager: show *label* for work that is not the current item's,
+        with the clock stopped."""
+        ...
+
     def refresh(self) -> None:
         """Repaint now if what the display shows has changed."""
         ...
@@ -126,6 +131,10 @@ class _NoOpHooks:
 
     @contextlib.contextmanager
     def yield_terminal(self, kind: str = "prompt") -> Generator[None, None, None]:
+        yield
+
+    @contextlib.contextmanager
+    def aside(self, label: str) -> Generator[None, None, None]:
         yield
 
     def refresh(self) -> None:

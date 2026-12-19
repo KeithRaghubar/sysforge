@@ -28,10 +28,10 @@ covers what to run.
 | Goal | Method | Command | Worth it? |
 |---|---|---|---|
 | Faster graphics driver (shader compile, draw-call overhead) | Package PGO | `sysforge build mesa --pgo=record` / `--pgo=use` | Yes, **if your GPU uses Mesa** (see below) |
-| Faster compiles for *everything* you build | Toolchain PGO | `sysforge run toolchain` with `compiler = "llvm"`, `pgo = true` | Yes, if you build a lot from source; costs hours once |
+| Faster compiles for *everything* you build | Toolchain PGO | `sysforge run toolchain` with `compiler = "llvm"`, `pgo = true` | No: **deprecated**, the repos' clang is already built this way ([below](#toolchain-pgo-optimized-clang)) |
 | Faster kernel (syscalls, scheduling, I/O paths) | Kernel AutoFDO (+ Propeller) | `sysforge run kernel --autofdo=record\|capture\|use`, then optionally again with `--propeller` | Modest gains; two rounds, each spans a reboot |
 | Some other hot, long-lived library | Package PGO | `sysforge build <pkg> --pgo=…` | Rarely (SysForge warns unless you allow-list it) |
-| Post-link layout of clang | BOLT | `toolchain.toml [bolt]` | Experimental; adds time to the toolchain build |
+| Post-link layout of clang | BOLT | `toolchain.toml [bolt]` | No: **deprecated** with toolchain PGO |
 
 All of these require the **LLVM toolchain** (clang + `llvm-profdata`). Under `toolchain = gcc`
 the PGO commands refuse with a hint before doing any work.
@@ -174,11 +174,33 @@ allow = ["mesa", "your-package"]
 
 ## Toolchain PGO (optimized clang)
 
-A PGO-optimized clang compiles everything faster. LLVM's own
-[PGO build guide](https://llvm.org/docs/HowToBuildWithPGO.html) says users report up to 20%
-less compile time; what you get depends on your machine and what you compile, which
-`sysforge bench toolchain` (below) measures. That benefits every package you build
-afterwards, including kernels and mesa.
+> **Deprecated: this build, and BOLT with it, is removed in 5.0.0.** Arch's own clang is now
+> built with PGO and ThinLTO, so a second PGO build may be no faster, or slower, and it
+> takes hours. Arch's llvm PKGBUILD also can't be trained on any more, so an existing
+> profile works only until the next LLVM major version. A run that uses the PGO build warns.
+> `compiler = "llvm"`, `sysforge bench toolchain`, package PGO and kernel
+> AutoFDO/Propeller are not affected.
+
+### Going back to the stock clang
+
+In `toolchain.toml`:
+
+```toml
+enabled  = true
+compiler = "llvm"
+pgo      = false
+```
+
+Then run `sysforge run toolchain`. It installs the repos' LLVM packages over the ones
+sysforge built, even at the same version, and stops tracking those builds. (With
+`repo_mode = "build_from_source"` in `packages.toml` it builds LLVM once from source
+instead.) The saved profile stays until you delete it with
+`sysforge state profiles --delete instr-pgo`.
+
+If you leave `pgo` out, sysforge reuses a saved profile when it has one, and otherwise
+treats it as `false` on a PKGBUILD it can't train on.
+
+### Running the PGO build until 5.0.0
 
 Enable it in `toolchain.toml`:
 
@@ -229,6 +251,11 @@ Best practices:
 - **The profile is reused** across same-major LLVM rebuilds. After an LLVM *major* version
   bump it is incompatible and gets regenerated. Force a fresh one any time with
   `--rebuild-profdata`.
+- **Training does not work on Arch's llvm 23.1.7-2 and later.** That PKGBUILD first builds a
+  clang of its own and compiles llvm with it, so the training pass cannot collect a profile,
+  and sysforge stops before building anything. A profile you already have for the same major
+  version can still be reused. Arch's package now has PGO and ThinLTO too: compare it with
+  your build using `sysforge bench toolchain` (below).
 - **If a late package fails**, rerun with `--reuse-built` to skip re-optimizing the packages
   that already succeeded. If you set `reuse_unchanged = true` to make that the default,
   `--no-reuse-built` rebuilds everything for one run.
@@ -578,8 +605,8 @@ BOLT rearranges clang's compiled code so the parts used together sit together, o
 PGO. LLVM's [BOLT tutorial for clang](https://github.com/llvm/llvm-project/blob/main/bolt/docs/OptimizingClang.md)
 reports up to 15% faster compiles on top of PGO and LTO, for a clang binary with LLVM linked
 in. sysforge rewrites the shared libraries instead, so measure your own result with
-`sysforge bench toolchain`. It is **experimental**: it has not yet been through a full
-toolchain build. Turn it on
+`sysforge bench toolchain`. It is **deprecated** and goes in 5.0.0 with the
+[PGO toolchain build](#toolchain-pgo-optimized-clang) it runs in. Turn it on
 in `toolchain.toml`:
 
 ```toml

@@ -44,7 +44,7 @@ makepkg_flags = ["-f", "-c"]
 
 `build_mode` is set in two layers and `profile.py` carries the single documented
 enumeration of every token (next to `_OPTIMIZED_BUILD_MODES`). The profile layer
-(`profiles.toml`, user-set) uses `source_built` | `pgo_llvm_toolchain` | `kernel`
+(`profiles.toml`, user-set) uses `source_built` | `pgo_llvm_toolchain` (deprecated, `4.0.1-F7`) | `kernel`
 (omit for a standard build); the build_state layer (`build_state.toml`, stamped at
 build time) uses `source_built` | `pacman` | `kernel` plus the optimization modes
 (`pgo`/`autofdo_kernel`/`propeller_kernel`/`bolt_llvm`). The two layers

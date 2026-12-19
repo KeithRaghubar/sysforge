@@ -33,9 +33,12 @@ isolated, plus the seam that swaps the argv:
      - the checkout is restored on success, on failure, and on exception
      - a stale stash from an interrupted run is refused, never clobbered
 """
+import io
 import os
+import shutil
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -2096,7 +2099,7 @@ def test_check_install_set_refuses_with_pacman_s_reason(tmp_path):
     err = "error: failed to prepare transaction (could not satisfy dependencies)\n"
     out = ":: unable to satisfy dependency 'system76-power' required by plugin-git\n"
     with patch("sysforge.primitives.run.probe",
-               return_value=_done(1, err, out)) as probe:
+               side_effect=[_done(0), _done(1, err, out)]) as probe:
         with pytest.raises(bs.SandboxUnavailable, match="system76-power"):
             bs.check_install_set(pol, [art], host_sync_dir=tmp_path / "nohost")
     argv = probe.call_args.args[0]
@@ -2142,6 +2145,196 @@ def test_check_install_set_resolves_against_fresh_sync_dbs(tmp_path):
                             "mine.db": "mine"}
     assert seen["root"] == str(root)
     assert seen["config"] == str(root / "etc" / "pacman.conf")
+
+
+def _desc(name, version, **fields):
+    """A pacman DB ``desc``: the sync and local DBs share the format."""
+    out = [f"%FILENAME%\n{name}-{version}-any.pkg.tar\n", f"%NAME%\n{name}\n",
+           f"%VERSION%\n{version}\n", "%ARCH%\nany\n"]
+    out += [f"%{k.upper()}%\n" + "\n".join(v) + "\n" for k, v in fields.items()]
+    return "\n".join(out) + "\n"
+
+
+def _tar_add(tar, name, text):
+    info = tarfile.TarInfo(name)
+    info.size = len(text.encode())
+    tar.addfile(info, io.BytesIO(text.encode()))
+
+
+def _stale_root(tmp_path, repo_pkgs, *, update=True):
+    """A root last updated before libssl went from 3 to 4, a host sync DB from
+    after it, and a seed that needs the new one. Read by the real pacman."""
+    pol = _policy(tmp_path, update=update)
+    root = pol.chroot_dir / "root"
+    (root / "etc").mkdir(parents=True)
+    (root / "etc/pacman.conf").write_text(
+        "[options]\nArchitecture = auto\nSigLevel = Never\n"
+        "[core]\nServer = file:///nonexistent\n")
+    local = root / "var/lib/pacman/local"
+    local.mkdir(parents=True)
+    (local / "ALPM_DB_VERSION").write_text("9\n")
+    for name, kw in {"ssl": {"provides": ["libssl.so=3-64"]},
+                     "fetcher": {"depends": ["libssl.so=3-64"]}}.items():
+        (local / f"{name}-1-1").mkdir()
+        (local / f"{name}-1-1/desc").write_text(_desc(name, "1-1", **kw))
+        (local / f"{name}-1-1/files").write_text("")
+    host = tmp_path / "hostsync"
+    host.mkdir()
+    with tarfile.open(host / "core.db", "w:gz") as tar:
+        for name, (ver, kw) in repo_pkgs.items():
+            _tar_add(tar, f"{name}-{ver}/desc", _desc(name, ver, **kw))
+    seed = tmp_path / "seed-1-1-any.pkg.tar"
+    with tarfile.open(seed, "w") as tar:
+        _tar_add(tar, ".PKGINFO", "pkgname = seed\npkgver = 1-1\narch = any\n"
+                                  "size = 1\ndepend = libssl.so=4-64\n")
+    return pol, seed, host
+
+
+_needs_pacman = pytest.mark.skipif(
+    not (shutil.which("pacman") and shutil.which("bsdtar")), reason="needs pacman")
+_SSL4 = ("1:4-1", {"provides": ["libssl.so=4-64"]})
+
+
+@_needs_pacman
+def test_check_install_set_upgrades_a_stale_root_first(tmp_path):
+    """makechrootpkg runs ``-Syuu`` before the ``-U``. Dry-running the ``-U`` on
+    the root as it was reads a soname bump as broken: the seed's new libssl
+    against every package the upgrade was about to replace (2026-12-18)."""
+    pol, seed, host = _stale_root(tmp_path, {
+        "ssl": _SSL4, "fetcher": ("2-1", {"depends": ["libssl.so=4-64"]})})
+    bs.check_install_set(pol, [seed], host_sync_dir=host)
+    local = pol.chroot_dir / "root/var/lib/pacman/local"
+    assert sorted(p.name for p in local.iterdir()) == [
+        "ALPM_DB_VERSION", "fetcher-1-1", "ssl-1-1"]  # the root is only read
+
+
+@_needs_pacman
+def test_check_install_set_drops_what_the_upgrade_replaces(tmp_path):
+    """``fetcher`` is replaced, so its old libssl dependency goes with it."""
+    pol, seed, host = _stale_root(tmp_path, {
+        "ssl": _SSL4,
+        "fetcher2": ("1-1", {"replaces": ["fetcher"], "conflicts": ["fetcher"],
+                             "depends": ["libssl.so=4-64"]})})
+    bs.check_install_set(pol, [seed], host_sync_dir=host)
+
+
+@_needs_pacman
+def test_check_install_set_still_refuses_after_the_upgrade(tmp_path):
+    """Nothing in the upgraded root or the repos has the seed's dependency."""
+    pol, seed, host = _stale_root(tmp_path, {
+        "ssl": ("2-1", {"provides": ["libssl.so=3-64"]})})
+    with pytest.raises(bs.SandboxUnavailable, match="libssl.so=4-64"):
+        bs.check_install_set(pol, [seed], host_sync_dir=host)
+
+
+@_needs_pacman
+def test_check_install_set_without_update_checks_the_root_as_it_is(tmp_path):
+    """``sandbox_update = false`` passes no ``-u``: the breakage is real."""
+    pol, seed, host = _stale_root(tmp_path, {
+        "ssl": _SSL4, "fetcher": ("2-1", {"depends": ["libssl.so=4-64"]})},
+        update=False)
+    with pytest.raises(bs.SandboxUnavailable, match="required by fetcher"):
+        bs.check_install_set(pol, [seed], host_sync_dir=host)
+
+
+@_needs_pacman
+def test_check_install_set_prefers_the_newer_sync_db(tmp_path):
+    """The base is updated once per run (4.0.1-F9), so its sync DBs can be newer
+    than the host's. Forecasting from the host's would downgrade the container
+    on paper and refuse a set the build installs."""
+    pol, seed, host = _stale_root(tmp_path, {
+        "ssl": _SSL4, "fetcher": ("2-1", {"depends": ["libssl.so=4-64"]})})
+    root_sync = pol.chroot_dir / "root/var/lib/pacman/sync"
+    root_sync.mkdir()
+    (host / "core.db").rename(root_sync / "core.db")
+    with tarfile.open(host / "core.db", "w:gz") as tar:
+        _tar_add(tar, "ssl-1-1/desc", _desc("ssl", "1-1", provides=["libssl.so=3-64"]))
+    os.utime(host / "core.db", (1, 1))
+    bs.check_install_set(pol, [seed], host_sync_dir=host)
+
+
+def test_update_root_upgrades_the_base_once_per_run(tmp_path):
+    """``-u`` upgrades the working copy, which ``-c`` throws away, so a base
+    nobody updates costs every build the same growing upgrade (4.0.1-F9)."""
+    pol, root = _root_with_db(tmp_path)
+    with patch("sysforge.primitives.build_sandbox.run_privileged") as run:
+        bs.update_root(pol)
+        bs.update_root(pol)
+    run.assert_called_once()
+    # makechrootpkg copies the base under a shared lock on this same file.
+    assert run.call_args.args[0] == [
+        "flock", str(pol.chroot_dir / "root.lock"),
+        "arch-nspawn", str(root), "pacman", "-Syuu", "--noconfirm"]
+    assert run.call_args.kwargs["mutates"] is False  # the chroot, not the host
+
+
+def test_update_root_failure_warns_once_and_the_build_goes_on(tmp_path, capsys):
+    """``-u`` still updates the copy, so a mirror outage is not a refusal, and
+    the next package of the batch does not wait for it again."""
+    pol, _root = _root_with_db(tmp_path)
+    with patch("sysforge.primitives.build_sandbox.run_privileged",
+               side_effect=RuntimeError("mirror down")) as run:
+        bs.update_root(pol)
+        bs.update_root(pol)
+    run.assert_called_once()
+    out = capsys.readouterr()
+    assert (out.out + out.err).count("mirror down") == 1
+
+
+@pytest.mark.parametrize("failure", [None, RuntimeError("mirror down")])
+def test_chroot_upkeep_is_kept_off_the_package_s_clocks(tmp_path, monkeypatch, failure):
+    """It runs inside the first package's build, and counted as that package's
+    time in the phase table, the ETA and the learned ``build_seconds``."""
+    from sysforge.primitives import progress_hooks
+    from sysforge.ui import progress
+    clock = {"t": 0.0}
+    monkeypatch.setattr(progress, "_monotonic", lambda: clock["t"])
+    monkeypatch.setattr(bs.time, "monotonic_ns", lambda: int(clock["t"] * 1e9))
+    monkeypatch.setattr(progress_hooks, "_impl", progress)
+    pol, _root = _root_with_db(tmp_path)
+
+    def work(*_a, **_k):
+        clock["t"] += 13
+        if failure:
+            raise failure
+
+    before = progress.paused_seconds()
+    with patch("sysforge.primitives.build_sandbox.run_privileged", side_effect=work):
+        bs.update_root(pol)
+    assert progress.paused_seconds() - before == 13
+    assert [(r.name, r.duration_ms) for r in bs.take_upkeep()] == [
+        (bs.UPKEEP_PHASE, 13_000)]
+    assert bs.take_upkeep() == []  # taken once, by the first package only
+
+
+@pytest.mark.parametrize("off", [{"update": False}, {"enabled": False}])
+def test_update_root_is_a_noop_when_switched_off(tmp_path, off):
+    from dataclasses import replace
+    pol, _root = _root_with_db(tmp_path)
+    with patch("sysforge.primitives.build_sandbox.run_privileged") as run:
+        bs.update_root(replace(pol, **off))
+    run.assert_not_called()
+
+
+def test_seam_updates_the_base_after_the_repo_and_before_the_seed_check(tmp_path):
+    """The local repo's block and db must be in place for ``-Syuu`` to read, and
+    the check must judge the base the build will copy."""
+    pb, conf = _pkg_and_conf(tmp_path)
+    from dataclasses import replace
+    bs.set_policy(replace(_policy(tmp_path), local_repo=True))
+    events = []
+
+    def note(name, ret=None):
+        return lambda *a, **k: (events.append(name), ret)[1]
+
+    with patch("sysforge.primitives.local_repo.ensure_chroot_section"), \
+            patch("sysforge.primitives.local_repo.sync", side_effect=note("sync")), \
+            patch("sysforge.primitives.makepkg_invoke._sandbox_state_dir",
+                  return_value=tmp_path / "state"), \
+            patch.object(bs, "update_root", side_effect=note("update")), \
+            patch.object(bs, "check_install_set", side_effect=note("check")):
+        _invoke(pb, conf, {}, events=events)
+    assert events == ["sync", "update", "check", "build"]
 
 
 def test_check_install_set_that_cannot_run_warns_and_continues(tmp_path):
