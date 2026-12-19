@@ -162,7 +162,10 @@ canonical ordering.
   installs the stock suite, or builds it once under `repo_mode = "build_from_source"`. Recorded
   `pgo_llvm` and `bolt_llvm` labels must still read, as a build to replace, so an upgrade neither
   errors on old state nor loses the way back to stock; `state profiles` offers to clear the old
-  stores. Closes `4.0.0-B20`, whose code goes with it.
+  stores. `sysforge.toml [safety]` stays, with both its keys: the source-tree pre-flight also
+  covers the single-pass build and `fetch`/`update`/`build`. Only its saved-profile check goes
+  (`llvm_state`'s `pgo_profdata_mismatch`), with the sentence about it in the shipped comment.
+  Closes `4.0.0-B20`, whose code goes with it.
   *Priority: low · Effort: large · Bump: major* — it removes config keys and flags, so it can only
   ship in 5.0.0.
 
