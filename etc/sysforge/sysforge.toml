@@ -206,17 +206,20 @@ clone_timeout = 60
 # LLVM-toolchain package in scope before fetch / update / build / run
 # toolchain touch it.
 #
-# llvm_strict_toolchain — when true (default), `sysforge run toolchain`
-#   refuses to proceed on a dirty or diverged LLVM tree. Bypass per-run
-#   with --allow-dirty-llvm. PGO profdata version mismatches are never
-#   bypassable — building against stale profdata silently corrupts the
-#   output.
+# llvm_strict_toolchain — when true (default), `sysforge run toolchain` will
+#   not build LLVM from a dirty or diverged source tree, with or without PGO,
+#   unless you say so: at a terminal it asks (default no), and without one it
+#   refuses. --allow-dirty-llvm skips this for one run. A run that installs
+#   the repos' LLVM has no source tree to check, so this does not apply.
+#   For the deprecated PGO build only, a saved profile from another LLVM
+#   version is stopped the same way, whatever this setting or the flag says:
+#   building against a stale profile silently corrupts the output.
+#
 # llvm_preflight — when false, suppress the informational pre-flight
 #   table for fetch / update / build (--no-llvm-preflight does the same
-#   per run; --llvm-preflight shows it for one run when this is false). The
-#   toolchain stage
-#   always runs the pre-flight regardless of this setting (it's a safety
-#   gate, not just informational there).
+#   per run; --llvm-preflight shows it for one run when this is false).
+#   `run toolchain` ignores this setting: whenever it builds LLVM from source
+#   it runs the pre-flight, as a safety gate.
 llvm_strict_toolchain = true
 llvm_preflight        = true
 
