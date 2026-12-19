@@ -32,6 +32,11 @@ breaks a build. Builds that cannot be isolated stop
 with an error rather than quietly running unsandboxed, and `run toolchain` / `run kernel` are
 never sandboxed, since both build against the host they are upgrading.
 
+The first sandboxed build of a run also updates the chroot itself (`~/chroot/root`), so you don't
+have to. If that fails, for example because a mirror is down, sysforge warns and carries on: each
+build still updates its own copy. Set `sandbox_update = false` under `[security]` to turn both
+updates off.
+
 ---
 
 ## How dependencies resolve

@@ -70,6 +70,7 @@ Public API:
     devtools_slice(env) -> str
     slice_limits(policy, throttle, env) -> ctx
     missing_toolchain(policy, exports) -> dict
+    update_root(policy) -> None                    (once per run)
     provision_toolchain(policy, exports) -> None
     register_artifacts(paths) / install_args(pkgbuild, ..., exports, conf_path) / reset_session()
     check_install_set(policy, install_pkgs, sync_dbs) -> None  (raises SandboxUnavailable)
@@ -626,6 +627,40 @@ def provision_profile_data(policy: SandboxPolicy, exports: dict | None,
             ) from exc
 
 
+def update_root(policy: SandboxPolicy) -> None:
+    """Bring the chroot base up to date, once per run (4.0.1-F9).
+
+    makechrootpkg's ``-u`` upgrades the *working copy*, which ``-c`` reseeds
+    from the base for every build, so without this each build repeated every
+    upgrade since the base was made. ``-u`` stays: it covers what this run
+    publishes to the local repo after the base was updated, and it is what keeps
+    a build correct when this fails. Hence a failure only warns, and is not
+    retried for the next package.
+
+    Under an exclusive lock on the file makechrootpkg locks (shared) while it
+    copies the base; ``arch-nspawn`` itself takes no lock. ``-Syuu`` as ``-u``
+    runs it, so the base and the copy agree on downgrades too.
+    """
+    if not policy.enabled or not policy.update or not policy.chroot_dir:
+        return
+    chroot = _chroot_dir(policy)
+    root = chroot / "root"
+    if root in _session.updated_roots or not (root / "etc" / "pacman.conf").is_file():
+        return
+    _session.updated_roots.add(root)
+    _log.info(f"sandbox: updating the chroot base {root}")
+    try:
+        run_privileged(
+            ["flock", str(chroot / "root.lock"),
+             "arch-nspawn", str(root), "pacman", "-Syuu", "--noconfirm"],
+            tag="SANDBOX", operation="chroot base update",
+            mutates=False,  # the build chroot, not the host
+        )
+    except Exception as exc:
+        _log.warn(f"could not update the chroot base {root}: {exc}; each build "
+                  f"updates its own copy instead, which takes longer")
+
+
 def provision_toolchain(policy: SandboxPolicy, exports: dict | None,
                         conf_path=None) -> None:
     """Install the profile's toolchain into the chroot root, if it is absent.
@@ -1146,6 +1181,8 @@ def build_argv(
 @dataclass
 class _Session:
     artifacts: list[Path] = field(default_factory=list)
+    # Chroot bases :func:`update_root` has tried this run, failures included.
+    updated_roots: set[Path] = field(default_factory=set)
 
 
 _session = _Session()
@@ -1828,8 +1865,9 @@ def check_install_set(policy: SandboxPolicy, install_pkgs, *, sync_dbs=None,
     The build then fails on something unrelated-looking (``rustc`` on the host
     libLLVM, a C++ build on old headers), or worse, succeeds against the wrong
     dependency. This is the same transaction as a ``--print`` dry run, against
-    the chroot root's local DB and *fresh* sync DBs: the host's (its ``-Syu``
-    is what the working copy's ``-u`` will match) over the root's own, plus
+    the chroot root's local DB and *fresh* sync DBs: the newer of the host's and
+    the root's own (either may have synced last; pacman keeps the mirror's
+    timestamp on the file), which the working copy's ``-u`` will match, plus
     *sync_dbs* (``{repo: db file}``) for a repo the root has never synced.
 
     With ``policy.update`` the local DB is the root's as ``-u`` will leave it
@@ -1855,7 +1893,10 @@ def check_install_set(policy: SandboxPolicy, install_pkgs, *, sync_dbs=None,
         sources: dict = {}
         for src_dir in (root / "var" / "lib" / "pacman" / "sync", Path(host_sync_dir)):
             if src_dir.is_dir():
-                sources.update({f.name: f for f in src_dir.glob("*.db")})
+                for f in src_dir.glob("*.db"):
+                    held = sources.get(f.name)
+                    if held is None or f.stat().st_mtime >= held.stat().st_mtime:
+                        sources[f.name] = f
         for repo, db in (sync_dbs or {}).items():
             if Path(db).is_file():
                 sources[f"{repo}.db"] = Path(db)
@@ -1900,6 +1941,7 @@ def check_install_set(policy: SandboxPolicy, install_pkgs, *, sync_dbs=None,
 def reset_session() -> None:
     """Forget every registered artifact and any pending provenance."""
     _session.artifacts.clear()
+    _session.updated_roots.clear()
     clear_provenance()
 
 

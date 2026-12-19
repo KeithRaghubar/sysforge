@@ -78,7 +78,7 @@ beside it:
 | `atomic_write.replace_file` (`install`, `mv`, `rm` of the staged file) | stage + rename is atomic: the old file or the new one |
 | `fs_provision._run_priv` | provisioning is idempotent; the next run redoes it |
 | `provides_lookup` `pacman -Fy` | a files-database download |
-| `build_sandbox`: chroot `install`, `arch-nspawn … pacman -Syu` | the build chroot, not the host |
+| `build_sandbox`: chroot `install`, `arch-nspawn … pacman -Syu`/`-Syuu` | the build chroot, not the host |
 | `build_sandbox`: `systemctl set-property --runtime` (cap and reset) | runtime-only, reset after the build |
 | `build_sandbox` `pacman -Sw` | a download into the package cache |
 | `stage_sentinel.Recovery.argv(to_run=False)` (`display`, record validation) | built only to validate or print |

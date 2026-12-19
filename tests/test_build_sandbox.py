@@ -2237,6 +2237,80 @@ def test_check_install_set_without_update_checks_the_root_as_it_is(tmp_path):
         bs.check_install_set(pol, [seed], host_sync_dir=host)
 
 
+@_needs_pacman
+def test_check_install_set_prefers_the_newer_sync_db(tmp_path):
+    """The base is updated once per run (4.0.1-F9), so its sync DBs can be newer
+    than the host's. Forecasting from the host's would downgrade the container
+    on paper and refuse a set the build installs."""
+    pol, seed, host = _stale_root(tmp_path, {
+        "ssl": _SSL4, "fetcher": ("2-1", {"depends": ["libssl.so=4-64"]})})
+    root_sync = pol.chroot_dir / "root/var/lib/pacman/sync"
+    root_sync.mkdir()
+    (host / "core.db").rename(root_sync / "core.db")
+    with tarfile.open(host / "core.db", "w:gz") as tar:
+        _tar_add(tar, "ssl-1-1/desc", _desc("ssl", "1-1", provides=["libssl.so=3-64"]))
+    os.utime(host / "core.db", (1, 1))
+    bs.check_install_set(pol, [seed], host_sync_dir=host)
+
+
+def test_update_root_upgrades_the_base_once_per_run(tmp_path):
+    """``-u`` upgrades the working copy, which ``-c`` throws away, so a base
+    nobody updates costs every build the same growing upgrade (4.0.1-F9)."""
+    pol, root = _root_with_db(tmp_path)
+    with patch("sysforge.primitives.build_sandbox.run_privileged") as run:
+        bs.update_root(pol)
+        bs.update_root(pol)
+    run.assert_called_once()
+    # makechrootpkg copies the base under a shared lock on this same file.
+    assert run.call_args.args[0] == [
+        "flock", str(pol.chroot_dir / "root.lock"),
+        "arch-nspawn", str(root), "pacman", "-Syuu", "--noconfirm"]
+    assert run.call_args.kwargs["mutates"] is False  # the chroot, not the host
+
+
+def test_update_root_failure_warns_once_and_the_build_goes_on(tmp_path, capsys):
+    """``-u`` still updates the copy, so a mirror outage is not a refusal, and
+    the next package of the batch does not wait for it again."""
+    pol, _root = _root_with_db(tmp_path)
+    with patch("sysforge.primitives.build_sandbox.run_privileged",
+               side_effect=RuntimeError("mirror down")) as run:
+        bs.update_root(pol)
+        bs.update_root(pol)
+    run.assert_called_once()
+    out = capsys.readouterr()
+    assert (out.out + out.err).count("mirror down") == 1
+
+
+@pytest.mark.parametrize("off", [{"update": False}, {"enabled": False}])
+def test_update_root_is_a_noop_when_switched_off(tmp_path, off):
+    from dataclasses import replace
+    pol, _root = _root_with_db(tmp_path)
+    with patch("sysforge.primitives.build_sandbox.run_privileged") as run:
+        bs.update_root(replace(pol, **off))
+    run.assert_not_called()
+
+
+def test_seam_updates_the_base_after_the_repo_and_before_the_seed_check(tmp_path):
+    """The local repo's block and db must be in place for ``-Syuu`` to read, and
+    the check must judge the base the build will copy."""
+    pb, conf = _pkg_and_conf(tmp_path)
+    from dataclasses import replace
+    bs.set_policy(replace(_policy(tmp_path), local_repo=True))
+    events = []
+
+    def note(name, ret=None):
+        return lambda *a, **k: (events.append(name), ret)[1]
+
+    with patch("sysforge.primitives.local_repo.ensure_chroot_section"), \
+            patch("sysforge.primitives.local_repo.sync", side_effect=note("sync")), \
+            patch("sysforge.primitives.makepkg_invoke._sandbox_state_dir",
+                  return_value=tmp_path / "state"), \
+            patch.object(bs, "update_root", side_effect=note("update")), \
+            patch.object(bs, "check_install_set", side_effect=note("check")):
+        _invoke(pb, conf, {}, events=events)
+    assert events == ["sync", "update", "check", "build"]
+
+
 def test_check_install_set_that_cannot_run_warns_and_continues(tmp_path):
     """No verdict is not a refusal: the check guards a makechrootpkg quirk, it
     is not part of the isolation boundary."""

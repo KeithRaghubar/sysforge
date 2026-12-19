@@ -32,10 +32,15 @@ fi
 sudo sed -i 's/^sandbox_builds = false$/sandbox_builds = true/' "$conf"
 grep -q '^sandbox_builds = true$' "$conf" || fail "could not turn sandbox_builds on"
 
-step "a package with no unusual dependencies"
+# How often the chroot base, not a build's copy of it, was updated (4.0.1-F9).
+base_updates() { sudo grep -c 'starting full system upgrade' ~/chroot/root/var/log/pacman.log || true; }
+
+step "a package with no unusual dependencies, after the chroot base is updated"
 dir=$(stage_pkg e2e-hello)
+before=$(base_updates)
 sysforge build "$dir" -si </dev/null
 assert_sandboxed e2e-hello "$dir"
+(( $(base_updates) == before + 1 )) || fail "the chroot base was updated $(( $(base_updates) - before )) times, not once"
 # The chroot has the repo gcc, as this system does: recorded as a host build's.
 [[ $(state_get e2e-hello toolchain_fingerprint) != sandbox* ]] \
     || fail "the same gcc in the chroot is recorded as another: $(state_get e2e-hello toolchain_fingerprint)"
