@@ -73,7 +73,7 @@ def make_cfg(**kwargs) -> BootstrapConfig:
         parallel_downloads=5,
         mirror_countries=[],
         mirror_protocol="https",
-        mirror_age=12,
+        mirror_latest=12,
     )
     defaults.update(kwargs)
     return BootstrapConfig(**defaults)

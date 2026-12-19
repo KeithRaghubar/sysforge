@@ -100,10 +100,10 @@ root_fs = "ext4"
 # protocol — only mirrors reachable over this protocol (reflector --protocol)
 protocol = "https"
 
-# age — how many mirrors to keep: the N most recently synchronized ones, which
-#   are then sorted by download speed (reflector --latest). Despite the name,
-#   it is a count, not a number of hours.
-age      = 12
+# latest — how many mirrors to keep: the N most recently synchronized ones,
+#   which are then sorted by download speed (reflector --latest). Called `age`
+#   before 4.1.0; the old name still works, with a warning, until 5.0.0.
+latest   = 12
 
 
 # =============================================================================

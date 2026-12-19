@@ -36,7 +36,7 @@ bootstrap.toml optional fields:
   [system] root_password       string  root password set via chpasswd (prompted if absent)
   [mirror] countries           list    reflector --country values
   [mirror] protocol            string  reflector --protocol (default: "https")
-  [mirror] age                 int     reflector --latest N (default: 12)
+  [mirror] latest              int     reflector --latest N (default: 12)
   [desktop] environment        string  desktop package group to install (gnome | kde
                                        | xfce | mate | cinnamon | lxqt | budgie | cosmic);
                                        interactive prompt when unset on a TTY
@@ -151,7 +151,7 @@ def _run_reflector(cfg: BootstrapConfig) -> None:
         return
 
     cmd = ["reflector", "--protocol", cfg.mirror_protocol,
-           "--latest", str(cfg.mirror_age),
+           "--latest", str(cfg.mirror_latest),
            "--sort", "rate",
            "--save", "/etc/pacman.d/mirrorlist"]
 
