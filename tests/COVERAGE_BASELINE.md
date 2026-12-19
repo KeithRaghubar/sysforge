@@ -1,6 +1,6 @@
 # Coverage baseline (ratchet floor)
 
-Re-seeded 2026-10-20 from `make coverage`.
+Re-seeded 2026-12-19 from `make coverage`.
 
 The **soft ratchet floor** for the suite. `make coverage-ratchet` runs the
 instrumented suite and compares the current TOTAL against the **TOTAL** row
@@ -17,31 +17,31 @@ historically thin modules, not additional gates.
 Regenerate the report with `make coverage` (layers `pytest-cov` via a
 `uv run --no-sync` overlay; branch coverage on; writes `coverage.json`).
 
-Suite at baseline: **7084 tests passing**, total **91.2%**.
+Suite at baseline: **8229 tests passing**, total **91.5%**.
 
 | Scope | Coverage |
 |---|---|
-| **TOTAL** | **91.2%** |
-| `sysforge/cli.py` | 92.6% |
-| `sysforge/update.py` | 88.1% |
-| `sysforge/build_core.py` | 91.3% |
-| `sysforge/doctor.py` | 89.5% |
-| `sysforge/build/makepkg_wrapper.py` | 84.0% |
-| `sysforge/primitives/aur.py` | 96.8% |
-| `sysforge/primitives/profile.py` | 95.1% |
+| **TOTAL** | **91.5%** |
+| `sysforge/cli.py` | 89.8% |
+| `sysforge/update.py` | 88.6% |
+| `sysforge/build_core.py` | 94.0% |
+| `sysforge/doctor.py` | 90.6% |
+| `sysforge/build/makepkg_wrapper.py` | 87.0% |
+| `sysforge/primitives/aur.py` | 96.2% |
+| `sysforge/primitives/profile.py` | 95.4% |
 | `sysforge/primitives/resource_guard.py` | 100.0% |
-| `sysforge/primitives/auto_repair.py` | 94.8% |
-| `sysforge/pipeline/stages/kernel/stage.py` | 96.4% |
-| `sysforge/pipeline/stages/toolchain/stage.py` | 88.5% |
-| `sysforge/pipeline/stages/packages.py` | 92.5% |
+| `sysforge/primitives/auto_repair.py` | 95.5% |
+| `sysforge/pipeline/stages/kernel/stage.py` | 96.6% |
+| `sysforge/pipeline/stages/toolchain/stage.py` | 89.5% |
+| `sysforge/pipeline/stages/packages.py` | 92.6% |
 | `sysforge/primitives/snapshot.py` | 99.2% |
-| `sysforge/packages_cmd.py` | 93.3% |
-| `sysforge/pipeline/stages/reconfigure.py` | 81.9% |
+| `sysforge/packages_cmd.py` | 93.2% |
+| `sysforge/pipeline/stages/reconfigure.py` | 82.0% |
 | `sysforge/verbs/artifact.py` | 95.2% |
 | `sysforge/primitives/dep_analysis.py` | 81.9% |
 | `sysforge/pipeline/stages/configure.py` | 90.2% |
 | `sysforge/primitives/makepkg_pgo.py` | 99.4% |
-| `sysforge/pipeline/stages/toolchain/pkgbuilds.py` | 88.1% |
+| `sysforge/pipeline/stages/toolchain/pkgbuilds.py` | 88.5% |
 
 Notes:
 
