@@ -76,7 +76,13 @@ assert_sandboxed e2e-hello-git "$dir"
     || fail "the chroot's gcc is not recorded: $(state_get e2e-hello-git toolchain_fingerprint)"
 
 step "an AUR package"
-answer '\[a\]ccept' a -- sysforge build cbonsai -si
+shown=$(mktemp)
+answer '\[a\]ccept' a -- sysforge build cbonsai -si | tee "$shown"
+# This is an SSH session, where polkit wants a password for the sleep inhibitor:
+# the build goes on without it, and nothing asks on the terminal (4.0.1-B27).
+if grep -q 'AUTHENTICATING FOR' "$shown"; then
+    fail "polkit asked for a password during the build"
+fi
 assert_sandboxed cbonsai ~/src/cbonsai
 cbonsai -p >/dev/null
 

@@ -205,3 +205,7 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.0.1-B26` — a sandboxed build starts when the container's base is months behind the repos.** **Before:** before each sandboxed build, sysforge checks that the container can install your own packages it depends on. It checked against the container's base as it was last updated, though the build updates its copy first. Once Arch moved openssl from 3 to 4, a build that needed one of your packages linked to openssl was refused with `installing openssl (4.1.1-1) breaks dependency 'libcrypto.so=3-64' required by …`, naming packages the update was about to replace. **Now:** the check counts that update in. With `sandbox_update = false` nothing is updated, so it still checks the base as it is.
+
+---
+
+- **`4.0.1-B27` — over SSH, a long command no longer asks for a password to keep the machine awake.** **Before:** `build`, `update`, `bench` and the build stages of `run` take a lock that stops the machine from suspending (`4.0.0-F1`). Outside the desktop session, polkit asked for an administrator's password for it on the terminal, over sysforge's own prompts and reading the keys typed for them, so a build could wait at a review prompt that did not answer. **Now:** the command never asks. Where the lock needs a password it runs without one, as documented, and the machine may suspend while it works.
