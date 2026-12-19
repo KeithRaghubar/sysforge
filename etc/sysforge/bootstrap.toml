@@ -1,13 +1,19 @@
 # =============================================================================
 # bootstrap.toml — SysForge bootstrap configuration
 #
-# Everything down to line 25 ("END OF HEADER") is documentation;
+# Everything down to line 31 ("END OF HEADER") is documentation;
 # the settings themselves start below it.
 #
 # Used by the bootstrap pipeline stages (install, hardware, configure).
-# Edit this file before running sysforge run pipeline from a live
-# Arch install environment. Inert outside `sysforge run pipeline` — on an
-# already-installed system this file is never read.
+# The package installs this file as /usr/share/sysforge/bootstrap.toml.example:
+# copy it to /etc/sysforge/bootstrap.toml and edit it there before running
+# `sysforge run pipeline` from a live Arch install environment.
+#
+# Four keys are REQUIRED and have no default, so uncomment and set them all:
+# [partition] device, and [system] hostname, locale and timezone.
+#
+# Inert outside `sysforge run pipeline` — on an already-installed system this
+# file is never read.
 #
 # Run with a custom state dir so pipeline state persists into the installed
 # system:
@@ -33,7 +39,8 @@ target = "/mnt"
 # =============================================================================
 
 [partition]
-# Block device to partition. CAUTION: all data will be destroyed.
+# device — REQUIRED. Block device to partition. CAUTION: all data on it will be
+#   destroyed. The value shown is an example, not a default.
 #device = "/dev/sda"
 
 # EFI System Partition size in MiB. 1024 MiB leaves room for a custom kernel
@@ -50,9 +57,13 @@ root_fs = "ext4"
 # =============================================================================
 
 [system]
+# REQUIRED: the run stops if any of these three is unset. The values shown are
+# examples, not defaults. timezone is a name under /usr/share/zoneinfo.
 #hostname   = "archlinux"
 #locale     = "en_US.UTF-8"
 #timezone   = "UTC"
+
+# Console keymap (default: "us")
 #keymap     = "us"
 
 # Default login shell: "bash" (default) | "zsh"
@@ -89,7 +100,9 @@ root_fs = "ext4"
 # protocol — only mirrors reachable over this protocol (reflector --protocol)
 protocol = "https"
 
-# age — only mirrors synchronized within the last N HOURS (reflector --age)
+# age — how many mirrors to keep: the N most recently synchronized ones, which
+#   are then sorted by download speed (reflector --latest). Despite the name,
+#   it is a count, not a number of hours.
 age      = 12
 
 

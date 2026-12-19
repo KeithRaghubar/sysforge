@@ -89,7 +89,7 @@
 #   per run.
 #system_upgrade = false
 #
-# review: PKGBUILD review gate, run before building a package whose source
+# review — PKGBUILD review gate, run before building a package whose source
 #   changed since the last build you accepted.
 #     true     (default) at a terminal, show the change and ask
 #              (view/accept/skip/abort); with no terminal (a timer, cron, a
@@ -105,7 +105,7 @@
 #   --review / --no-review override per run.
 #review = true
 #
-# review_trusted_sources: source types the gate accepts without asking (logged
+# review_trusted_sources — source types the gate accepts without asking (logged
 #   at -v). Default ["repo"]: Arch's own packaging repos, maintained by the
 #   same people who publish the binary packages you already install. Valid:
 #   "repo", "aur", "git", "local". [] reviews everything.

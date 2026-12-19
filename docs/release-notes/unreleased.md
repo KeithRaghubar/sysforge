@@ -70,6 +70,10 @@ https://keepachangelog.com/en/1.1.0/
 
 - **`4.0.1-F9` — the sandbox's chroot is kept up to date.** **Before:** sysforge updated only the copy of the chroot that each build uses and then throws away, never the chroot itself (`<sandbox_chroot_dir>/root`). Every sandboxed build repeated all the updates since the chroot was last updated, so builds got slower as it aged. **Now:** the first sandboxed build of a run updates the chroot, and later builds start from that. The time it takes is listed on its own, not as part of the first package's build. If the update fails, sysforge warns and builds anyway, each build updating its own copy as before. `sandbox_update = false` turns both off.
 
+---
+
+- **`4.0.1-F10` — a `lib32` profile and an example rule build 32-bit packages with gcc.** **Before:** with `[defaults] toolchain = "llvm"`, `lib32-*` packages were built with clang, which breaks many 32-bit builds, and the shipped `profiles.toml` did not show how to exempt them. **Now:** `profiles.toml` ships `[profiles.lib32]` (the `hardened` flags, always with gcc) and a commented-out `[[rules]]` example that applies it to every `lib32-*` package. Nothing changes until you uncomment the rule.
+
 ## Changed
 
 - **`3.5.0-DEV29` — the build sandbox is tested end to end, in the VM.** **Before:** no end-to-end scenario turned `[security] sandbox_builds` on, because a container cannot start the sandbox, so its bugs showed up only in use. **Now:** `make vm-e2e` runs the new `48-sandbox` scenario in the test VM: a plain build, one that needs another sysforge build from the local repo, a `-git` build and an AUR build, each checked to come from the chroot. `make release-vm-stable` includes it, and it found `4.0.1-B21` and `4.0.1-B22`.
@@ -97,6 +101,10 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.0.1-DEV9` — `make vm-e2e` runs in a VM that already has sysforge installed.** **Before:** the run installs `sysforge-git` built from `HEAD`, and with the stable `sysforge` package in the VM, pacman's question about removing it was answered no, so the run stopped with "unresolvable package conflicts" before the first scenario. **Now:** the run first removes either flavor from the VM, with `/etc/sysforge`, `/var/lib/sysforge` and `/var/cache/sysforge`, so the scenarios start from a fresh install and not an older version's leftovers (`tools/vm/reset-sysforge.sh`).
+
+---
+
+- **`4.0.1-DOC2` — the comments in the shipped config files match what sysforge does.** **Before:** some were wrong or left things out. `bootstrap.toml` showed `device`, `hostname`, `locale` and `timezone` as if they were defaults, though the run stops without them, and described `[mirror] age` as a number of hours. `profiles.toml` said `BUILDDIR` works in `[defaults]`, where it is ignored. `toolchain.toml` showed a full `[packages] lib32` list as the default, which is empty, and said the stage builds a custom GCC. **Now:** `bootstrap.toml` marks the four required keys, says where to copy the file from, and describes `age` as what it is, the number of most recently synchronized mirrors to keep. `profiles.toml` lists the three keys `[defaults]` takes, and documents `CC_LD`, `CXX_LD`, `[package_compiler_overrides]` and what happens to a key sysforge does not know. `toolchain.toml` gives the real `lib32` default and describes the stage as it works now.
 
 ## Deprecated
 

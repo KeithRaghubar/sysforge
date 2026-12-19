@@ -60,7 +60,7 @@ clone_timeout = 60
 # applied by the source-sync scheduler. All three keys have safe defaults;
 # uncomment to tune for a slow or rate-limit-sensitive connection.
 #
-# enabled: false = never contact the AUR. No clones, no RPC lookups, no
+# enabled — false = never contact the AUR. No clones, no RPC lookups, no
 #   package-list download. Packages tracked with source = "aur" are reported as
 #   skipped (AUR disabled), not failed. Repo and local packages are unaffected.
 #enabled = true

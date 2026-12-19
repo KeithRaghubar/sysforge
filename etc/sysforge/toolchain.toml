@@ -1,13 +1,12 @@
 # =============================================================================
-# toolchain.toml — custom LLVM or GCC toolchain build (stage 5 / sysforge run toolchain)
+# toolchain.toml — the build compiler (stage 5 / sysforge run toolchain)
 #
-# Everything down to line 28 ("END OF HEADER") is documentation;
+# Everything down to line 27 ("END OF HEADER") is documentation;
 # the settings themselves start below it.
 #
-# This stage is opt-in. Building a custom toolchain is a deliberate choice;
-# most users should leave this disabled and rely on the system compiler.
-# Set enabled = true and configure the fields below to build and install a
-# custom compiler before the packages and kernel stages run.
+# This stage is opt-in; most users should leave it disabled and rely on the
+# system compiler. Set enabled = true and choose `compiler` below to register
+# gcc, or to install LLVM, before the packages and kernel stages run.
 #
 # When `compiler` is unset, sysforge defaults to "gcc" — the toolchain
 # stage is **register-only** for GCC: it writes the system /usr/bin/gcc
@@ -131,12 +130,12 @@ drift_detect = "fingerprint"
 #                          you to rebuild manually (`sysforge build <pkgs>`).
 #rebuild_soname_consumers = "prompt"
 
-# reuse_unchanged — DEPRECATED with the PGO build. Opt-in input-fingerprint reuse for the multi-package PGO
-#   build (Pass 4 only). When true (or with --reuse-built), a Pass-4 package
-#   whose inputs are unchanged — PKGBUILD content, source commit, profdata,
-#   resolved flags, compiler identity, and installed build-dep versions — and
-#   whose built artifact is still on disk is NOT rebuilt; the cached artifact
-#   is reused. This lets a rerun after a late package failure (e.g.
+# reuse_unchanged — DEPRECATED with the PGO build. Opt-in input-fingerprint
+#   reuse for the multi-package PGO build (Pass 4 only). When true (or with
+#   --reuse-built), a Pass-4 package whose inputs are unchanged — PKGBUILD
+#   content, source commit, profdata, resolved flags, compiler identity, and
+#   installed build-dep versions — and whose built artifact is still on disk is
+#   NOT rebuilt; the cached artifact is reused. This lets a rerun after a late package failure (e.g.
 #   spirv-llvm-translator) skip re-optimizing the identical llvm/llvm-libs.
 #   Any input change, config edit, or missing artifact forces a rebuild — it
 #   never reuses a stale build. Off by default (a fresh 4-pass build always
@@ -144,8 +143,9 @@ drift_detect = "fingerprint"
 #   --no-reuse-built rebuilds everything for one run when this is true.
 #reuse_unchanged = false
 
-# reuse_dep_match — DEPRECATED with the PGO build. How reuse_unchanged compares the installed build
-#   dependencies of a Pass-4 package with the ones its cached build saw.
+# reuse_dep_match — DEPRECATED with the PGO build. How reuse_unchanged compares
+#   the installed build dependencies of a Pass-4 package with the ones its
+#   cached build saw.
 #   "strict" (default) — each dependency's exact version (pkgver-pkgrel), so
 #              any repo rebuild of, e.g., libffi or xz rebuilds llvm.
 #   "loose"    — a library dependency is compared by the shared-library
@@ -158,7 +158,8 @@ drift_detect = "fingerprint"
 #   Changing this setting rebuilds Pass 4 once, like any edit to this file.
 #reuse_dep_match = "strict"
 
-# build_docs — DEPRECATED with the PGO build. Build the man pages (Sphinx) in the PGO build's final pass.
+# build_docs — DEPRECATED with the PGO build. Build the man pages (Sphinx) in
+#   the PGO build's final pass.
 #   Off by default: the installed clang, llvm, lld, lldb and polly packages
 #   then carry no man pages (`man clang` finds nothing; `--help` still works).
 #   On costs a Sphinx run in that pass. The intermediate passes (1 to 3) never
@@ -233,17 +234,23 @@ enabled = false
 #
 # The [packages] section only applies to compiler = "llvm" (the GCC path is
 # register-only — no build, no package list).
+# pgo and non_pgo are shown at their defaults.
 #
 [packages]
 #pgo     = ["llvm", "llvm-libs"]
 #non_pgo = ["clang", "lld", "polly", "compiler-rt", "openmp", "spirv-llvm-translator"]
+
+# lib32 — default: [] (none). The value shown is the full lib32 suite, for
+#   opting in. Leave it unset normally: `sysforge update` and pacman already
+#   keep the lib32 LLVM packages current, and they gain nothing from being
+#   built here.
 #lib32   = ["lib32-llvm", "lib32-llvm-libs", "lib32-clang", "lib32-spirv-llvm-translator"]
 
-# training_corpus — DEPRECATED with the PGO build. Extra packages compiled by the instrumented stage1 clang
-#   during Pass 3 to enrich clang.profdata. "llvm" is the implicit base (the
-#   self-build always trains on LLVM); adding "mesa" broadens the corpus
-#   toward graphics/C-heavy codegen the LLVM self-compilation under-exercises,
-#   so the resulting clang is faster at compiling that style of code. Corpus
+# training_corpus — DEPRECATED with the PGO build. Extra packages compiled by
+#   the instrumented stage1 clang during Pass 3 to enrich clang.profdata.
+#   "llvm" is the implicit base (the self-build always trains on LLVM);
+#   adding "mesa" broadens the corpus toward graphics/C-heavy codegen the LLVM
+#   self-compilation under-exercises, so the resulting clang is faster at compiling that style of code. Corpus
 #   members are NEVER installed and never become -fprofile-use targets — the
 #   profile stays clang-keyed. Built with --nodeps, so each extra's
 #   makedepends must already be installed; a corpus build failure is
