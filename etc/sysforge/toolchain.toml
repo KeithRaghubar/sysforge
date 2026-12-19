@@ -135,12 +135,13 @@ drift_detect = "fingerprint"
 #   --reuse-built), a Pass-4 package whose inputs are unchanged — PKGBUILD
 #   content, source commit, profdata, resolved flags, compiler identity, and
 #   installed build-dep versions — and whose built artifact is still on disk is
-#   NOT rebuilt; the cached artifact is reused. This lets a rerun after a late package failure (e.g.
-#   spirv-llvm-translator) skip re-optimizing the identical llvm/llvm-libs.
-#   Any input change, config edit, or missing artifact forces a rebuild — it
-#   never reuses a stale build. Off by default (a fresh 4-pass build always
-#   rebuilds everything; --rebuild-profdata also bypasses the cache).
-#   --no-reuse-built rebuilds everything for one run when this is true.
+#   NOT rebuilt; the cached artifact is reused. This lets a rerun after a late
+#   package failure (e.g. spirv-llvm-translator) skip re-optimizing the
+#   identical llvm/llvm-libs. Any input change, config edit, or missing
+#   artifact forces a rebuild — it never reuses a stale build. Off by default
+#   (a fresh 4-pass build always rebuilds everything; --rebuild-profdata also
+#   bypasses the cache). --no-reuse-built rebuilds everything for one run when
+#   this is true.
 #reuse_unchanged = false
 
 # reuse_dep_match — DEPRECATED with the PGO build. How reuse_unchanged compares
@@ -248,14 +249,14 @@ enabled = false
 
 # training_corpus — DEPRECATED with the PGO build. Extra packages compiled by
 #   the instrumented stage1 clang during Pass 3 to enrich clang.profdata.
-#   "llvm" is the implicit base (the self-build always trains on LLVM);
-#   adding "mesa" broadens the corpus toward graphics/C-heavy codegen the LLVM
-#   self-compilation under-exercises, so the resulting clang is faster at compiling that style of code. Corpus
-#   members are NEVER installed and never become -fprofile-use targets — the
-#   profile stays clang-keyed. Built with --nodeps, so each extra's
-#   makedepends must already be installed; a corpus build failure is
-#   non-fatal (the run continues with LLVM-only data). Default ["llvm"]
-#   (self-build only). LLVM/PGO path only.
+#   "llvm" is the implicit base (the self-build always trains on LLVM); adding
+#   "mesa" broadens the corpus toward graphics/C-heavy codegen the LLVM
+#   self-compilation under-exercises, so the resulting clang is faster at
+#   compiling that style of code. Corpus members are NEVER installed and never
+#   become -fprofile-use targets — the profile stays clang-keyed. Built with
+#   --nodeps, so each extra's makedepends must already be installed; a corpus
+#   build failure is non-fatal (the run continues with LLVM-only data). Default
+#   ["llvm"] (self-build only). LLVM/PGO path only.
 #training_corpus = ["llvm", "mesa"]
 # ---------------------------------------------------------------------------
 
