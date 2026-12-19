@@ -193,3 +193,7 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.0.1-B25` — a build dependency whose version is computed in the PKGBUILD is installed.** **Before:** a dependency such as Arch `llvm`'s `"llvm-pgo-data>=${pkgver%%.*}"` was dropped without a message, because sysforge reads a PKGBUILD without running it and could not work out the version. The package was never installed, and `run toolchain` stopped right after `llvm`'s first stage with `A failure occurred in build()` and no reason. **Now:** the package is installed by name. The same goes for finding AUR dependencies, ordering a batch, and deciding whether a toolchain build can be reused.
+
+---
+
+- **`4.0.1-B26` — a sandboxed build starts when the container's base is months behind the repos.** **Before:** before each sandboxed build, sysforge checks that the container can install your own packages it depends on. It checked against the container's base as it was last updated, though the build updates its copy first. Once Arch moved openssl from 3 to 4, a build that needed one of your packages linked to openssl was refused with `installing openssl (4.1.1-1) breaks dependency 'libcrypto.so=3-64' required by …`, naming packages the update was about to replace. **Now:** the check counts that update in. With `sandbox_update = false` nothing is updated, so it still checks the base as it is.

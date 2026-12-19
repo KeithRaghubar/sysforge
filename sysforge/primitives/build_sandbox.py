@@ -1772,6 +1772,53 @@ def _last_per_pkgname(paths: list) -> list:
 _HOST_SYNC_DIR = Path("/var/lib/pacman/sync")
 
 
+def _overlay_update(pacman_argv: list, dbpath: Path) -> str | None:
+    """Make *dbpath*'s local DB what ``-Syuu`` will leave; a reason if it can't.
+
+    ``pacman -U`` takes no ``-u``, so the upgrade is forecast with a ``-Suu``
+    dry run and written over a private copy of the local DB: symlinks to the
+    root's own entries, except that an upgraded package's entry is its ``desc``
+    from the sync DB (the two share a format) and a replaced package has none.
+    """
+    res = run.probe([*pacman_argv, "-Suu", "--print", "--print-format", "%r %n %v"],
+                    timeout=120)
+    if res.returncode != 0:
+        return (res.stderr or "").strip() or f"pacman exit {res.returncode}"
+    sync = dbpath / "sync"
+    by_repo: dict = {}
+    for line in (res.stdout or "").splitlines():
+        parts = line.split()
+        if len(parts) == 3 and (sync / f"{parts[0]}.db").exists():
+            by_repo.setdefault(parts[0], {})[parts[1]] = f"{parts[1]}-{parts[2]}"
+    if not by_repo:
+        return None
+
+    new = dbpath / "upgraded"
+    new.mkdir()
+    for repo, entries in by_repo.items():
+        res = run.probe(["bsdtar", "-x", "-f", str(sync / f"{repo}.db"), "-C", str(new),
+                         *(f"{entry}/desc" for entry in entries.values())], timeout=120)
+        if res.returncode != 0:
+            return (res.stderr or "").strip() or f"bsdtar exit {res.returncode}"
+    gone = {name for entries in by_repo.values() for name in entries}
+    for entry in new.iterdir():
+        (entry / "files").touch()
+        _, _, replaces = (entry / "desc").read_text(
+            encoding="utf-8", errors="replace").partition("%REPLACES%\n")
+        gone.update(re.split(r"[<>=]", dep)[0]
+                    for dep in replaces.split("\n\n")[0].split())
+
+    local = dbpath / "local"
+    old = local.resolve()
+    local.unlink()
+    new.rename(local)
+    for entry in old.iterdir():
+        # <name>-<pkgver>-<pkgrel>; the version file beside them has no dashes.
+        if entry.name.rsplit("-", 2)[0] not in gone:
+            (local / entry.name).symlink_to(entry)
+    return None
+
+
 def check_install_set(policy: SandboxPolicy, install_pkgs, *, sync_dbs=None,
                       host_sync_dir: Path = _HOST_SYNC_DIR) -> None:
     """Refuse a ``-I`` set the container could not install, with pacman's reason.
@@ -1784,6 +1831,12 @@ def check_install_set(policy: SandboxPolicy, install_pkgs, *, sync_dbs=None,
     the chroot root's local DB and *fresh* sync DBs: the host's (its ``-Syu``
     is what the working copy's ``-u`` will match) over the root's own, plus
     *sync_dbs* (``{repo: db file}``) for a repo the root has never synced.
+
+    With ``policy.update`` the local DB is the root's as ``-u`` will leave it
+    (:func:`_overlay_update`), because makechrootpkg upgrades the copy before it
+    installs the set. Against the root as it was, a soname bump in between
+    (openssl 3 to 4) read as the set breaking packages the upgrade was about to
+    replace (4.0.1-B26).
 
     Only a pacman verdict refuses. A check that cannot run warns and the build
     goes ahead, as it did before the check existed.
@@ -1808,12 +1861,17 @@ def check_install_set(policy: SandboxPolicy, install_pkgs, *, sync_dbs=None,
                 sources[f"{repo}.db"] = Path(db)
         for name, src in sources.items():
             (sync / name).symlink_to(src.resolve())
+        pacman_argv = ["pacman", "--config", str(conf), "--root", str(root),
+                       "--dbpath", str(dbpath), "--noconfirm"]
         try:
-            res = run.probe(
-                ["pacman", "--config", str(conf), "--root", str(root),
-                 "--dbpath", str(dbpath), "--noconfirm",
-                 "-U", "--print", "--print-format", "%n", *pkgs],
-                timeout=120)
+            blocked = _overlay_update(pacman_argv, dbpath) if policy.update else None
+            if blocked:
+                _log.warn(f"sandbox: could not work out what updating the container "
+                          f"will change ({blocked}); building without checking the "
+                          f"packages seeded into it")
+                return
+            res = run.probe([*pacman_argv, "-U", "--print", "--print-format", "%n", *pkgs],
+                            timeout=120)
         except (OSError, subprocess.SubprocessError) as exc:
             _log.warn(f"sandbox: could not dry-run the packages seeded into the "
                       f"container ({exc}); building without the check")
