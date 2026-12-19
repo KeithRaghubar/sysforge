@@ -1,34 +1,6 @@
 # sysforge (unreleased)
 
-<!--
-Running accumulator for the next release. Every landing commit that COMPLETES a
-ROADMAP item appends its entry here (in the same commit that drops the item from
-ROADMAP.md), under the matching Keep a Changelog section — one of Added, Changed,
-Deprecated, Removed, Fixed, Security, in that order. An entry leads with its
-roadmap ID, in the same shape ROADMAP.md entries use:
-
-    - **`1.2.0-F35` — <title sentence>.** **Now:** <body>
-
-    ---
-
-    - **`1.2.0-F36` — …
-
-The title states the behaviour AFTER the change, never the defect (rewrite a
-bug's ROADMAP title). The body labels each part, so no sentence leaves the reader
-guessing whether it describes the old behaviour or the new one:
-
-    - **`1.2.0-B7` — <the behaviour now>.** **Before:** <what it did>. **Now:** <what it does>.
-
-`**Now:**` is required on every entry, `**Before:**` on every `B` entry (and on
-any other entry that replaces a behaviour); make check-standards enforces both.
-Entries are separated by a `---` rule and kept in ascending ID order within each
-section. Flag breaking changes with a **Breaking:** prefix opening the body, plus
-the migration path. At release time tools/release.sh (Phase 1) renames this file
-to vX.Y.Z.md, stamps the `# ` title with the version and date, and reseeds a fresh
-accumulator. Run the release-notes skill first to reconcile/lint the entries and
-finalize the one-line summary below (drop this comment). Keep a Changelog:
-https://keepachangelog.com/en/1.1.0/
--->
+Arch now ships a clang built with PGO, so sysforge's own PGO and BOLT build of the LLVM toolchain is deprecated and goes in 5.0.0: with `pgo` unset and no saved profile to reuse, `run toolchain` uses the repos' LLVM, and `pgo = false` replaces the LLVM packages sysforge built with the stock ones. `llvm` also builds from Arch's new PKGBUILD again. Long-running commands now keep the machine from suspending, the `[build]` throttle covers the heavy steps sysforge runs itself as well as makepkg, and the progress bar counts built and failed packages and shows how far a kernel build has got. The build sandbox updates its chroot once per run and finds your own packages without `PKGDEST`. Also: `bench package` times a package's build with the stock and the sysforge clang, more settings have a flag for one run, a `lib32` profile ships, and automatic repair of failed builds, which never ran before, now does.
 
 ## Added
 
@@ -48,11 +20,11 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
-- **`4.0.1-F1` — the build throttle applies to the whole sysforge process.** **Before:** `nice`, `ionice` and `cpu_quota` reached a child only through a prefix someone had added for it (makepkg's wrapper, the sandbox slice, the BOLT cycle's slice), so anything heavy sysforge ran itself, such as the toolchain's `llvm-profdata merge` of the Pass-3 profiles and the mesa profile merge, ran at full priority beside a niced, capped build. **Now:** `build`, `update` and `run packages`/`toolchain`/`kernel` put the `[build]` `nice`, `ionice` and `cpu_quota` on the sysforge process before they start, moving it into a transient `--user` scope for the CPU ceiling without restarting it, so every child inherits them: makepkg, the toolchain's own steps, and `sudo pacman` installs, which run slower under load. `jobs` and `mem_limit` stay per build, as does a profile's own differing value (a profile can make its builds nicer than the process, not less nice). A piece the process cannot take (no `busctl`, a refused move) warns and is applied per build as before, and `--no-throttle`/`--turbo` decide as before. `bench` and `run pipeline` keep the per-build throttle only.
+- **`4.0.1-F1` — the build throttle applies to the whole sysforge process.** **Before:** `nice`, `ionice` and `cpu_quota` reached a child only through a prefix someone had added for it (makepkg's wrapper, the sandbox slice), so anything heavy sysforge ran itself, such as the toolchain's `llvm-profdata merge` of the Pass-3 profiles and the mesa profile merge, ran at full priority beside a niced, capped build. **Now:** `build`, `update` and `run packages`/`toolchain`/`kernel` put the `[build]` `nice`, `ionice` and `cpu_quota` on the sysforge process before they start, moving it into a transient `--user` scope for the CPU ceiling without restarting it, so every child inherits them: makepkg, the toolchain's own steps, and `sudo pacman` installs, which run slower under load. `jobs` and `mem_limit` stay per build, as does a profile's own differing value (a profile can make its builds nicer than the process, not less nice). A piece the process cannot take (no `busctl`, a refused move) warns and is applied per build as before, and `--no-throttle`/`--turbo` decide as before. `bench` and `run pipeline` keep the per-build throttle only.
 
 ---
 
-- **`4.0.1-F2` — per-run flags for the config settings a run could not change.** **Before:** trying BOLT once meant editing `toolchain.toml` twice, building one package outside the sandbox meant editing `sysforge.toml`, and `[build] inhibit_sleep` and `[safety] llvm_preflight` could be turned off for one run but not back on. **Now:** each setting has a `--X`/`--no-X` pair that decides it for one run and wins over the config either way: `run toolchain --[no-]bolt` (`[bolt] enabled`), `--[no-]docs` (`build_docs`) and `--[no-]bench` (`[bench] after_build`); `build`/`update --[no-]sandbox` (`[security] sandbox_builds`, profiles' `sandbox_builds` included) and `--[no-]snapshot` (`[build] pre_build_snapshot`); the global `--inhibit-sleep` beside `--no-inhibit-sleep`, and `build`/`update`/`fetch --llvm-preflight` beside `--no-llvm-preflight`. The toolchain plan's `bolt:`, `docs:` and `after:` rows, the update plan's `sandbox:` posture and the sandbox log line name the flag when one decided. `--bolt` and `--docs` change the Pass-4 reuse fingerprint like the keys they stand for, so a `--bolt` build is never reused as a plain one. `--install-only` refuses `--[no-]bolt` and `--[no-]docs`, and `--bolt-only` refuses `--no-bolt` and `--[no-]docs`. `--bolt-only`'s refusal now suggests `--no-reuse-built --bolt`. Surface: new flags `--bolt`, `--no-bolt`, `--docs`, `--no-docs`, `--bench`, `--no-bench` on `run toolchain`; `--sandbox`, `--no-sandbox`, `--snapshot`, `--no-snapshot` on `build` and `update`; `--llvm-preflight` on `build`, `update` and `fetch`; global `--inhibit-sleep`. `--bolt` and `--docs`, with their `--no-` forms, are deprecated from the start: they only affect the PGO toolchain build, which `4.0.1-F7` deprecates, and go with it in 5.0.0. The other flags stay.
+- **`4.0.1-F2` — per-run flags for the config settings a run could not change.** **Before:** trying BOLT once meant editing `toolchain.toml` twice, building one package outside the sandbox meant editing `sysforge.toml`, and `[safety] llvm_preflight` could be turned off for one run but not back on. **Now:** each setting has a `--X`/`--no-X` pair that decides it for one run and wins over the config either way: `run toolchain --[no-]bolt` (`[bolt] enabled`), `--[no-]docs` (`build_docs`) and `--[no-]bench` (`[bench] after_build`); `build`/`update --[no-]sandbox` (`[security] sandbox_builds`, profiles' `sandbox_builds` included) and `--[no-]snapshot` (`[build] pre_build_snapshot`); the global `--inhibit-sleep` beside `--no-inhibit-sleep`, and `build`/`update`/`fetch --llvm-preflight` beside `--no-llvm-preflight`. The toolchain plan's `bolt:`, `docs:` and `after:` rows, the update plan's `sandbox:` posture and the sandbox log line name the flag when one decided. `--bolt` and `--docs` change the Pass-4 reuse fingerprint like the keys they stand for, so a `--bolt` build is never reused as a plain one. `--install-only` refuses `--[no-]bolt` and `--[no-]docs`, and `--bolt-only` refuses `--no-bolt` and `--[no-]docs`. Surface: new flags `--bolt`, `--no-bolt`, `--docs`, `--no-docs`, `--bench`, `--no-bench` on `run toolchain`; `--sandbox`, `--no-sandbox`, `--snapshot`, `--no-snapshot` on `build` and `update`; `--llvm-preflight` on `build`, `update` and `fetch`; global `--inhibit-sleep`. `--bolt` and `--docs`, with their `--no-` forms, are deprecated from the start: they only affect the PGO toolchain build, which `4.0.1-F7` deprecates, and go with it in 5.0.0. The other flags stay.
 
 ---
 
@@ -76,7 +48,7 @@ https://keepachangelog.com/en/1.1.0/
 
 ## Changed
 
-- **`3.5.0-DEV29` — the build sandbox is tested end to end, in the VM.** **Before:** no end-to-end scenario turned `[security] sandbox_builds` on, because a container cannot start the sandbox, so its bugs showed up only in use. **Now:** `make vm-e2e` runs the new `48-sandbox` scenario in the test VM: a plain build, one that needs another sysforge build from the local repo, a `-git` build and an AUR build, each checked to come from the chroot. `make release-vm-stable` includes it, and it found `4.0.1-B21` and `4.0.1-B22`.
+- **`3.5.0-DEV29` — the build sandbox is tested end to end, in the VM.** **Before:** no end-to-end scenario turned `[security] sandbox_builds` on, because a container cannot start the sandbox, so its bugs showed up only in use. **Now:** `make vm-e2e` runs the new `48-sandbox` scenario in the test VM: a plain build, one that needs another sysforge build from the local repo, a `-git` build and an AUR build, each checked to come from the chroot. `make release-vm-stable` includes it, and it found `4.0.1-B21` and `4.0.1-B22`. The run first removes any sysforge already in the VM, with its config, state and cache, so the scenarios start from a fresh install (`4.0.1-DEV9`).
 
 ---
 
@@ -97,10 +69,6 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.0.1-DEV8` — the bump evidence names the line the entry is on.** **Before:** `derive_bump` deleted the accumulator's instruction comment before counting lines, so the evidence that `--require-bump` and `tools/release.sh` print cited a line about 28 too early (`## Added, line 7` for an entry on line 35). **Now:** the comment is blanked line for line, so the cited line is the entry's line in the file.
-
----
-
-- **`4.0.1-DEV9` — `make vm-e2e` runs in a VM that already has sysforge installed.** **Before:** the run installs `sysforge-git` built from `HEAD`, and with the stable `sysforge` package in the VM, pacman's question about removing it was answered no, so the run stopped with "unresolvable package conflicts" before the first scenario. **Now:** the run first removes either flavor from the VM, with `/etc/sysforge`, `/var/lib/sysforge` and `/var/cache/sysforge`, so the scenarios start from a fresh install and not an older version's leftovers (`tools/vm/reset-sysforge.sh`).
 
 ---
 
@@ -152,7 +120,7 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
-- **`4.0.1-B6` — `run toolchain --no-reuse-built` rebuilds everything for one run.** **Before:** `--reuse-built` could only turn Pass-4 build reuse on, so with `reuse_unchanged = true` in `toolchain.toml` the only way to rebuild the optimized LLVM for one run was to edit the config and change it back, or pass `--rebuild-profdata`, which also reruns the three training passes. Its help called the reused builds Pass-3 packages, and `--bolt-only`'s help said it runs even with `[bolt] enabled = false`, which a finished run makes untrue since `4.0.1-B5`. **Now:** the new `--no-reuse-built` flag rebuilds every Pass-4 package this run whatever `reuse_unchanged` says, and the build plan's `reuse:` row names it. Both help texts describe what the flags do. `--no-reuse-built` is deprecated from the start: it only affects the PGO toolchain build, which `4.0.1-F7` deprecates, and goes with it in 5.0.0.
+- **`4.0.1-B6` — `run toolchain --no-reuse-built` rebuilds everything for one run.** **Before:** `--reuse-built` could only turn Pass-4 build reuse on, so with `reuse_unchanged = true` in `toolchain.toml` the only way to rebuild the optimized LLVM for one run was to edit the config and change it back, or pass `--rebuild-profdata`, which also reruns the three training passes. Its help called the reused builds Pass-3 packages. **Now:** the new `--no-reuse-built` flag rebuilds every Pass-4 package this run whatever `reuse_unchanged` says, and the build plan's `reuse:` row names it. The help for `--reuse-built` names the right pass, and `--bolt-only`'s says what it needs from the last run. `--no-reuse-built` is deprecated from the start: it only affects the PGO toolchain build, which `4.0.1-F7` deprecates, and goes with it in 5.0.0.
 
 ---
 
@@ -160,7 +128,7 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
-- **`4.0.1-B9` — `run toolchain`'s summary says whether BOLT applied, and BOLT refuses a build that repackaging would rebuild.** **Before:** BOLT's result was logged only when it ran, often an hour before the run ended, and the closing summary did not mention it. `--bolt-only`, and BOLT on a run that reused the optimized build, checked only that the compiler the build was made with still existed. When the profile is reused, that compiler is your installed clang, and installing the new toolchain replaces its headers, so the build was out of date: repackaging it would have recompiled all of LLVM with the new compiler, as in `4.0.1-B5`. A run that reused packages a previous run had already BOLTed did not recognize them (it looked for the record on `clang`, while BOLT records `clang-libs`, the package holding the library), so it checked the build again. **Now:** the summary has a `BOLT:` line: rewritten, already applied, or skipped with the reason. Before BOLT starts, ninja is asked whether repackaging would recompile anything (the steps every LLVM build reruns each time, such as the runtimes sub-builds, do not count). If it would, BOLT is refused with the first changed file and a pointer to `run toolchain --no-reuse-built` with `[bolt]` on. Reused BOLT output is recognized from any package of the `llvm` build.
+- **`4.0.1-B9` — `run toolchain`'s summary says whether BOLT applied, and BOLT refuses a build that repackaging would rebuild.** **Before:** BOLT's result was logged only when it ran, often an hour before the run ended, and the closing summary did not mention it. `--bolt-only` did not check whether the build was still up to date. When the profile is reused, the compiler the build was made with is your installed clang, and installing the new toolchain replaces its headers, so the build was out of date: repackaging it would have recompiled all of LLVM with the new compiler, as in `4.0.1-B5`. **Now:** the summary has a `BOLT:` line: rewritten, already applied, or skipped with the reason. Before BOLT starts, ninja is asked whether repackaging would recompile anything (the steps every LLVM build reruns each time, such as the runtimes sub-builds, do not count). If it would, BOLT is refused with the first changed file and a pointer to `run toolchain --no-reuse-built --bolt`.
 
 ---
 
@@ -208,7 +176,7 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
-- **`4.0.1-B24` — `llvm` builds from Arch's new PKGBUILD, and PGO training on it stops at the start.** **Before:** since 23.1.7-2, Arch's `llvm` PKGBUILD builds a small clang first and compiles the packaged llvm with it. `run toolchain`, and any build of `llvm` with target filtering on, failed right away with `injected cmake arg is not attached to a cmake command`. The target filter had also been put on that first clang instead of the packaged llvm. **Now:** the build starts, and the target filter and a reused PGO profile go to the packaged llvm. Training a new profile (a first PGO run, or `--rebuild-profdata`) cannot work on this PKGBUILD, because it ignores the instrumented compiler, so `run toolchain` says so before it deletes or builds anything. To continue, reuse a profile of the same LLVM major version, or set `pgo = false`: Arch's PKGBUILD and package now use a PGO profile of their own.
+- **`4.0.1-B24` — `llvm` builds from Arch's new PKGBUILD, and PGO training on it stops at the start.** **Before:** since 23.1.7-2, Arch's `llvm` PKGBUILD builds a small clang first and compiles the packaged llvm with it. `run toolchain`, and any build of `llvm` with target filtering on, failed right away with `injected cmake arg is not attached to a cmake command`. The target filter had also been put on that first clang instead of the packaged llvm. **Now:** the build starts, and the target filter and a reused PGO profile go to the packaged llvm. Training a new profile (`pgo = true` with no saved profile, or `--rebuild-profdata`) cannot work on this PKGBUILD, because it ignores the instrumented compiler, so `run toolchain` says so before it deletes or builds anything. To continue, reuse a profile of the same LLVM major version, or leave `pgo` unset or set it to `false` (`4.0.1-F7`): Arch's PKGBUILD and package now use a PGO profile of their own.
 
 ---
 
