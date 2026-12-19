@@ -29,3 +29,7 @@ accumulator. Run the release-notes skill first to reconcile/lint the entries and
 finalize the one-line summary below (drop this comment). Keep a Changelog:
 https://keepachangelog.com/en/1.1.0/
 -->
+
+## Fixed
+
+- **`4.1.0-B1` — the shipped `lib32` profile changes only the compiler.** **Before:** `[profiles.lib32]` extended `hardened`, so uncommenting the example `lib32-*` rule to build 32-bit packages with gcc also turned on that profile's extra hardening flags. **Now:** it extends `standard`, the default profile, and only sets gcc. If you have edited your `profiles.toml`, it keeps the old line until you change it. To have the hardening flags, set `extends = "hardened"`.
