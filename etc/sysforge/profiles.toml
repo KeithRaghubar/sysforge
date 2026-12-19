@@ -2,7 +2,7 @@
 # profiles.toml — compiler flag profiles, package matching rules, and
 # flag-resolution reference data (conflict groups + consumes inference)
 #
-# Everything down to line 228 ("END OF HEADER") is documentation;
+# Everything down to line 240 ("END OF HEADER") is documentation;
 # the settings themselves start below it.
 #
 # SysForge resolves a profile for each package by evaluating [[rules]] in
@@ -14,6 +14,8 @@
 #   [append_conflict_groups]                    — mutually exclusive flag sets
 #   [preserved_system_tokens]                   — system tokens kept across an override
 #   [consumes_inference]                        — makedepends → conf type map
+#   [package_compiler_overrides]                — per-package compiler, written
+#                                                 by sysforge after a failed build
 #
 # COMMENT CONVENTION — two kinds of `#` lines appear below:
 #   # text          prose. Explanation only; nothing to uncomment.
@@ -33,13 +35,11 @@
 #     sysforge build/resolve <name> looks here first
 #   pkgbuild_src_dir = "~/src"
 #
-# ── [defaults] profile keys (also valid in any [profiles.NAME]) ──────────────
-#
-#   BUILDDIR — overrides system makepkg.conf BUILDDIR (where src/pkg go); set
-#     in [profiles.bare] so all profiles inherit it
-#   BUILDDIR = "$HOME/builds"
-#
 # ── [defaults] ───────────────────────────────────────────────────────────────
+#
+#   Holds only the three keys below. Any other key here is ignored: to set a
+#   build setting for every package, put it in [profiles.bare], which the
+#   shipped profiles all inherit.
 #
 #   profile — fallback when no rule matches; "bare" when unset
 #   profile = "standard"
@@ -60,6 +60,10 @@
 #   extends — (optional) parent profile; child keys override
 #     [profiles.NAME.append] does token-level merge
 #   extends = "bare"
+#
+#   BUILDDIR — overrides system makepkg.conf BUILDDIR (where src/pkg go); set
+#     in [profiles.bare] so all profiles inherit it
+#   BUILDDIR = "$HOME/builds"
 #
 #   # Compiler / linker
 #   toolchain — "gcc" | "llvm" — selects the compiler bundle. One field
@@ -86,7 +90,7 @@
 #
 #   LDFLAGS — linker flags. The linker itself comes from `toolchain` (llvm
 #     adds -fuse-ld=lld); name a -fuse-ld= token here only to pick another
-#     one (e.g. mold). Flag guards in emit_makepkg_conf then reconcile it:
+#     one (e.g. mold). sysforge then adjusts the flags to fit the linker:
 #     lld-only flags (--icf=*) stripped when lld is not the linker;
 #     RUSTFLAGS linker reconciled to match LDFLAGS; -flto=thin rewritten to
 #     -flto for GCC; LTO disabled entirely when CC=gcc + linker=lld (GCC LTO
@@ -99,7 +103,8 @@
 #
 #   # makepkg options  (written to temp makepkg.conf)
 #   BUILDENV = ["!distcc", "color", "ccache", "check", "!sign"]
-#   OPTIONS  = ["strip", "docs", "libtool", "staticlibs", "emptydirs", "!zipman", "purge", "!debug", "lto"]
+#   OPTIONS  = ["strip", "docs", "libtool", "staticlibs", "emptydirs",
+#               "!zipman", "purge", "!debug", "lto"]
 #   PKGEXT   = ".pkg.tar.zst"
 #   SRCEXT   = ".src.tar.gz"
 #   INTEGRITY_CHECK = ["sha256"]
@@ -130,6 +135,13 @@
 #   CARGO_NET_GIT_FETCH_WITH_CLI — avoids SSH auth failures in build envs
 #   CARGO_NET_GIT_FETCH_WITH_CLI = "true"
 #   PKG_CONFIG_PATH              = "/usr/local/lib/pkgconfig"
+#
+#   CC_LD, CXX_LD — the linker meson uses for C and C++
+#   CC_LD                        = "lld"
+#   CXX_LD                       = "lld"
+#
+#   Any key not listed in this header is also passed to the build as an
+#   environment variable, with a warning, so a misspelt key has no other effect.
 #
 #   # makepkg invocation flags
 #   makepkg_flags — common: --noprogressbar --log --cleanbuild --force.
@@ -290,6 +302,14 @@ CFLAGS   = "-march=native -O2 -pipe -ftrivial-auto-var-init=zero -fstrict-flex-a
 CXXFLAGS = "$CFLAGS -Wp,-D_GLIBCXX_ASSERTIONS"
 LDFLAGS  = "-Wl,-O1,--sort-common,--as-needed,-z,relro,-z,now,-z,noexecstack"
 
+# lib32: 32-bit (multilib) packages, always built with gcc, whatever [defaults]
+#   `toolchain` says: clang and its flags break many 32-bit builds. Used by the
+#   lib32-* example under "Rules" below. Whichever profile applies, sysforge
+#   also drops -march=native, -march=x86-64* and --icf=* from lib32-* builds.
+[profiles.lib32]
+extends = "hardened"
+toolchain = "gcc"
+
 # DEPRECATED, removed in 5.0.0: the repos' LLVM is already built with PGO.
 [profiles.pgo_llvm_toolchain]
 extends = "optimized"
@@ -299,9 +319,8 @@ build_mode = "pgo_llvm_toolchain"
 extends = "optimized"
 build_mode = "source_built"   # extracts the PKGBUILD's embedded profile
 
-# kernel: for a kernel built with `sysforge build`. `sysforge run kernel` never
-#   selects a profile for it: the stage stamps owner_stage = "kernel", which
-#   turns on the same kernel handling, so it needs neither this nor a rule.
+# kernel: for a kernel built with `sysforge build`. `sysforge run kernel` turns
+#   on the same kernel handling by itself, so it needs neither this nor a rule.
 [profiles.kernel]
 extends = "bare"
 build_mode = "kernel"
@@ -323,6 +342,13 @@ makepkg_flags = ["--noprogressbar", "--log", "--cleanbuild"]
 #pkgnames = ["htop"]
 #profile  = "optimized"
 #priority = 0
+
+# Example: build every lib32-* package with gcc (see [profiles.lib32]). The
+# high priority keeps it ahead of broader rules, such as the cmake one below.
+#[[rules]]
+#pkgnames = ["lib32-*"]
+#profile  = "lib32"
+#priority = 50
 
 # Example: match any package using cmake + ninja
 #[[rules]]

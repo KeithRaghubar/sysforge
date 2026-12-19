@@ -19,6 +19,7 @@ from sysforge import log
 # existing ``from stages._bootstrap import BootstrapConfig`` keeps working and
 # ``load_bootstrap`` below stays its only validating constructor.
 from sysforge.primitives.archinstall_config import BootstrapConfig  # noqa: F401
+from sysforge.primitives.deprecations import warn_used
 from sysforge.primitives.paths import BOOTSTRAP_PATH
 from sysforge.primitives.pkg_catalog import valid_desktops
 
@@ -80,7 +81,10 @@ def load_bootstrap(path: Path | None = None) -> BootstrapConfig:
     parallel_downloads = system.get("parallel_downloads", 5)
     mirror_countries = mirror.get("countries", [])
     mirror_protocol = mirror.get("protocol", "https")
-    mirror_age = mirror.get("age", 12)
+    # `age` until 4.1.0: it always fed `reflector --latest`, a count (4.0.1-F11).
+    if "age" in mirror:
+        warn_used("bootstrap.mirror.age")
+    mirror_latest = mirror.get("latest", mirror.get("age", 12))
     root_password = system.get("root_password") or None
     raw_username = system.get("username")
     if not raw_username:
@@ -155,7 +159,7 @@ def load_bootstrap(path: Path | None = None) -> BootstrapConfig:
         parallel_downloads=parallel_downloads,
         mirror_countries=mirror_countries,
         mirror_protocol=mirror_protocol,
-        mirror_age=mirror_age,
+        mirror_latest=mirror_latest,
         root_password=root_password,
         username=username,
         user_password=user_password,

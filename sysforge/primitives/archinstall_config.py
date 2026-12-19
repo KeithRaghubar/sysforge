@@ -30,7 +30,7 @@ class BootstrapConfig:
     parallel_downloads: int = 5
     mirror_countries: list[str] = field(default_factory=list)
     mirror_protocol: str = "https"
-    mirror_age: int = 12
+    mirror_latest: int = 12
     root_password: str | None = None
     username: str = "builder"
     user_password: str | None = None

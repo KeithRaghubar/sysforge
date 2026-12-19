@@ -120,7 +120,7 @@ user_password      = "secret"       # example: optional — user password; warn 
 [mirror]
 countries = ["Canada"]  # full country NAMES, not ISO codes (optional)
 protocol  = "https"
-age       = 12                 # reflector --latest N hours
+latest    = 12                 # reflector --latest N, a mirror count (`age` until 4.0.1-F11)
 
 [desktop]
 environment = "gnome"   # optional — gnome|kde|xfce|mate|cinnamon|lxqt|budgie|

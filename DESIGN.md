@@ -863,7 +863,7 @@ user_password      = "secret"       # example: optional — user password; warn 
 [mirror]
 countries = ["Canada"]  # full country NAMES, not ISO codes (optional)
 protocol  = "https"
-age       = 12                 # reflector --latest N hours
+latest    = 12                 # reflector --latest N, a mirror count (`age` until 4.0.1-F11)
 
 [desktop]
 environment = "gnome"   # optional — gnome|kde|xfce|mate|cinnamon|lxqt|budgie|
@@ -3152,6 +3152,10 @@ LDFLAGS = "-Wl,-O1,--sort-common,--as-needed,-z,relro,-z,now"
 extends = "standard"
 CFLAGS = "-march=native -O3 -pipe -fno-plt"
 LDFLAGS = "-Wl,-O1,--sort-common,--as-needed,-z,relro,-z,now,--icf=all"
+
+[profiles.lib32]
+extends = "hardened"
+toolchain = "gcc"            # for the commented lib32-* rule example
 
 [profiles.pgo_llvm_toolchain]
 extends = "optimized"

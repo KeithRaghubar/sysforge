@@ -59,7 +59,7 @@ def make_cfg(**kwargs) -> BootstrapConfig:
         parallel_downloads=5,
         mirror_countries=[],
         mirror_protocol="https",
-        mirror_age=12,
+        mirror_latest=12,
     )
     defaults.update(kwargs)
     return BootstrapConfig(**defaults)
@@ -96,7 +96,7 @@ class TestLoadBootstrap:
         assert cfg.root_fs == "ext4"         # default
         assert cfg.parallel_downloads == 5   # default
         assert cfg.mirror_protocol == "https"
-        assert cfg.mirror_age == 12
+        assert cfg.mirror_latest == 12
 
     def test_full_config(self, tmp_path):
         f = tmp_path / "bootstrap.toml"
@@ -115,7 +115,7 @@ class TestLoadBootstrap:
             [mirror]
             countries = ["Germany", "Austria"]
             protocol  = "https"
-            age       = 6
+            latest    = 6
         """))
         cfg = load_bootstrap(f)
         assert cfg.device == "/dev/nvme0n1"
@@ -125,7 +125,25 @@ class TestLoadBootstrap:
         assert cfg.keymap == "de"
         assert cfg.parallel_downloads == 10
         assert cfg.mirror_countries == ["Germany", "Austria"]
-        assert cfg.mirror_age == 6
+        assert cfg.mirror_latest == 6
+
+    @pytest.mark.parametrize("keys, expected, warns", [
+        ("latest = 6", 6, False),
+        ("age = 6", 6, True),
+        ("latest = 8\nage = 6", 8, True),
+    ])
+    def test_mirror_age_is_the_old_name_of_latest(self, tmp_path, monkeypatch, keys,
+                                                  expected, warns):
+        from sysforge.pipeline.stages import _bootstrap
+        used = []
+        monkeypatch.setattr(_bootstrap, "warn_used", used.append)
+        f = tmp_path / "bootstrap.toml"
+        f.write_text(
+            'target = "/mnt"\n[partition]\ndevice = "/dev/sda"\n'
+            '[system]\nhostname = "h"\nlocale = "en_US.UTF-8"\ntimezone = "UTC"\n'
+            f"[mirror]\n{keys}\n")
+        assert load_bootstrap(f).mirror_latest == expected
+        assert used == (["bootstrap.mirror.age"] if warns else [])
 
     def test_invalid_root_fs(self, tmp_path):
         f = tmp_path / "bootstrap.toml"

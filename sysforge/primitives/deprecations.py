@@ -73,6 +73,14 @@ class Deprecation:
 # pgo_staging1 and pgo_staging3 too.
 _REGISTRY: tuple[Deprecation, ...] = (
     Deprecation(
+        surface="bootstrap.mirror.age",
+        kind=CONFIG_KEY,
+        function=COMPAT,
+        deprecated_in="4.1.0",
+        removed_in="5.0.0",
+        replacement="`latest` in bootstrap.toml [mirror] (same value, same meaning)",
+    ),
+    Deprecation(
         surface="toolchain.pgo",
         kind=CONFIG_KEY,
         function=COMPAT,
