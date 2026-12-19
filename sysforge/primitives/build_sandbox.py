@@ -71,6 +71,7 @@ Public API:
     slice_limits(policy, throttle, env) -> ctx
     missing_toolchain(policy, exports) -> dict
     update_root(policy) -> None                    (once per run)
+    take_upkeep() -> list[PhaseRecord]; UPKEEP_PHASE
     provision_toolchain(policy, exports) -> None
     register_artifacts(paths) / install_args(pkgbuild, ..., exports, conf_path) / reset_session()
     check_install_set(policy, install_pkgs, sync_dbs) -> None  (raises SandboxUnavailable)
@@ -101,17 +102,19 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from sysforge import log
-from sysforge.primitives import paths, run
+from sysforge.primitives import paths, progress_hooks, run
 from sysforge.primitives.build_throttle import (
     CGROUP_PROPERTY_DEFAULTS,
     BuildThrottle,
     cgroup_properties,
 )
 from sysforge.primitives.privilege import run_privileged
+from sysforge.primitives.timing import PhaseRecord
 
 _log = log.get_logger("SANDBOX")
 
@@ -627,6 +630,32 @@ def provision_profile_data(policy: SandboxPolicy, exports: dict | None,
             ) from exc
 
 
+UPKEEP_PHASE = "sandbox chroot upkeep"
+
+
+@contextlib.contextmanager
+def _upkeep(label: str):
+    """Work on the chroot base, which every build of the run shares.
+
+    It happens inside the first build that needs it, so it is kept off that
+    package's clocks: the bar's and ``build_seconds`` by the ``aside`` progress hook,
+    the phase table by :func:`take_upkeep`.
+    """
+    start = time.monotonic_ns()
+    try:
+        with progress_hooks.hooks().aside(label):
+            yield
+    finally:
+        _session.upkeep.append(PhaseRecord(
+            UPKEEP_PHASE, int((time.monotonic_ns() - start) // 1_000_000)))
+
+
+def take_upkeep() -> list[PhaseRecord]:
+    """Upkeep since the last call, for ``PhaseTimer.phase(aside=)``."""
+    out, _session.upkeep = _session.upkeep, []
+    return out
+
+
 def update_root(policy: SandboxPolicy) -> None:
     """Bring the chroot base up to date, once per run (4.0.1-F9).
 
@@ -650,12 +679,13 @@ def update_root(policy: SandboxPolicy) -> None:
     _session.updated_roots.add(root)
     _log.info(f"sandbox: updating the chroot base {root}")
     try:
-        run_privileged(
-            ["flock", str(chroot / "root.lock"),
-             "arch-nspawn", str(root), "pacman", "-Syuu", "--noconfirm"],
-            tag="SANDBOX", operation="chroot base update",
-            mutates=False,  # the build chroot, not the host
-        )
+        with _upkeep("updating the sandbox chroot"):
+            run_privileged(
+                ["flock", str(chroot / "root.lock"),
+                 "arch-nspawn", str(root), "pacman", "-Syuu", "--noconfirm"],
+                tag="SANDBOX", operation="chroot base update",
+                mutates=False,  # the build chroot, not the host
+            )
     except Exception as exc:
         _log.warn(f"could not update the chroot base {root}: {exc}; each build "
                   f"updates its own copy instead, which takes longer")
@@ -706,11 +736,12 @@ def provision_toolchain(policy: SandboxPolicy, exports: dict | None,
         + ": installing " + ", ".join(packages) + " into " + str(root)
     )
     try:
-        run_privileged(
-            ["arch-nspawn", str(root), "pacman", "-Syu", "--needed",
-             "--noconfirm", *packages],
-            tag="SANDBOX", mutates=False,  # the build chroot, not the host
-        )
+        with _upkeep(f"installing {', '.join(packages)} into the sandbox chroot"):
+            run_privileged(
+                ["arch-nspawn", str(root), "pacman", "-Syu", "--needed",
+                 "--noconfirm", *packages],
+                tag="SANDBOX", mutates=False,  # the build chroot, not the host
+            )
     except Exception as exc:
         raise SandboxUnavailable(
             f"could not install the profile's toolchain "
@@ -1183,6 +1214,8 @@ class _Session:
     artifacts: list[Path] = field(default_factory=list)
     # Chroot bases :func:`update_root` has tried this run, failures included.
     updated_roots: set[Path] = field(default_factory=set)
+    # Time spent on the base inside a package's build, until a timer takes it.
+    upkeep: list[PhaseRecord] = field(default_factory=list)
 
 
 _session = _Session()
@@ -1942,6 +1975,7 @@ def reset_session() -> None:
     """Forget every registered artifact and any pending provenance."""
     _session.artifacts.clear()
     _session.updated_roots.clear()
+    _session.upkeep.clear()
     clear_provenance()
 
 

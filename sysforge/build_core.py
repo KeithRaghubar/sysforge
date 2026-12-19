@@ -1258,7 +1258,7 @@ def build_and_install(
     _ui_progress.phase("resolving dependencies")
     dep_refused: dict[str, str] = {}
     dep_failed: dict[str, str] = {}
-    with timer.phase("dep prep"):
+    with timer.phase("dep prep", aside=build_sandbox.take_upkeep):
         proceed = prepare_deps(
             pkgbuild_paths,
             config,
@@ -1417,7 +1417,7 @@ def build_and_install(
                 if forced and "-f" not in batch_flags
                 else batch_flags
             )
-            with timer.phase(f"build: {target.pkgbase}"):
+            with timer.phase(f"build: {target.pkgbase}", aside=build_sandbox.take_upkeep):
                 try:
                     build_run(target.pkgbuild_path, options=BuildOptions(
                         pkg_log=pkg_log,
@@ -1533,7 +1533,10 @@ def build_and_install(
 
     # Post-build feedback: estimated vs actual (only when history existed).
     if _est_known > 0:
-        _actual = int(time.monotonic() - _actual_start)
+        # The estimate sums package build times, which leave upkeep out.
+        _upkeep_s = sum(r.duration_ms for r in timer.records
+                        if r.name == build_sandbox.UPKEEP_PHASE) / 1000
+        _actual = int(time.monotonic() - _actual_start - _upkeep_s)
         _log.ui(f"[SYSFORGE] {_estimate.format_estimate_vs_actual(_est_seconds, _actual)}")
 
     # Final bulk install: everything built this run except files the

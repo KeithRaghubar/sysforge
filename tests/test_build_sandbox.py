@@ -2281,6 +2281,32 @@ def test_update_root_failure_warns_once_and_the_build_goes_on(tmp_path, capsys):
     assert (out.out + out.err).count("mirror down") == 1
 
 
+@pytest.mark.parametrize("failure", [None, RuntimeError("mirror down")])
+def test_chroot_upkeep_is_kept_off_the_package_s_clocks(tmp_path, monkeypatch, failure):
+    """It runs inside the first package's build, and counted as that package's
+    time in the phase table, the ETA and the learned ``build_seconds``."""
+    from sysforge.primitives import progress_hooks
+    from sysforge.ui import progress
+    clock = {"t": 0.0}
+    monkeypatch.setattr(progress, "_monotonic", lambda: clock["t"])
+    monkeypatch.setattr(bs.time, "monotonic_ns", lambda: int(clock["t"] * 1e9))
+    monkeypatch.setattr(progress_hooks, "_impl", progress)
+    pol, _root = _root_with_db(tmp_path)
+
+    def work(*_a, **_k):
+        clock["t"] += 13
+        if failure:
+            raise failure
+
+    before = progress.paused_seconds()
+    with patch("sysforge.primitives.build_sandbox.run_privileged", side_effect=work):
+        bs.update_root(pol)
+    assert progress.paused_seconds() - before == 13
+    assert [(r.name, r.duration_ms) for r in bs.take_upkeep()] == [
+        (bs.UPKEEP_PHASE, 13_000)]
+    assert bs.take_upkeep() == []  # taken once, by the first package only
+
+
 @pytest.mark.parametrize("off", [{"update": False}, {"enabled": False}])
 def test_update_root_is_a_noop_when_switched_off(tmp_path, off):
     from dataclasses import replace

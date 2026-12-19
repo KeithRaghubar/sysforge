@@ -32,6 +32,17 @@ def test_phase_measures_duration(monkeypatch):
     assert t.records == [PhaseRecord("work", 2500)]
 
 
+def test_phase_records_work_done_aside_on_its_own(monkeypatch):
+    """The sandbox's chroot upkeep runs inside the first package's build."""
+    ticks = iter([0, 20_000_000_000])
+    monkeypatch.setattr("sysforge.primitives.timing.time.monotonic_ns", lambda: next(ticks))
+    t = PhaseTimer()
+    with t.phase("build: a", aside=lambda: [PhaseRecord("upkeep", 13_000)]):
+        pass
+    assert t.records == [PhaseRecord("upkeep", 13_000), PhaseRecord("build: a", 7_000)]
+    assert t.total_ms() == 20_000
+
+
 def test_raising_phase_still_records_and_propagates():
     t = PhaseTimer()
     with pytest.raises(ValueError), t.phase("boom"):

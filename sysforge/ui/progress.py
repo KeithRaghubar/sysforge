@@ -58,6 +58,8 @@ Public API:
     yield_terminal(kind)    hand the terminal to a "prompt" (blank the row,
                             keep the region) or a "child" (release it); the
                             tracker clock pauses for the duration
+    aside(label)            show *label* for work that is not the current item's;
+                            the tracker clock pauses for the duration
     clear()                 teardown: release the region, keep the state
     reserved_rows()         0/1 — rows a pty child must not use
     refresh() / forwarding_output() / require_no_tracker(owner) / paused_seconds()
@@ -725,6 +727,39 @@ def paused_seconds() -> float:
         if _bar.paused_since is not None:
             total += _monotonic() - _bar.paused_since
         return total
+
+
+@contextlib.contextmanager
+def aside(label: str) -> Generator[None, None, None]:
+    """Show *label* while the body does work that is not the current item's.
+
+    The clock stops, so neither the item's elapsed time and ETA nor a caller
+    subtracting :func:`paused_seconds` counts it: the sandbox's chroot upkeep
+    runs inside whichever build comes first (4.0.1-F9). In every mode, unlike
+    :func:`yield_terminal`, which has nothing to hand over in plain mode.
+    """
+    with _lock:
+        _ensure_init()
+        _pause()
+        t = _bar.tracker
+        before = t.note if t is not None else _bar.phase
+        if t is not None:
+            t.note = label
+        else:
+            _bar.phase = label
+        _bar.detail = None
+        _changed()
+    try:
+        yield
+    finally:
+        with _lock:
+            _unpause()
+            if t is None:
+                _bar.phase = before
+            else:
+                t.note = before
+            _bar.detail = None
+            _changed()
 
 
 @contextlib.contextmanager

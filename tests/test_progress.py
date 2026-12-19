@@ -493,6 +493,33 @@ def test_yield_terminal_is_a_noop_in_plain_mode(monkeypatch):
     assert buf.getvalue() == before
 
 
+@pytest.mark.parametrize("stderr", [_fake_tty_stderr, _fake_plain_stderr])
+def test_aside_names_the_work_and_stops_the_clock(monkeypatch, stderr):
+    """Plain mode too: a piped run records ``build_seconds`` as well."""
+    stderr(monkeypatch)
+    advance = _fake_clock(monkeypatch)
+    paused = progress.paused_seconds()
+    with progress.tracker(2, "building") as tick:
+        tick("pkg-a")
+        advance(10)
+        with progress.aside("updating the sandbox chroot"):
+            advance(100)
+            line = _composed()
+            assert "[1/2] updating the sandbox chroot" in line
+            assert "· 10s" in line
+        assert "building · pkg-a · 10s" in _composed()
+    assert progress.paused_seconds() - paused == 100
+
+
+def test_aside_restores_the_phase_when_no_tracker_is_open(monkeypatch):
+    _fake_tty_stderr(monkeypatch)
+    progress.phase("resolving dependencies")
+    with pytest.raises(RuntimeError), progress.aside("updating"):
+        assert "updating" in _composed()
+        raise RuntimeError
+    assert "resolving dependencies" in _composed()
+
+
 def test_yield_terminal_rejects_unknown_kind(monkeypatch):
     _fake_tty_stderr(monkeypatch)
     progress.init()

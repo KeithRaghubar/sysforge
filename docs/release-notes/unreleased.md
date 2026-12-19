@@ -68,7 +68,7 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
-- **`4.0.1-F9` — the sandbox's chroot is kept up to date.** **Before:** sysforge updated only the copy of the chroot that each build uses and then throws away, never the chroot itself (`<sandbox_chroot_dir>/root`). Every sandboxed build repeated all the updates since the chroot was last updated, so builds got slower as it aged. **Now:** the first sandboxed build of a run updates the chroot, and later builds start from that. If the update fails, sysforge warns and builds anyway, each build updating its own copy as before. `sandbox_update = false` turns both off.
+- **`4.0.1-F9` — the sandbox's chroot is kept up to date.** **Before:** sysforge updated only the copy of the chroot that each build uses and then throws away, never the chroot itself (`<sandbox_chroot_dir>/root`). Every sandboxed build repeated all the updates since the chroot was last updated, so builds got slower as it aged. **Now:** the first sandboxed build of a run updates the chroot, and later builds start from that. The time it takes is listed on its own, not as part of the first package's build. If the update fails, sysforge warns and builds anyway, each build updating its own copy as before. `sandbox_update = false` turns both off.
 
 ## Changed
 
