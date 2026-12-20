@@ -24,7 +24,7 @@ Public API:
     Finding
     adapt(category, obj) / adapt_many(category, objs)
     error_count(findings)
-    Skip, Roster, AxisResult, record(roster, check_id, result)
+    Skip, Pass, Roster, AxisResult, record(roster, check_id, result)
     Axis, run_axis(ax), run_axes(axes)
     render_axis(logger, label, findings, *, clean_msg, quiet, grouped, roster)
 """
@@ -121,15 +121,27 @@ class Skip:
     reason: str
 
 
+@dataclass(frozen=True)
+class Pass:
+    """A check that ran, found nothing wrong, and has something to report:
+    what it observed (``llvmpipe (LLVM 21.1.6, 256 bits)``), shown as an
+    ``[OK]`` line at default verbosity (4.1.0-F1). A pass with nothing worth
+    saying stays ``None``."""
+    detail: str
+
+
 @dataclass
 class Roster:
-    """The checks an axis ran and the ones it skipped, with why."""
+    """The checks an axis ran and the ones it skipped, with why; ``passed``
+    holds the ran checks that reported a :class:`Pass` detail."""
     ran: list[str] = field(default_factory=list)
     skipped: list[tuple[str, str]] = field(default_factory=list)
+    passed: list[tuple[str, str]] = field(default_factory=list)
 
     def merge(self, other: "Roster") -> None:
         self.ran.extend(other.ran)
         self.skipped.extend(other.skipped)
+        self.passed.extend(other.passed)
 
 
 @dataclass
@@ -144,13 +156,17 @@ class AxisResult:
 def record(roster: Roster, check_id: str, result):
     """File one check's result into ``roster`` and return its finding, if any.
 
-    ``Skip`` → skipped (returns ``None``); ``None`` → ran and passed; anything
+    ``Skip`` → skipped (returns ``None``); ``None`` → ran and passed;
+    ``Pass`` → ran and passed, its detail kept for the ``[OK]`` line; anything
     else → ran and produced that finding (returned for the caller to collect).
     """
     if isinstance(result, Skip):
         roster.skipped.append((check_id, result.reason))
         return None
     roster.ran.append(check_id)
+    if isinstance(result, Pass):
+        roster.passed.append((check_id, result.detail))
+        return None
     return result
 
 
@@ -171,14 +187,17 @@ def run_checks(checks) -> "AxisResult":
     """Run ``[(check_id, zero-arg callable), ...]`` into one :class:`AxisResult`.
 
     The shared collector for list-shaped axes (3.4.0-F5): each callable returns
-    a list of findings, a single finding, ``None`` (ran, healthy) or a
-    :class:`Skip` (could not run). Order of findings follows ``checks``.
+    a list of findings, a single finding, ``None`` or a :class:`Pass` (ran,
+    healthy) or a :class:`Skip` (could not run). Order of findings follows
+    ``checks``.
     """
     roster = Roster()
     findings: list = []
     for check_id, fn in checks:
         result = fn()
-        if result is None or isinstance(result, (list, tuple, Skip)):
+        if isinstance(result, Pass):
+            record(roster, check_id, result)
+        elif result is None or isinstance(result, (list, tuple, Skip)):
             findings += record_many(roster, check_id, result)
         else:
             findings.append(record(roster, check_id, result))
@@ -225,6 +244,7 @@ def axis_document(name: str, label: str, res: "AxisResult") -> dict:
         roster = {
             "ran": list(res.roster.ran),
             "skipped": [{"check": c, "reason": r} for c, r in res.roster.skipped],
+            "passed": [{"check": c, "detail": d} for c, d in res.roster.passed],
         }
     return {
         "name": name,
@@ -335,24 +355,31 @@ def render_axis(
         == <label> ==
           [SEV] check_id: message
               → remediation
-        <label>: N finding(s), M error(s).
-    A clean axis prints ``clean_msg`` (suppressed under ``quiet``). Returns the
-    number of error-severity / brick findings for the exit-code reducer.
+          <clean_msg>                (no warning or error findings)
+          [OK] check_id: detail      (each :class:`Pass` the roster holds)
+        <label>: N check(s) ran, S skipped; W warning(s), E error(s).
+    The last line is the axis verdict (4.1.0-F1); it drops the check counts
+    when the axis reports no roster. An ``info`` finding is a fact, not a
+    problem, so it neither hides ``clean_msg`` nor counts toward the verdict.
+    ``quiet`` prints only problem findings and their verdict: a clean axis
+    shows its header alone. Returns the number of error-severity / brick
+    findings for the exit-code reducer.
     When ``grouped=True``, findings are grouped by their ``subject`` field,
-    ordered by worst severity, then alphabetically. ``roster`` (3.1.0-F1) is
-    printed at ``-vv`` after the findings (or the clean message); ``None``
-    prints a not-reported line at ``-vvv``. It is narration about how the
-    answer was produced, so ``info``/``debug`` per the logging rubric.
+    ordered by worst severity, then alphabetically. ``roster`` (3.1.0-F1)
+    names its checks at ``-vv`` after the verdict lines; ``None`` prints a
+    not-reported line at ``-vvv``. That listing is narration about how the
+    answer was produced, so ``info``/``debug`` per the logging rubric; the
+    ``[OK]`` details and the verdict are the answer, so ``ui``.
     """
     logger.newline()
     logger.ui(f"== {label} ==")
-    if not findings:
-        if not quiet:
-            logger.ui(f"  {clean_msg}")
+    errors = sum(1 for f in findings if f.is_error)
+    warnings = sum(1 for f in findings
+                   if not f.is_error and normalize_severity(f.severity) == SEV_WARN)
+    problems = errors + warnings
+    if quiet and not problems:
         _emit_roster(logger, roster)
         return 0
-
-    errors = sum(1 for f in findings if f.is_error)
 
     def _emit(f: Finding, indent: str) -> None:
         sev = _color_severity(f.severity)
@@ -384,6 +411,13 @@ def render_axis(
                         reverse=True):
             _emit(f, "  ")
 
+    if not problems:
+        logger.ui(f"  {clean_msg}")
+    if roster is not None:
+        for check_id, detail in roster.passed:
+            logger.ui(f"  [{log.green('OK')}] {check_id}: {detail}")
     _emit_roster(logger, roster)
-    logger.ui(f"{label}: {len(findings)} finding(s), {errors} error(s).")
+    counts = (f"{len(roster.ran)} check(s) ran, {len(roster.skipped)} skipped; "
+              if roster is not None else "")
+    logger.ui(f"{label}: {counts}{warnings} warning(s), {errors} error(s).")
     return errors
