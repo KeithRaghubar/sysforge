@@ -306,8 +306,9 @@ LDFLAGS  = "-Wl,-O1,--sort-common,--as-needed,-z,relro,-z,now,-z,noexecstack"
 #   `toolchain` says: clang and its flags break many 32-bit builds. Used by the
 #   lib32-* example under "Rules" below. Whichever profile applies, sysforge
 #   also drops -march=native, -march=x86-64* and --icf=* from lib32-* builds.
+#   For extra hardening, set `extends = "hardened"`.
 [profiles.lib32]
-extends = "hardened"
+extends = "standard"
 toolchain = "gcc"
 
 # DEPRECATED, removed in 5.0.0: the repos' LLVM is already built with PGO.
