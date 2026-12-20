@@ -134,7 +134,7 @@ def test_render_axis_emits_findings_and_counts_errors(capsys):
     assert "[ERROR] err_id: an error" in out
     assert "→ do y" in out
     assert "[WARN] warn_id: a warning" in out
-    assert "hardware checks: 2 finding(s), 1 error(s)." in out
+    assert "hardware checks: 1 warning(s), 1 error(s)." in out
     # Most-severe first: the error line precedes the warning line.
     assert out.index("err_id") < out.index("warn_id")
     assert rc == 1
@@ -302,3 +302,75 @@ def test_render_axis_roster_is_quiet_at_default(quiet_at_default):
         lambda: diag.render_axis(log.get_logger("TEST"), "g", [], clean_msg="ok",
                                  roster=roster))
     assert "ran:" in err_v2
+
+
+# ---------------------------------------------------------------------------
+# 4.1.0-F1: every section ends in a verdict; a passing check can say what it saw
+# ---------------------------------------------------------------------------
+
+def test_record_files_a_pass_as_ran_with_its_detail():
+    roster = diag.Roster()
+    assert diag.record(roster, "egl", diag.Pass("llvmpipe")) is None
+    assert roster.ran == ["egl"]
+    assert roster.passed == [("egl", "llvmpipe")]
+
+
+def test_run_checks_accepts_a_pass():
+    res = diag.run_checks([("a", lambda: diag.Pass("fine")), ("b", lambda: None)])
+    assert res.findings == []
+    assert res.roster.ran == ["a", "b"] and res.roster.passed == [("a", "fine")]
+
+
+def test_roster_merge_keeps_pass_details():
+    a, b = diag.Roster(ran=["x"], passed=[("x", "1")]), diag.Roster(ran=["y"], passed=[("y", "2")])
+    a.merge(b)
+    assert a.passed == [("x", "1"), ("y", "2")]
+
+
+def test_clean_axis_ends_with_a_verdict_counting_checks(capsys):
+    roster = diag.Roster(ran=["a", "b"], skipped=[("c", "no gpu")])
+    diag.render_axis(log.get_logger("TEST"), "g", [], clean_msg="all good", roster=roster)
+    out = capsys.readouterr().err
+    assert "  all good" in out
+    assert "g: 2 check(s) ran, 1 skipped; 0 warning(s), 0 error(s)." in out
+
+
+def test_info_findings_do_not_hide_the_clean_message(capsys):
+    f = diag.Finding("g", diag.SEV_INFO, "session_type", "wayland")
+    diag.render_axis(log.get_logger("TEST"), "g", [f], clean_msg="all good",
+                     roster=diag.Roster(ran=["session_type", "egl"]))
+    out = capsys.readouterr().err
+    assert "[INFO] session_type: wayland" in out
+    assert "  all good" in out
+    assert "g: 2 check(s) ran, 0 skipped; 0 warning(s), 0 error(s)." in out
+    assert "finding(s)" not in out
+
+
+def test_warning_hides_the_clean_message(capsys):
+    f = diag.Finding("g", diag.SEV_WARN, "a", "bad")
+    diag.render_axis(log.get_logger("TEST"), "g", [f], clean_msg="all good")
+    out = capsys.readouterr().err
+    assert "all good" not in out
+    assert "g: 1 warning(s), 0 error(s)." in out
+
+
+def test_pass_details_print_at_default_verbosity(quiet_at_default):
+    roster = diag.Roster(ran=["egl", "vk"], passed=[("egl", "llvmpipe (LLVM 21)")])
+    err_v0, _ = quiet_at_default(lambda: diag.render_axis(
+        log.get_logger("TEST"), "g", [], clean_msg="ok", roster=roster))
+    assert "  [OK] egl: llvmpipe (LLVM 21)" in err_v0
+    assert "[OK] vk" not in err_v0  # a bare pass has nothing to say
+    assert "g: 2 check(s) ran, 0 skipped; 0 warning(s), 0 error(s)." in err_v0
+
+
+def test_quiet_clean_axis_prints_no_verdict(capsys):
+    diag.render_axis(log.get_logger("TEST"), "g", [], clean_msg="ok", quiet=True,
+                     roster=diag.Roster(ran=["a"], passed=[("a", "fine")]))
+    out = capsys.readouterr().err
+    assert "check(s) ran" not in out and "[OK]" not in out
+
+
+def test_axis_document_carries_pass_details():
+    res = diag.AxisResult([], diag.Roster(ran=["a"], passed=[("a", "fine")]))
+    doc = diag.axis_document("g", "g", res)
+    assert doc["roster"]["passed"] == [{"check": "a", "detail": "fine"}]

@@ -52,10 +52,22 @@
           },
           "roster": {
             "type": ["object", "null"],
-            "required": ["ran", "skipped"],
+            "required": ["ran", "skipped", "passed"],
             "additionalProperties": false,
             "properties": {
               "ran": {"type": "array", "items": {"type": "string"}},
+              "passed": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["check", "detail"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "check": {"type": "string"},
+                    "detail": {"type": "string"}
+                  }
+                }
+              },
               "skipped": {
                 "type": "array",
                 "items": {

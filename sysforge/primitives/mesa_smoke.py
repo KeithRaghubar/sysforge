@@ -26,7 +26,7 @@ Hardware drivers (radeonsi, iris, RADV, ANV) bind through ``/dev/dri`` on
 their own hosts; on the Nvidia test host only llvmpipe/lavapipe are exercised.
 
 Public API:
-    check_egl(*, software=False) / check_vulkan() -> GraphicsFinding | diag.Skip | None
+    check_egl(*, software=False) / check_vulkan() -> GraphicsFinding | diag.Skip | diag.Pass
     run_smoke() -> diag.AxisResult
     mesa_vendor_file() -> Path | None / mesa_icds() -> list[Path]
     mesa_stack(fields=None) -> set[str]
@@ -148,8 +148,9 @@ def _source_built_stack() -> list[str]:
         return []
 
 
-def check_egl(*, software: bool = False) -> GraphicsFinding | diag.Skip | None:
-    """Create a surfaceless EGL context through mesa (``software`` forces llvmpipe)."""
+def check_egl(*, software: bool = False) -> GraphicsFinding | diag.Skip | diag.Pass:
+    """Create a surfaceless EGL context through mesa (``software`` forces llvmpipe).
+    A pass reports the renderer that answered (4.1.0-F1)."""
     check_id = "mesa_egl_software" if software else "mesa_egl"
     vendor = mesa_vendor_file()
     if vendor is None:
@@ -171,11 +172,12 @@ def check_egl(*, software: bool = False) -> GraphicsFinding | diag.Skip | None:
     if software and not renderer.startswith(_SOFTWARE_RENDERERS):
         return _failure(check_id, f"forced software rendering gave {renderer!r}, "
                                   "not llvmpipe/softpipe")
-    return None
+    return diag.Pass(renderer)
 
 
-def check_vulkan() -> GraphicsFinding | diag.Skip | None:
-    """Enumerate Vulkan devices through mesa's ICDs only."""
+def check_vulkan() -> GraphicsFinding | diag.Skip | diag.Pass:
+    """Enumerate Vulkan devices through mesa's ICDs only. A pass reports the
+    devices mesa enumerated (4.1.0-F1)."""
     icds = mesa_icds()
     if not icds:
         return diag.Skip("no mesa Vulkan ICDs installed")
@@ -188,7 +190,7 @@ def check_vulkan() -> GraphicsFinding | diag.Skip | None:
                                        f"{SMOKE_TIMEOUT_S}s (mesa hung enumerating devices)")
     devices = _DEVICE_RE.findall(r.stdout or "")
     if r.returncode == 0 and devices:
-        return None
+        return diag.Pass(", ".join(d.strip() for d in devices))
     has_lavapipe = any(p.name == _LAVAPIPE_ICD for p in icds)
     if not devices and not has_lavapipe and r.returncode >= 0:
         # Only hardware ICDs. A skip only when none of them is for a GPU this
@@ -317,4 +319,6 @@ def post_install(changed: set[str] | None, state_dir) -> diag.AxisResult | None:
             _log.error(f"post-install: → {f.remediation}")
     if not result.findings and roster.ran:
         _log.info(f"post-install: mesa smoke check passed ({', '.join(roster.ran)})")
+        for check_id, detail in roster.passed:
+            _log.info(f"post-install: {check_id}: {detail}")
     return result

@@ -45,7 +45,7 @@ def vendor(monkeypatch, tmp_path):
 
 def test_egl_pass_pins_mesa_vendor(probe, vendor):
     calls = probe(_cp(_EGL_OK))
-    assert ms.check_egl() is None
+    assert ms.check_egl() == diag.Pass("llvmpipe (LLVM 23.1.1, 256 bits)")
     cmd, env = calls[0]
     assert cmd == ["eglinfo", "-B", "-p", "surfaceless"]
     assert env == {"__EGL_VENDOR_LIBRARY_FILENAMES": str(vendor)}
@@ -53,7 +53,7 @@ def test_egl_pass_pins_mesa_vendor(probe, vendor):
 
 def test_egl_software_forces_llvmpipe(probe, vendor):
     calls = probe(_cp(_EGL_OK))
-    assert ms.check_egl(software=True) is None
+    assert ms.check_egl(software=True) == diag.Pass("llvmpipe (LLVM 23.1.1, 256 bits)")
     assert calls[0][1]["LIBGL_ALWAYS_SOFTWARE"] == "1"
 
 
@@ -101,7 +101,7 @@ def test_vulkan_pass_restricts_to_mesa_icds(monkeypatch, probe, tmp_path):
     lvp = tmp_path / "lvp_icd.json"
     monkeypatch.setattr(ms, "mesa_icds", lambda: [lvp])
     calls = probe(_cp(_VK_OK))
-    assert ms.check_vulkan() is None
+    assert ms.check_vulkan() == diag.Pass("llvmpipe (LLVM 23.1.1, 256 bits)")
     assert calls[0] == (["vulkaninfo", "--summary"], {"VK_DRIVER_FILES": str(lvp)})
 
 
