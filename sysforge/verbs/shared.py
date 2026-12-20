@@ -515,13 +515,20 @@ def apply_reverts(actionable: list, state_dir) -> int:
                             opt_out=VIA_REVERT)
             continue
         else:  # "reinstall" (plain) — one atomic `pacman -S`; on failure
-               # nothing changed.
+               # nothing changed. A member whose stock differs from its own
+               # name is an AUR build swapped for the repo package it
+               # supersedes (4.1.0-B2), so the conflict is confirmed.
             names = [n for n, _ in p.members] or [p.stock_pkg]
+            stocks = [st for _, st in p.members] or [p.stock_pkg]
+            swap = any(n != st for n, st in p.members)
             try:
-                pacman.reinstall_repo_pkgs(names)
+                if swap:
+                    pacman.reinstall_repo_pkgs(stocks, replace=True)
+                else:
+                    pacman.reinstall_repo_pkgs(stocks)
             except subprocess.CalledProcessError as exc:
                 _revert_log.error(
-                    f"[revert] {p.target}: reinstall of {', '.join(names)} "
+                    f"[revert] {p.target}: reinstall of {', '.join(stocks)} "
                     f"failed ({exc})")
                 _revert_log.error("[revert] stopping: remaining targets not processed")
                 return 1

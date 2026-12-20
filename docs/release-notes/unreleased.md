@@ -29,3 +29,7 @@ accumulator. Run the release-notes skill first to reconcile/lint the entries and
 finalize the one-line summary below (drop this comment). Keep a Changelog:
 https://keepachangelog.com/en/1.1.0/
 -->
+
+## Fixed
+
+- **`4.1.0-B2` — `revert-to-stock` swaps an AUR build for the repo package it stands in for.** **Before:** a source-built AUR package such as `vulkan-icd-loader-git` was reverted with `pacman -S vulkan-icd-loader-git`, which no repo carries, so pacman stopped with `target not found` and the remaining targets were not processed. The `sysforge doctor system --graphics` hint names every source-built member of the mesa stack, so its suggested command failed this way whenever the stack held a `-git` package. Naming a split pkgbase and its members together, as the hint does, also reinstalled each member again on its own. **Now:** a package no sync repo carries is reverted to the one repo package it supersedes (it `conflicts` with and `provides` that name, as `-git` packages do): `vulkan-icd-loader-git` is replaced by `vulkan-icd-loader` in one `pacman -S`, which confirms the conflict. A package that supersedes no repo package is skipped and the reason names `sysforge uninstall` instead. A target an earlier one already reverts (`vulkan-radeon` after `mesa`) is skipped, so a split set is one transaction. `self-uninstall` still keeps AUR builds installed.
