@@ -54,6 +54,85 @@ from sysforge.verbs.base import ExecResult, PreCheckResult, Verb
 _log = log.get_logger("REVERT")
 
 
+def _installed_supersedes() -> dict[str, set[str]]:
+    """pkgname → the names it is a drop-in for (``pacman.supersedes_names``
+    over the local DB), inverted from :func:`pacman.get_installed_substitutes`."""
+    out: dict[str, set[str]] = {}
+    for stock, rows in pacman.get_installed_substitutes().items():
+        for name, _ver in rows:
+            out.setdefault(name, set()).add(stock)
+    return out
+
+
+def resolve_repo_stock(plans: list[RevertPlan], *, in_repo=None,
+                       substitutes: dict[str, set[str]] | None = None
+                       ) -> list[RevertPlan]:
+    """Point each plain ``reinstall`` at the repo package it goes back to (4.1.0-B2).
+
+    :func:`plan_revert` assumes a source-built package's stock is its own
+    name. For an AUR build that is false: no sync repo carries
+    ``vulkan-icd-loader-git``, so ``pacman -S`` of it is ``target not found``.
+    Its stock is the one repo package it supersedes (``conflicts`` +
+    ``provides``, :func:`pacman.supersedes_names`); a member with none is left
+    installed, and a target whose members all have none becomes a skip.
+
+    Also skips a target an earlier plan already reverts (``mesa`` covers
+    ``vulkan-radeon``), so one split set is one ``pacman -S``. ``self-uninstall``
+    does not call this: it keeps AUR builds rather than swap them.
+    """
+    seen: dict[str, bool] = {}
+
+    def _carried(name: str) -> bool:
+        if name not in seen:
+            seen[name] = (in_repo(name) if in_repo is not None
+                          else pacman.get_pacman_sync_version(name) is not None)
+        return seen[name]
+
+    covered: dict[str, str] = {}
+    out: list[RevertPlan] = []
+    for p in plans:
+        if p.action == "skip":
+            out.append(p)
+            continue
+        names = [n for n, _ in p.members] or [p.pkgname or p.target]
+        by = next((covered[n] for n in names if n in covered), None)
+        if by is not None:
+            out.append(RevertPlan(p.target, "skip", None, None,
+                                  f"reverted with {by}"))
+            continue
+        covered.update({n: p.target for n in names})
+        if p.action != "reinstall":
+            out.append(p)
+            continue
+        members, kept = [], []
+        for n in names:
+            if _carried(n):
+                members.append((n, n))
+                continue
+            if substitutes is None:
+                substitutes = _installed_supersedes()
+            stocks = sorted(s for s in substitutes.get(n, ()) if _carried(s))
+            if len(stocks) == 1:
+                members.append((n, stocks[0]))
+            else:
+                kept.append(n)
+        if not members:
+            out.append(RevertPlan(
+                p.target, "skip", None, None,
+                "no repo package to go back to (in no sync repo and supersedes "
+                f"none); `sysforge uninstall {' '.join(kept)}` removes it"))
+            continue
+        parts = [f"repo {n}" if n == st else f"repo {st} (replaces {n})"
+                 for n, st in members]
+        reason = f"reinstall {', '.join(parts)}"
+        if kept:
+            reason += f"; {', '.join(kept)} left installed: no repo package"
+        primary = members[0][0]
+        out.append(RevertPlan(p.target, "reinstall", primary, members[0][1],
+                              reason, members))
+    return out
+
+
 class RevertToStockVerb(Verb):
     """Undo a source-built/optimized package back to the repo version."""
 
@@ -94,7 +173,7 @@ class RevertToStockVerb(Verb):
     def pre_check(self, args) -> PreCheckResult:
         state_dir, _source = resolve_state_dir(getattr(args, "state_dir", None))
         bs = BuildState(state_dir)
-        plans = plan_revert(bs, list(args.packages))
+        plans = resolve_repo_stock(plan_revert(bs, list(args.packages)))
         return PreCheckResult(ctx={"plans": plans, "state_dir": state_dir})
 
     def execute(self, args, pre: PreCheckResult) -> ExecResult:
