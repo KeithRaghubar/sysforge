@@ -3154,7 +3154,7 @@ CFLAGS = "-march=native -O3 -pipe -fno-plt"
 LDFLAGS = "-Wl,-O1,--sort-common,--as-needed,-z,relro,-z,now,--icf=all"
 
 [profiles.lib32]
-extends = "hardened"
+extends = "standard"
 toolchain = "gcc"            # for the commented lib32-* rule example
 
 [profiles.pgo_llvm_toolchain]

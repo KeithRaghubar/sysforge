@@ -31,7 +31,11 @@ def test_lib32_rule_example_builds_with_gcc(toolchain):
     prof = resolve_profile(meta, matched, cfg)
     assert prof["CC"] == "gcc"
     assert "-fuse-ld=" not in prof["LDFLAGS"]
-    assert "-fstrict-flex-arrays=3" in prof["CFLAGS"]
+    # The profile picks the compiler only: every flag is standard's (4.1.0-B1).
+    cfg["defaults"]["toolchain"] = "gcc"
+    standard = resolve_profile(meta, [{"profile": "standard"}], cfg)
+    for key in ("CFLAGS", "CXXFLAGS", "LDFLAGS"):
+        assert prof[key] == standard[key]
 
 
 def test_lib32_rule_ships_inactive():
