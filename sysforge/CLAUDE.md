@@ -118,7 +118,9 @@ Mechanism lives in the cited §DESIGN section.
   *installed* split member's stock name via `_conflict_members`, with `reinstall_repo_pkgs(replace=True)`
   → `--ask=4`, since `--noconfirm` answers the conflict prompt N; no pre-`-R` — it breaks reverse deps,
   pacman does the atomic swap; `3.3.0-B6`), `coexist` (kernel FDO only)→`derename` (`-R` renamed then `-S` stock). Never collapse
-  conflict+coexist. Demotion reuses `cmd_state_forget` + `reconcile_external_installs`. §CLI Verb.
+  conflict+coexist. A plain member no repo carries (AUR `-git`) reverts to what it supersedes
+  via `revert_cmd.resolve_repo_stock` (revert-to-stock only; `self-uninstall` keeps it).
+  Demotion reuses `cmd_state_forget` + `reconcile_external_installs`. §CLI Verb.
 - **`build` repo-pkg opt-in gate**: `build_cmd` prompts on TTY (writes via `packages_cmd`) or aborts
   non-interactive; `--force` builds this run only, never writes. One packages.toml writer. §CLI Verb.
 - **Vocabulary** (renamed): build_mode `source_built` (legacy `profiled` build_state token removed

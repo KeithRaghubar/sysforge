@@ -376,3 +376,90 @@ def test_renamed_member_stock_name_resolves(tmp_path, monkeypatch):
                                     installed={"vulkan-radeon-sysforge"})
     assert plan.action == "replace"
     assert plan.members == [("vulkan-radeon-sysforge", "vulkan-radeon")]
+
+
+# ---------------------------------------------------------------------------
+# 4.1.0-B2: an AUR build reverts to the repo package it stands in for
+# ---------------------------------------------------------------------------
+
+@pytest.fixture(autouse=True)
+def _every_name_in_a_repo(monkeypatch):
+    """pre_check resolves repo counterparts through pacman: keep it hermetic.
+    Every name is repo-carried unless a test says otherwise."""
+    from sysforge.primitives import pacman
+    monkeypatch.setattr(pacman, "get_pacman_sync_version", lambda name: "1.0")
+    monkeypatch.setattr(pacman, "get_installed_substitutes", lambda: {})
+
+
+_REPO = {"mesa", "vulkan-radeon", "egl-wayland", "wayland", "wayland-docs"}
+# What the local DB says each AUR -git build supersedes (conflicts + provides).
+_SUBS = {"egl-wayland": [("egl-wayland-git", "1")],
+         "wayland": [("wayland-git", "1")]}
+
+
+def _aur_state(tmp_path):
+    return _bs(tmp_path, {
+        "egl-wayland-git": {"build_mode": "source_built", "pkgbase": "egl-wayland-git"},
+        "wayland-git": {"build_mode": "source_built", "pkgbase": "wayland-git"},
+        "wayland-docs-git": {"build_mode": "source_built", "pkgbase": "wayland-git"},
+        "my-tool-git": {"build_mode": "source_built", "pkgbase": "my-tool-git"},
+        "mesa": {"build_mode": "source_built", "pkgbase": "mesa"},
+        "vulkan-radeon": {"build_mode": "source_built", "pkgbase": "mesa"},
+    })
+
+
+def _resolve(bs, targets, installed):
+    plans = revert_cmd.plan_revert(bs, targets, installed)
+    return revert_cmd.resolve_repo_stock(
+        plans, in_repo=_REPO.__contains__,
+        substitutes={n: {st} for st, rows in _SUBS.items() for n, _ in rows})
+
+
+def test_aur_build_reverts_to_the_repo_package_it_supersedes(tmp_path):
+    [plan] = _resolve(_aur_state(tmp_path), ["egl-wayland-git"], set())
+    assert plan.action == "reinstall"
+    assert plan.members == [("egl-wayland-git", "egl-wayland")]
+    assert "egl-wayland" in plan.reason
+
+
+def test_aur_build_with_no_repo_counterpart_is_skipped(tmp_path):
+    [plan] = _resolve(_aur_state(tmp_path), ["my-tool-git"], set())
+    assert plan.action == "skip"
+    assert "no repo package" in plan.reason
+
+
+def test_split_aur_member_without_counterpart_is_left_installed(tmp_path):
+    # wayland-docs-git's stock wayland-docs is in the repo but the local DB
+    # was given no supersedes row for it here: only wayland-git swaps.
+    [plan] = _resolve(_aur_state(tmp_path), ["wayland-git"],
+                      {"wayland-git", "wayland-docs-git"})
+    assert plan.action == "reinstall"
+    assert plan.members == [("wayland-git", "wayland")]
+
+
+def test_targets_a_previous_plan_covers_are_not_reverted_twice(tmp_path):
+    plans = _resolve(_aur_state(tmp_path), ["mesa", "vulkan-radeon"],
+                     {"mesa", "vulkan-radeon"})
+    assert [p.action for p in plans] == ["reinstall", "skip"]
+    assert plans[0].members == [("mesa", "mesa"), ("vulkan-radeon", "vulkan-radeon")]
+    assert "mesa" in plans[1].reason
+
+
+def test_execute_swaps_aur_build_for_repo_package_and_forgets_it(tmp_path, monkeypatch):
+    from sysforge.primitives import pacman
+    monkeypatch.setattr(pacman, "get_pacman_sync_version",
+                        lambda name: "1.0" if name in _REPO else None)
+    monkeypatch.setattr(pacman, "get_installed_substitutes", lambda: _SUBS)
+    monkeypatch.setattr(revert_cmd, "resolve_state_dir", lambda *a, **k: (tmp_path, "test"))
+    bs = _aur_state(tmp_path)
+    bs.save()
+    verb = revert_cmd.RevertToStockVerb()
+    args = _args(packages=["egl-wayland-git", "my-tool-git"])
+    with patch.object(revert_cmd.pacman, "reinstall_repo_pkgs") as reinstall, \
+         patch.object(shared, "forget_packages") as forget:
+        pre = verb.pre_check(args)
+        res = verb.execute(args, pre)
+    # pacman -S of the stock name, auto-confirming the conflict with the -git build
+    reinstall.assert_called_once_with(["egl-wayland"], replace=True)
+    assert forget.call_args.args[1] == ["egl-wayland-git"]
+    assert res.exit_code == 0

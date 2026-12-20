@@ -115,6 +115,7 @@ def test_revert_records_a_revert_opt_out(tmp_path, monkeypatch):
     _seed(tmp_path, "htop", "htop")
     verb = revert_cmd.RevertToStockVerb()
     args = cli_args("revert-to-stock", "htop", "--yes")
+    monkeypatch.setattr(revert_cmd.pacman, "get_pacman_sync_version", lambda name: "1.0")
     with patch.object(revert_cmd.pacman, "reinstall_repo_pkgs"):
         pre = verb.pre_check(args)
         assert verb.execute(args, pre).exit_code == 0
