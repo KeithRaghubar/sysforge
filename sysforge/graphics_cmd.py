@@ -15,7 +15,7 @@ namespace puts the three things a user does with it in one place:
   ``doctor.run_graphics_check``; no checks of its own.
 * ``revert-to-stock`` — every source-built package in the stack back to the
   repo build. Only target selection is new: planning, the prompt and the
-  revert itself are ``revert-to-stock``'s own (``RevertToStockVerb``).
+  revert itself are ``revert-to-stock``'s own, from ``verbs/shared.py``.
 """
 from __future__ import annotations
 
@@ -24,8 +24,8 @@ from sysforge.pipeline.state import resolve_state_dir
 from sysforge.primitives import journal, json_out
 from sysforge.primitives.build_state import BuildState
 from sysforge.primitives.graphics_stack import GraphicsPackage, graphics_packages, sort_key
-from sysforge.revert_cmd import RevertToStockVerb, plan_revert, resolve_repo_stock
 from sysforge.verbs.base import ExecResult, PreCheckResult, Verb, VerbGroup
+from sysforge.verbs.shared import plan_revert, resolve_repo_stock, revert_recovery, run_revert
 
 _log = log.get_logger("GRAPHICS")
 
@@ -157,12 +157,15 @@ class GraphicsCheckVerb(Verb):
 # graphics revert-to-stock
 # ---------------------------------------------------------------------------
 
-class GraphicsRevertVerb(RevertToStockVerb):
+class GraphicsRevertVerb(Verb):
     """``graphics revert-to-stock`` — every source-built graphics package back
-    to stock. Selects the targets, then runs ``revert-to-stock``'s own flow, so
-    the sentinel, prompt, journal and run log behave the same."""
+    to stock. Selects the targets, then runs ``revert-to-stock``'s own flow
+    (``shared.run_revert``), so the sentinel recovery, prompt and revert behave
+    the same."""
 
     name = "graphics revert-to-stock"
+    wants_run_log = True
+    requires_sentinel = True
 
     @classmethod
     def run_log_name(cls) -> str | None:
@@ -187,6 +190,10 @@ class GraphicsRevertVerb(RevertToStockVerb):
     def journal_target(self, args) -> str | None:
         return journal.pkg_target(getattr(args, "graphics_targets", []))
 
+    def sentinel_recovery(self, args, pre: PreCheckResult):
+        del args
+        return revert_recovery(pre.ctx.get("plans", []))
+
     def pre_check(self, args) -> PreCheckResult:
         state_dir, _ = resolve_state_dir(getattr(args, "state_dir", None))
         bs = BuildState(state_dir)
@@ -203,7 +210,10 @@ class GraphicsRevertVerb(RevertToStockVerb):
         if not pre.ctx["plans"]:
             _log.ui("[revert] no source-built graphics packages; nothing to do")
             return ExecResult(exit_code=0)
-        return super().execute(args, pre)
+        return ExecResult(exit_code=run_revert(
+            pre.ctx["plans"], pre.ctx["state_dir"],
+            dry_run=bool(getattr(args, "dry_run", False)),
+            yes=bool(getattr(args, "yes", False))))
 
 
 #: `sysforge graphics`: list / check / revert-to-stock. Bare `graphics` lists.
