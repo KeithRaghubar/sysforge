@@ -7,7 +7,7 @@
 dir=$(stage_pkg tree)
 
 step "without a terminal, build refuses an un-opted-in repo package"
-sysforge build "$dir" -si </dev/null
+expect_exit 1 sysforge build "$dir" -si </dev/null
 pacman -Qi tree >/dev/null 2>&1 && fail "tree was installed without an opt-in"
 
 step "at a terminal, the opt-in prompt builds it and saves the answer"

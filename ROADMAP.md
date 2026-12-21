@@ -116,7 +116,6 @@ canonical ordering.
 | `4.0.1-DOC3` | the README shows what SysForge is before it explains it | med | medium | patch |
 | `4.0.0-B20` | the PGO pass plan still describes, and falls back for, the split llvm layout | low | small | patch |
 | `4.0.1-B16` | every log-file line is stamped with its date as well as its time | low | small | patch |
-| `3.5.0-DEV33` | an end-to-end scenario for unattended runs | low | small | patch |
 | `3.5.0-DEV34` | an end-to-end scenario for the --frozen and --thaw flags | low | small | patch |
 | `4.0.1-DEV3` | make vm-fetch-iso downloads the current Arch installer ISO into the VM directory | low | small | patch |
 | `3.5.0-DEV26` | a release-time run of the real toolchain → kernel chain on real hardware | low | medium | patch |
@@ -281,16 +280,6 @@ canonical ordering.
   `state profiles` lists it, and the second build used it (the recorded flags). Asserts on what was
   recorded and used, not on speed.
   *Priority: low · Effort: medium · Bump: patch* — a documented guide path, used occasionally; the stand-in package is the work.
-
----
-
-- **`3.5.0-DEV33` — an end-to-end scenario for unattended runs.** `--unattended` and `update --yes`
-  (`3.5.0-F20`) are for timers and scripts: they must never block on a prompt and must refuse what
-  needs consent instead of assuming it. The scenario runs `update --unattended` with stdin closed and
-  no terminal, against a state that would prompt (a repo package awaiting opt-in, a PKGBUILD change
-  awaiting review), and asserts it exits within a timeout, installs nothing it needed consent for, and
-  says why; then `uninstall --yes` completes without a terminal.
-  *Priority: low · Effort: small · Bump: patch* — new and documented in the kernel guide; the maintainer runs no timers, so lower value here.
 
 ---
 

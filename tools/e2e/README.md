@@ -52,6 +52,7 @@ running `make e2e`.
 | `40-pre-install-failure` | a build failing before any install leaves no sentinel |
 | `45-interactive` | `update --interactive` and `build --interactive` put pacman's conflict question to the user; without the flag the install stops and nothing changes |
 | `46-dropin-batch` | a drop-in replacement installed beside an unrelated conflict stops instead of removing the unrelated package; alone, it replaces its target without a question |
+| `47-unattended` | with stdin closed and no terminal, `--unattended` and `update --yes` refuse a change awaiting review and an un-opted-in repo package, say why and install nothing; `uninstall --yes` completes |
 | `48-sandbox` | `[security] sandbox_builds` in the VM (`make vm-e2e`): a plain build, one whose dependency only the local repo has, a `-git` build and an AUR build, each from the chroot and recorded as sandboxed; `--no-sandbox` builds on the host |
 | `50-maintain` | `state list`, `resolve`, `log`, `packages add`/`list`/`remove`/`add-group`, `state forget` and `uninstall` on a source-built package |
 | `60-revert-to-stock` | a source-built repo package replaced by the stock one, its record dropped |

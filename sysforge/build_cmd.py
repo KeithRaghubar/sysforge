@@ -488,6 +488,10 @@ class BuildVerb(Verb):
         # the source tree first (build-only concern). A purge refusal skips
         # that package but does not abort the rest of the batch.
         targets = []
+        # Arguments refused here (not declined at the prompt): any one makes
+        # the run exit 1, as a review refusal does (4.1.0-B6), so a script or
+        # timer does not read a refusal as success.
+        refused: list[str] = []
         for pkg in packages:
             if cleansrc_active:
                 from sysforge.primitives.aur import purge_src
@@ -497,6 +501,7 @@ class BuildVerb(Verb):
                         purge_src(target_dir, force=cleansrc_force)
                     except RuntimeError as e:
                         _log.error(f"--cleansrc {pkg!r}: {e}")
+                        refused.append(pkg)
                         continue
             pkgbuild = find_pkgbuild(pkg, config)
             target = build_core.target_from_pkgbuild(pkgbuild)
@@ -535,6 +540,7 @@ class BuildVerb(Verb):
                         f"{target.pkgbase} --enable-build-from-source`), or pass "
                         "--force to build it this run only."
                     )
+                    refused.append(target.pkgbase)
                     continue
 
             # Two arguments can resolve to the same pkgbase — split-package
@@ -557,7 +563,7 @@ class BuildVerb(Verb):
             targets.append(target)
 
         if not targets:
-            return ExecResult()
+            return ExecResult(exit_code=1 if refused else 0)
 
         # `build` is a strict subset of `update`: it routes through the same
         # shared engine (dep pre-install + AUR/local dep build, makepkg with
@@ -629,6 +635,7 @@ class BuildVerb(Verb):
             # User aborted at the PKGBUILD review gate; build_core already
             # printed the abort line. Exit 2 mirrors the sentinel-refusal code.
             return ExecResult(exit_code=2)
-        if outcome.failed_pkgs or outcome.install_failed or outcome.review_refused:
+        if (outcome.failed_pkgs or outcome.install_failed or outcome.review_refused
+                or refused):
             return ExecResult(exit_code=1)
         return ExecResult()

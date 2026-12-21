@@ -53,6 +53,10 @@ https://keepachangelog.com/en/1.1.0/
 
 ## Changed
 
+- **`3.5.0-DEV33` — an end-to-end scenario for unattended runs.** **Now:** `47-unattended` runs each command with stdin closed, in a new session with no controlling terminal, under a 10-minute timeout. `update --unattended` and `update --yes` refuse a PKGBUILD change awaiting review: they exit 1, report it under "Refused at review" and rebuild nothing. `build --unattended` refuses a repo package that was never opted in and saves no opt-in. `uninstall --yes` completes. `update` adds no repo packages, so the opt-in refusal is exercised through `build`.
+
+---
+
 - **`4.1.0-DEV1` — `tools/dev_install.sh` replaces stale copies of sysforge's own hook files.** **Before:** any regular file at a target path was skipped as possibly package-owned, so hooks and the helper an earlier `sysforge setup` had copied into place stayed as they were. An old `pacman-hook-helper.sh` without the `linkage` kind then answered `sysforge-linkage.hook` with an empty sentinel and never ran the scan. **Now:** it asks `pacman -Qo`: a file a package owns is still skipped, as is an unowned file that differs from the checkout (a config with local edits). An unowned file identical to the checkout, or an unowned copy of a hook or the helper, is replaced by the symlink.
 
 ---
@@ -91,3 +95,7 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.1.0-B5` — the linkage check covers programs, and finds any library they need that is gone.** **Before:** `sysforge doctor pkg` and `sysforge graphics check` checked only a package's `.so` files, and reported a missing library only when a versioned symbol pointed at it. When a repo upgrade moved `libdisplay-info` from 0.3.0 to 0.4.0, `libdisplay-info.so.3` was removed; `cosmic-comp-git`'s `/usr/bin/cosmic-comp` still needed it, so the compositor could not start and the next boot ended at a text console, while `graphics check` reported nothing. **Now:** every program and library a package installs is checked, and each library it needs that the system loader cannot find is reported, for example `cosmic-comp: NEEDED lib 'libdisplay-info.so.3' not found`. For a package you built (AUR or sysforge-built), the fix shown is `sysforge build <package>`, and with `--suggest` that package is its own rebuild candidate, which `--apply` rebuilds.
+
+---
+
+- **`4.1.0-B6` — `build` exits 1 when it refuses an argument without a terminal.** **Before:** with no terminal (or with `--unattended`), `build` of a repo package that was never opted into source builds logged an error, skipped it and exited 0, so a script or timer read the refusal as success; a `--cleansrc` purge refusal did the same. **Now:** either refusal makes the run exit 1 once the rest of the batch is built, as a refusal at review already did. Declining the opt-in at the prompt still exits 0. Found by the new `47-unattended` scenario; `20-repo-optin` now expects the exit code.
