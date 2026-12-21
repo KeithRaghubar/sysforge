@@ -2213,3 +2213,72 @@ def test_config_flag_selects_only_the_config_axis(monkeypatch):
 
     assert doctor._resolve_axis_names(args) == ["config"]
     assert args.config == _LIVE_CONFIG
+
+
+# ---------------------------------------------------------------------------
+# Executables are checked for missing NEEDED libs (4.1.0-B5)
+# ---------------------------------------------------------------------------
+
+_GONE_ISSUE = ("cosmic-comp: NEEDED lib 'libdisplay-info.so.3' not found in "
+               "ldconfig cache; may not be installed or ldconfig not yet run")
+
+
+def test_check_one_reports_an_executable_whose_library_was_bumped(tmp_path, monkeypatch):
+    """2026-12-20: libdisplay-info 0.3 -> 0.4 removed .so.3 and graphics check
+    still passed, because only `.so` files were looked at."""
+    from tests.elf_fixture import write_elf
+    from sysforge.primitives import abi_check
+    write_elf(tmp_path / "usr/bin/cosmic-comp", needed=["libdisplay-info.so.3"])
+    write_elf(tmp_path / "usr/share/cosmic/not-scanned", needed=["libnope.so.1"])
+    monkeypatch.setattr(doctor.pacman, "get_package_depends", lambda name: [])
+    monkeypatch.setattr(doctor.pacman, "get_package_files",
+                        lambda name: ["usr/bin/cosmic-comp", "usr/share/cosmic/not-scanned"])
+    monkeypatch.setattr(abi_check, "_build_ldconfig_map", lambda: {})
+    _, abi_issues, so_paths, skipped = doctor._check_one(
+        "cosmic-comp-git", set(), {"cosmic-comp-git": "1.12.0"}, tmp_path)
+    assert abi_issues == [_GONE_ISSUE]
+    assert so_paths == [] and skipped is False
+
+
+def test_check_one_reports_a_library_s_missing_needed_once(tmp_path, monkeypatch):
+    from tests.elf_fixture import write_elf
+    from sysforge.primitives import abi_check
+    lib = write_elf(tmp_path / "usr/lib/libx.so.1", needed=["libgone.so.2"], executable=False)
+    msg = abi_check.missing_needed_message(lib.name, "libgone.so.2")
+    monkeypatch.setattr(doctor.pacman, "get_package_depends", lambda name: [])
+    monkeypatch.setattr(doctor.pacman, "get_package_files", lambda name: ["usr/lib/libx.so.1"])
+    monkeypatch.setattr(doctor, "check_so_files", lambda paths, benign_sink=None: [msg])
+    monkeypatch.setattr(abi_check, "_build_ldconfig_map", lambda: {})
+    _, abi_issues, _, _ = doctor._check_one("x", set(), {"x": "1"}, tmp_path)
+    assert abi_issues == [msg]
+
+
+def test_collect_suggestions_rebuilds_a_foreign_package_whose_soname_is_gone(monkeypatch):
+    monkeypatch.setattr(doctor, "suggest_for_soname", lambda *a, **k: [])
+    out = doctor._collect_suggestions("cosmic-comp-git", [], [_GONE_ISSUE],
+                                      installed_names={"cosmic-comp-git"},
+                                      foreign={"cosmic-comp-git"})
+    assert out == {_GONE_ISSUE: (doctor.SUGGEST_KIND_REBUILD, ["cosmic-comp-git"])}
+
+
+def test_collect_suggestions_keeps_install_for_a_repo_package(monkeypatch):
+    monkeypatch.setattr(doctor, "suggest_for_soname", lambda *a, **k: [])
+    out = doctor._collect_suggestions("mesa", [], [_GONE_ISSUE],
+                                      installed_names={"mesa"}, foreign=set())
+    assert out == {_GONE_ISSUE: (doctor.SUGGEST_KIND_INSTALL, [])}
+
+
+def test_abiwalk_tells_how_to_rebuild_a_foreign_package_without_suggest(monkeypatch):
+    args = argparse.Namespace(packages=["cosmic-comp-git"], graphics=False, all=False,
+                              repo=False, shallow=True, findings_only=False)
+    monkeypatch.setattr(doctor.pacman, "get_all_installed_packages",
+                        lambda: {"cosmic-comp-git": "1.12.0"})
+    monkeypatch.setattr(doctor.pacman, "get_foreign_packages",
+                        lambda: {"cosmic-comp-git": "1.12.0"})
+    monkeypatch.setattr(doctor, "_walk_closure", lambda roots, shallow: ["cosmic-comp-git"])
+    monkeypatch.setattr(doctor, "_parse_ldconfig", lambda fn: set())
+    monkeypatch.setattr(doctor, "_check_one", lambda *a, **k: ([], [_GONE_ISSUE], [], False))
+    findings = doctor.AbiWalk(args, {}).run()
+    linkage = [f for f in findings if f.check_id.startswith("abi:linkage:")]
+    assert len(linkage) == 1
+    assert "sysforge build cosmic-comp-git" in linkage[0].remediation

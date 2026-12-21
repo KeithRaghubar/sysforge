@@ -40,6 +40,13 @@ Public API:
         Structured forms of the two above; each finding carries the NEEDED
         libs it binds to.
 
+    find_missing_needed(paths, *, ldconfig_map=None, installed_names=None)
+        -> list[AbiFinding]
+        Any ELF file, executable or library: each NEEDED soname the loader
+        cannot find (4.1.0-B5). Read by doctor and the linkage hook
+        (primitives/linkage.py). read_elf_dynamic / is_elf are its
+        subprocess-free ELF reader.
+
     source_built_skew_findings(pkg_paths, source_built) -> list[AbiFinding]
         The blocking pre-install gate: findings against libraries owned by a
         source-built package (3.2.0-B20).
@@ -49,8 +56,11 @@ from __future__ import annotations
 
 import os
 import re
+import stat
+import struct
 import subprocess
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -289,6 +299,204 @@ def _dependency_closure(lib_paths: list[str], so_class: str,
     return seen
 
 
+# ---------------------------------------------------------------------------
+# NEEDED resolution over any ELF file (4.1.0-B5)
+# ---------------------------------------------------------------------------
+
+_ELF_MAGIC = b"\x7fELF"
+_SHT_DYNAMIC = 6
+_DT_NULL, _DT_NEEDED, _DT_RPATH, _DT_RUNPATH = 0, 1, 15, 29
+
+# Where the loader looks when neither RUNPATH nor the ld.so cache has the
+# soname: its trusted default dirs, so a library installed after the last
+# `ldconfig` still resolves.
+_DEFAULT_LIB_DIRS = {"ELF64": ("/usr/lib",), "ELF32": ("/usr/lib32",)}
+
+
+@dataclass(frozen=True)
+class ElfDynamic:
+    """An ELF file's dynamic linking needs: its class, its NEEDED sonames and
+    the dirs its DT_RUNPATH (else DT_RPATH) names, ``$ORIGIN`` expanded."""
+
+    elf_class: str
+    needed: tuple[str, ...]
+    search_dirs: tuple[str, ...]
+
+
+# Trees that hold no loadable code; skipping them before any syscall keeps a
+# whole-package scan fast (icon themes are most of a desktop's files).
+_NON_CODE_PREFIXES = ("usr/share/", "usr/include/", "/usr/share/", "/usr/include/")
+
+
+def is_elf(path: Path) -> bool:
+    """True for a regular file (not a symlink) that starts with the ELF magic.
+
+    Only an executable file or one named like a shared object (``.so``,
+    ``.so.N``; ``.node`` addons) is opened: a program is installed with an
+    execute bit, and a library without one still carries a ``.so`` name."""
+    try:
+        st = path.lstat()
+    except OSError:
+        return False
+    if not stat.S_ISREG(st.st_mode):
+        return False
+    if not (st.st_mode & 0o111 or _is_shared_object_name(path.name)
+            or path.name.endswith(".node")):
+        return False
+    try:
+        with path.open("rb") as f:
+            return f.read(4) == _ELF_MAGIC
+    except OSError:
+        return False
+
+
+def package_elf_files(owned: list[str], root: Path = Path("/")) -> list[Path]:
+    """The ELF files among a package's owned paths (as the local DB lists
+    them, no leading slash), resolved under *root*."""
+    return [root / rel for rel in owned
+            if not rel.startswith(_NON_CODE_PREFIXES) and is_elf(root / rel)]
+
+
+def _read_cstr(f, offset: int) -> str:
+    f.seek(offset)
+    buf = b""
+    while b"\0" not in buf:
+        chunk = f.read(256)
+        if not chunk:
+            break
+        buf += chunk
+    return buf.split(b"\0", 1)[0].decode("utf-8", "replace")
+
+
+def read_elf_dynamic(path: Path) -> ElfDynamic | None:
+    """Parse *path*'s dynamic section from its section headers, without a
+    subprocess: the linkage hook reads thousands of files, and a ``readelf``
+    per file costs seconds. ``None`` when the file is not ELF or has no
+    section headers to read (a ``sstrip``-ed file); callers then fall back to
+    ``readelf``. A static binary returns an empty ``needed``."""
+    try:
+        with path.open("rb") as f:
+            ident = f.read(16)
+            if len(ident) < 16 or ident[:4] != _ELF_MAGIC or ident[4] not in (1, 2):
+                return None
+            is64 = ident[4] == 2
+            end = "<" if ident[5] == 1 else ">"
+            if is64:
+                f.seek(0x28)
+                (shoff,) = struct.unpack(end + "Q", f.read(8))
+                f.seek(0x3A)
+            else:
+                f.seek(0x20)
+                (shoff,) = struct.unpack(end + "I", f.read(4))
+                f.seek(0x2E)
+            shentsize, shnum = struct.unpack(end + "HH", f.read(4))
+            if not shoff or not shentsize:
+                return None
+            sh_fmt = end + ("IIQQQQIIQQ" if is64 else "IIIIIIIIII")
+            sh_size = struct.calcsize(sh_fmt)
+
+            def section(i: int) -> tuple:
+                f.seek(shoff + i * shentsize)
+                return struct.unpack(sh_fmt, f.read(sh_size))
+
+            if shnum == 0:  # more sections than fit in e_shnum: count in [0].sh_size
+                shnum = section(0)[5]
+            klass = "ELF64" if is64 else "ELF32"
+            for i in range(shnum):
+                sh = section(i)
+                if sh[1] != _SHT_DYNAMIC:
+                    continue
+                dyn_off, dyn_size, link = sh[4], sh[5], sh[6]
+                str_off = section(link)[4]
+                ent_fmt = end + ("qQ" if is64 else "iI")
+                ent_size = struct.calcsize(ent_fmt)
+                f.seek(dyn_off)
+                raw = f.read(dyn_size)
+                needed_offs: list[int] = []
+                runpath = rpath = None
+                for pos in range(0, len(raw) - ent_size + 1, ent_size):
+                    tag, val = struct.unpack_from(ent_fmt, raw, pos)
+                    if tag == _DT_NULL:
+                        break
+                    if tag == _DT_NEEDED:
+                        needed_offs.append(val)
+                    elif tag == _DT_RUNPATH:
+                        runpath = val
+                    elif tag == _DT_RPATH:
+                        rpath = val
+                needed = tuple(_read_cstr(f, str_off + o) for o in needed_offs)
+                # The loader ignores DT_RPATH when DT_RUNPATH is set.
+                chosen = runpath if runpath is not None else rpath
+                dirs: tuple[str, ...] = ()
+                if chosen is not None:
+                    origin = str(path.parent)
+                    dirs = tuple(d.replace("${ORIGIN}", origin).replace("$ORIGIN", origin)
+                                 for d in _read_cstr(f, str_off + chosen).split(":") if d)
+                return ElfDynamic(klass, needed, dirs)
+            return ElfDynamic(klass, (), ())
+    except (OSError, struct.error):
+        return None
+
+
+def missing_needed_message(name: str, soname: str) -> str:
+    """The one wording of a NEEDED lib the loader cannot find; doctor's
+    ``_ABI_NEEDED_ISSUE_RE`` parses it."""
+    return (f"{name}: NEEDED lib {soname!r} not found in ldconfig cache; "
+            "may not be installed or ldconfig not yet run")
+
+
+def find_missing_needed(paths: list[Path], *,
+                        ldconfig_map: dict[tuple[str, str], str] | None = None,
+                        installed_names: Callable[[], set[str]] | None = None,
+                        ) -> list[AbiFinding]:
+    """A ``missing_needed`` finding for every NEEDED soname of each ELF file in
+    *paths* (executables and libraries alike) that the loader cannot find:
+    not in its RUNPATH dirs, the ld.so cache, its own dir or the default lib
+    dir (4.1.0-B5). This is how a repo soname bump strands a local build:
+    ``libdisplay-info`` 0.3 → 0.4 removed ``.so.3`` and ``cosmic-comp`` could
+    no longer start. Unlike :func:`find_abi_issues` it needs no versioned
+    symbol to bind the soname to, so an unversioned library counts too.
+
+    ``installed_names``, when given, returns the basenames of every installed
+    package file; a soname found there is taken as resolvable, since such a
+    library lives in a private dir a host program's RUNPATH or launcher puts
+    on the path. It is called at most once, and only for an unresolved soname.
+    """
+    if ldconfig_map is None:
+        ldconfig_map = _build_ldconfig_map()
+    known: set[str] | None = None
+    out: list[AbiFinding] = []
+    for path in paths:
+        if _is_shim_lib(path):
+            continue
+        dyn = read_elf_dynamic(path)
+        if dyn is None:
+            needed_list, dirs_list = _dynamic_deps(path)
+            klass = _elf_class(path) or "ELF64"
+            dyn = ElfDynamic(klass, tuple(needed_list), tuple(dirs_list))
+        own_dir = str(path.parent)
+        for soname in dyn.needed:
+            if "/" in soname:
+                # A NEEDED with a slash is a path the loader opens as written,
+                # after the same $ORIGIN expansion RUNPATH gets.
+                target = soname.replace("${ORIGIN}", own_dir).replace("$ORIGIN", own_dir)
+                if Path(own_dir, target).is_file():
+                    continue
+            elif _resolve_soname(soname, dyn.elf_class, list(dyn.search_dirs),
+                                 ldconfig_map, own_dir):
+                continue
+            if any(Path(d, soname).is_file()
+                   for d in _DEFAULT_LIB_DIRS.get(dyn.elf_class, ())):
+                continue
+            if installed_names is not None:
+                known = installed_names() if known is None else known
+                if soname in known:
+                    continue
+            out.append(AbiFinding(so=str(path), kind="missing_needed",
+                                  message=missing_needed_message(path.name, soname)))
+    return out
+
+
 def _parse_verneed(version_info: str) -> dict[str, set[str]]:
     """Parse `readelf --version-info` Verneed entries into {version: {soname}}.
 
@@ -341,7 +549,17 @@ def _is_optional_llvm_target_init(sym: str, ver: str) -> bool:
 
 
 def _elf_class(so_path: Path) -> str:
-    """Return 'ELF32' or 'ELF64' for so_path; empty string on failure."""
+    """Return 'ELF32' or 'ELF64' for so_path; empty string on failure.
+
+    Reads the class byte (EI_CLASS) directly, and asks ``readelf -h`` only
+    when the file is too short to carry an ELF header."""
+    try:
+        with Path(so_path).open("rb") as f:
+            ident = f.read(16)
+        if len(ident) == 16 and ident[:4] == _ELF_MAGIC and ident[4] in (1, 2):
+            return "ELF64" if ident[4] == 2 else "ELF32"
+    except OSError:
+        pass
     result = run.probe(["readelf", "-h", str(so_path)], stdin=subprocess.DEVNULL)
     if result.returncode != 0:
         return ""
@@ -659,10 +877,7 @@ def find_abi_issues(so_paths: list[Path], *,
         for soname in sorted(needed_missing):
             issues.append(AbiFinding(
                 so=so_path.name, kind="missing_needed",
-                message=(
-                    f"{so_path.name}: NEEDED lib {soname!r} not found in ldconfig cache; "
-                    "may not be installed or ldconfig not yet run"
-                ),
+                message=missing_needed_message(so_path.name, soname),
             ))
 
     return issues
