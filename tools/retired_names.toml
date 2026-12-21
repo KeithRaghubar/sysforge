@@ -131,3 +131,14 @@ allow = [
     "tests/test_kernel_config_review.py",
 ]
 
+# --- 4.1.0-F2: the graphics stack is found from installed files ------------
+
+[[retired]]
+name = "GRAPHICS_BASE"
+id = "4.1.0-F2"
+use = "graphics_stack.graphics_stack_names"
+
+[[retired]]
+name = "GRAPHICS_BY_VENDOR"
+id = "4.1.0-F2"
+use = "graphics_stack.graphics_stack_names"

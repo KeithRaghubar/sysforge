@@ -8,7 +8,7 @@
   "properties": {
     "schema": {"const": 1},
     "kind": {"const": "doctor"},
-    "scope": {"enum": ["system", "pkg"]},
+    "scope": {"enum": ["system", "pkg", "graphics"]},
     "affected": {
       "type": "array",
       "items": {
