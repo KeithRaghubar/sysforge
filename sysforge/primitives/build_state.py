@@ -198,14 +198,26 @@ def group_by_pkgbase(packages: dict) -> tuple[dict, dict]:
 
     Returns:
         pkgbase_map   — {pkgbase: [pkgname, ...]}
-        pkgbase_entry — {pkgbase: representative_record}  (first seen wins)
+        pkgbase_entry — {pkgbase: representative_record}
+
+    The representative is a member's source-built record when one has it, else
+    the first member seen (4.1.0-B8). ``update`` passes members in set order,
+    which changes from run to run, and gives a member without a record (a
+    ``-debug`` package, a split sibling recorded only as a pacman marker) a
+    stand-in entry whose ``pkgbuild_dir`` is ``pkgbuild_src_dir/<pkgbase>``;
+    first-seen alone let that stand-in replace the real record's directory on
+    some runs, and the package was skipped as "pkgbuild_dir not found".
     """
+    def _recorded(entry: dict) -> bool:
+        return entry.get("build_mode", BUILD_MODE_PACMAN) != BUILD_MODE_PACMAN
+
     pkgbase_map: dict[str, list] = {}
     pkgbase_entry: dict[str, dict] = {}
     for pkgname, entry in packages.items():
         base = entry.get("pkgbase", pkgname)
         pkgbase_map.setdefault(base, []).append(pkgname)
-        if base not in pkgbase_entry:
+        held = pkgbase_entry.get(base)
+        if held is None or (_recorded(entry) and not _recorded(held)):
             pkgbase_entry[base] = entry
     return pkgbase_map, pkgbase_entry
 

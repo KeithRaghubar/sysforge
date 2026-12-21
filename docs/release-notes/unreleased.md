@@ -107,3 +107,7 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.1.0-B7` — a command started with stdin closed runs as one with no terminal.** **Before:** started with stdin closed (`sysforge update --yes <&-`, as some job runners start commands), any command that checks for a terminal before asking crashed with a traceback (`'NoneType' object has no attribute 'isatty'`), and the next file sysforge opened took the closed descriptor, which its child processes then inherited as their stdin. **Now:** sysforge opens `/dev/null` as stdin first, so the run behaves as it does with `</dev/null`: it asks nothing and refuses what needs an answer. Found by the `47-unattended` scenario in CI.
+
+---
+
+- **`4.1.0-B8` — `update` uses a split package's build record whichever member it reads first.** **Before:** when one member of a pkgbase had a source-built record and another had none (its `-debug` package, or a sibling recorded only as installed from pacman), `update` sometimes took the directory of the member without one (`pkgbuild_src_dir/<pkgbase>`), warned `pkgbuild_dir … not found; skipping` and left the package unchecked even with a newer version waiting. Which member it read first changed from one run to the next. **Now:** the member with the build record decides where the PKGBUILD is, on every run. Found by the `47-unattended` scenario in CI.
