@@ -117,7 +117,6 @@ canonical ordering.
 | `4.1.0-F5` | update --sysupgrade runs pacman -Syu before it builds | med | medium | minor |
 | `4.0.0-B20` | the PGO pass plan still describes, and falls back for, the split llvm layout | low | small | patch |
 | `4.0.1-B8` | the run commands follow the packages.toml [build] defaults for cache_report and persist_log | low | small | patch |
-| `4.0.1-B14` | a missing dependency that is not in any repo is reported as an unbuilt AUR dependency, not as version skew | low | small | patch |
 | `4.0.1-B16` | every log-file line is stamped with its date as well as its time | low | small | patch |
 | `3.5.0-DEV33` | an end-to-end scenario for unattended runs | low | small | patch |
 | `3.5.0-DEV34` | an end-to-end scenario for the --frozen and --thaw flags | low | small | patch |
@@ -260,25 +259,6 @@ canonical ordering.
   each `run` verb picks up a configured `true`, and its `--no-` form overrides it.
   *Priority: low · Effort: small · Bump: patch* — a log kept or a summary printed; the fix is
   three resolver calls per verb and the flag declarations.
-
----
-
-- **`4.0.1-B14` — a missing dependency that is not in any repo is reported as an unbuilt AUR
-  dependency, not as version skew.** When makepkg's dependency install fails (exit 8 or `target not
-  found:` lines), `makepkg_invoke` (`sysforge/primitives/makepkg_invoke.py`) always warns `This
-  usually means related PKGBUILDs are at different versions. Sync them with sysforge fetch <pkg>…,
-  then retry with -m '-f'`. That fits a repo package pinned to a sibling's exact version. It does not
-  fit a name no sync repo carries: on 2026-12-06 `lib32-imlib2` failed on four AUR makedepends that
-  had never been built, because the dependency before them had failed (`4.0.1-B13`), and the advice
-  to fetch and force a rebuild would have reproduced the failure. The hint should split the missing
-  names by `aur.repo_packages` (the existing repo-membership probe, standards row 23a): names no
-  repo carries are reported as AUR dependencies that are not built or installed, naming the
-  `[failures]` entry for any that has one, with `sysforge build <dep>` as the next step. Only the
-  repo-carried names keep the version-skew hint. In the sandbox the same names can also mean a
-  host-built package missing from the local repo, so the hint names that case when
-  `sandbox_builds` is on.
-  *Priority: low · Effort: small · Bump: patch* — wrong advice on a failure that already says what
-  is missing; the probe it needs exists.
 
 ---
 
