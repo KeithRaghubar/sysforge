@@ -52,11 +52,12 @@ repo_mode = "build_from_source"  # "pacman" (default) | "build_from_source" — 
 #                       # [Y/n]" before changing anything; false or --yes skips it.
 #                       # Runs with no terminal never ask.
 #
-# Standing defaults for build-run flags. The matching CLI flags
-# (--abi-check / --cache-report / --persist-log) still win when passed,
-# and each --no- form turns its setting off for one run.
+# Standing defaults for build-run flags, read by build, update and the
+# run packages / toolchain / kernel / pipeline commands. The matching CLI
+# flags (--abi-check / --cache-report / --persist-log) still win when
+# passed, and each --no- form turns its setting off for one run.
 # Note: --force ignores these (explicit this-run-only override).
-# abi_check = false      # run post-build ABI check (build verb)
+# abi_check = false      # run post-build ABI check on built shared libraries
 # cache_report = false   # print ccache/sccache summary after each build
 # persist_log = false    # keep the per-package log after a successful build
 

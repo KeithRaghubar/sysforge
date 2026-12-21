@@ -735,9 +735,12 @@ _sysforge_run_pipeline() {
     '--no-pkg-log[disable per-package log files]' \
     '--log-dir[directory for log files]:directory:_files -/' \
     '--truncate-log[truncate unified log before this run]' \
-    '--persist-log[keep logs after successful run]' \
-    '--cache-report[print ccache/sccache summary after run]' \
-    '--abi-check[post-build ABI check on built shared libraries]' \
+    '(--no-persist-log)--persist-log[keep logs after successful run]' \
+    '(--persist-log)--no-persist-log[drop the logs, despite the config]' \
+    '(--no-cache-report)--cache-report[print ccache/sccache summary after run]' \
+    '(--cache-report)--no-cache-report[no cache summary, despite the config]' \
+    '(--no-abi-check)--abi-check[post-build ABI check on built shared libraries]' \
+    '(--abi-check)--no-abi-check[no ABI check, despite the config]' \
     '--no-update[skip the source sync, build as checked out]'
 }
 
@@ -755,9 +758,12 @@ _sysforge_run_toolchain() {
     '--dry-run[show what would run without executing]' \
     '--no-update[skip the source sync, build as checked out]' \
     '(-m --makepkg)'{-m,--makepkg}'[extra makepkg flags]:flags' \
-    '--persist-log[keep logs after successful run]' \
-    '--cache-report[print ccache/sccache summary after run]' \
-    '--abi-check[post-build ABI check on built shared libraries]' \
+    '(--no-persist-log)--persist-log[keep logs after successful run]' \
+    '(--persist-log)--no-persist-log[drop the logs, despite the config]' \
+    '(--no-cache-report)--cache-report[print ccache/sccache summary after run]' \
+    '(--cache-report)--no-cache-report[no cache summary, despite the config]' \
+    '(--no-abi-check)--abi-check[post-build ABI check on built shared libraries]' \
+    '(--abi-check)--no-abi-check[no ABI check, despite the config]' \
     '--state-dir[override state directory]:directory:_files -/' \
     '--rebuild-profdata[deprecated\: force a full 4-pass PGO build]' \
     '(--no-reuse-built)--reuse-built[deprecated\: reuse unchanged Pass-4 packages]' \
@@ -788,10 +794,13 @@ _sysforge_run_packages() {
     '--retry-failed[retry failed packages without prompting]' \
     '--no-update[skip the source sync, build as checked out]' \
     '--no-pkg-log[disable per-package log files]' \
-    '--persist-log[keep logs after successful run]' \
+    '(--no-persist-log)--persist-log[keep logs after successful run]' \
+    '(--persist-log)--no-persist-log[drop the logs, despite the config]' \
     '--log-dir[directory for log files]:directory:_files -/' \
-    '--cache-report[print ccache/sccache summary after run]' \
-    '--abi-check[post-build ABI check on built shared libraries]' \
+    '(--no-cache-report)--cache-report[print ccache/sccache summary after run]' \
+    '(--cache-report)--no-cache-report[no cache summary, despite the config]' \
+    '(--no-abi-check)--abi-check[post-build ABI check on built shared libraries]' \
+    '(--abi-check)--no-abi-check[no ABI check, despite the config]' \
     '--state-dir[override state directory]:directory:_files -/' \
     '--profile-conf[alternate profiles.toml]:file:_files'
 }
@@ -818,10 +827,13 @@ _sysforge_run_kernel() {
     '--autofdo[sample-based kernel FDO step (LLVM only)]:step:(record capture use)' \
     '--propeller[round 2: Propeller on the pinned AutoFDO profile]' \
     '--no-pkg-log[disable per-package log files]' \
-    '--persist-log[keep logs after successful run]' \
+    '(--no-persist-log)--persist-log[keep logs after successful run]' \
+    '(--persist-log)--no-persist-log[drop the logs, despite the config]' \
     '--log-dir[directory for log files]:directory:_files -/' \
-    '--cache-report[print ccache/sccache summary after run]' \
-    '--abi-check[post-build ABI check on built shared libraries]' \
+    '(--no-cache-report)--cache-report[print ccache/sccache summary after run]' \
+    '(--cache-report)--no-cache-report[no cache summary, despite the config]' \
+    '(--no-abi-check)--abi-check[post-build ABI check on built shared libraries]' \
+    '(--abi-check)--no-abi-check[no ABI check, despite the config]' \
     '--state-dir[override state directory]:directory:_files -/' \
     '--profile-conf[alternate profiles.toml]:file:_files'
 }

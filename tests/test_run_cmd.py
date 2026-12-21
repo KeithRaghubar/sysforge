@@ -6,6 +6,8 @@ Guards the "last-mile" wiring where a CLI flag must be copied into the
 ``--reuse-built`` silently dead: defined in the parser, read by the stage via
 ``getattr(options, "reuse_built", False)``, but never forwarded by the verb).
 """
+import pytest
+
 from sysforge.cli import _build_parser
 
 
@@ -201,6 +203,7 @@ def test_every_run_stage_flag_reaches_the_stage():
     import re
     from pathlib import Path
 
+    from sysforge.primitives.config import BUILD_RUN_FLAGS
     from sysforge.verbs.registry import build_parser
     src = (Path(__file__).resolve().parent.parent / "sysforge/run_cmd.py").read_text()
     classes = {n.name: ast.get_source_segment(src, n) for n in ast.parse(src).body
@@ -218,6 +221,8 @@ def test_every_run_stage_flag_reaches_the_stage():
             set(re.findall(r'getattr\(args, "(\w+)"', execute))
         if "load_config_with_overrides(args)" in execute:
             read |= {"packages", "profile_conf"}
+        if "resolve_build_run_flags(args" in execute:
+            read |= set(BUILD_RUN_FLAGS)
         lost = set(vars(root.parse_args(["run", stage]))) - global_dests - read
         if lost:
             dropped[stage] = sorted(lost)
@@ -284,3 +289,51 @@ def test_global_inhibit_sleep_pair_parses_and_hoists():
     assert _build_parser().parse_args(argv).inhibit_sleep is True
     argv = _hoist_global_flags(["build", "foo", "--no-inhibit-sleep"])
     assert _build_parser().parse_args(argv).inhibit_sleep is False
+
+
+# 4.0.1-B8: the `run` verbs follow packages.toml [build] like build and update.
+
+_RUN_BUILD_VERBS = {"pipeline": "run_pipeline", "packages": "run_stage_standalone",
+                    "toolchain": "run_stage_standalone", "kernel": "run_stage_standalone"}
+
+
+def _run_options(monkeypatch, tmp_path, stage, argv, build_toml):
+    from sysforge import run_cmd
+    from sysforge.pipeline import runner
+    from sysforge.verbs.registry import build_parser
+    pk = tmp_path / "packages.toml"
+    pk.write_text(build_toml)
+    cfg = {"packages_file": str(pk)}
+    monkeypatch.setattr(run_cmd, "load_config", lambda: cfg)
+    monkeypatch.setattr(run_cmd, "load_config_with_overrides", lambda args: cfg)
+    seen = {}
+    if _RUN_BUILD_VERBS[stage] == "run_pipeline":
+        monkeypatch.setattr(runner, "run_pipeline",
+                            lambda config, options: seen.setdefault("o", options))
+    else:
+        monkeypatch.setattr(runner, "run_stage_standalone",
+                            lambda st, config, options: seen.setdefault("o", options))
+    args = build_parser().parse_args(["run", stage, *argv])
+    args.verb_cls().execute(args, None)
+    return seen["o"]
+
+
+@pytest.mark.parametrize("stage", sorted(_RUN_BUILD_VERBS))
+def test_run_verbs_pick_up_a_configured_true(monkeypatch, tmp_path, stage):
+    o = _run_options(monkeypatch, tmp_path, stage, [],
+                     "[build]\npersist_log = true\ncache_report = true\nabi_check = true\n")
+    assert (o.persist_log, o.cache_report, o.abi_check) == (True, True, True)
+
+
+@pytest.mark.parametrize("stage", sorted(_RUN_BUILD_VERBS))
+def test_run_verbs_no_form_overrides_the_config(monkeypatch, tmp_path, stage):
+    o = _run_options(monkeypatch, tmp_path, stage,
+                     ["--no-persist-log", "--no-cache-report", "--no-abi-check"],
+                     "[build]\npersist_log = true\ncache_report = true\nabi_check = true\n")
+    assert (o.persist_log, o.cache_report, o.abi_check) == (False, False, False)
+
+
+@pytest.mark.parametrize("stage", sorted(_RUN_BUILD_VERBS))
+def test_run_verbs_default_off_without_the_keys(monkeypatch, tmp_path, stage):
+    o = _run_options(monkeypatch, tmp_path, stage, ["--cache-report"], "")
+    assert (o.persist_log, o.cache_report, o.abi_check) == (False, True, False)

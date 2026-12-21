@@ -117,12 +117,13 @@
 #   never ask (the review gate refuses unreviewed sources there instead).
 #confirm_plan = true
 #
-# Standing defaults for build-run flags. The matching CLI flags
-# (--abi-check / --cache-report / --persist-log) still win when passed,
-# and each --no- form turns its setting off for one run.
+# Standing defaults for build-run flags, read by build, update and the
+# run packages / toolchain / kernel / pipeline commands. The matching CLI
+# flags (--abi-check / --cache-report / --persist-log) still win when
+# passed, and each --no- form turns its setting off for one run.
 # Note: --force ignores these (explicit this-run-only override).
 #
-# abi_check — run post-build ABI check (build verb)
+# abi_check — run post-build ABI check on built shared libraries
 #abi_check = false
 #
 # cache_report — print ccache/sccache summary after each build

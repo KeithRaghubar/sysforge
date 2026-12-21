@@ -20,7 +20,7 @@ import os
 from pathlib import Path
 
 from sysforge.primitives.sleep_inhibit import WHAT_SLEEP
-from sysforge.primitives.config import load_config
+from sysforge.primitives.config import load_config, resolve_build_run_flags
 from sysforge.primitives.profile import TOOLCHAIN_CHOICES
 from sysforge.build.makepkg_wrapper import expand_makepkg_flags
 from sysforge.verbs import ExecResult, PreCheckResult, Verb, VerbGroup
@@ -29,6 +29,25 @@ from sysforge.verbs.helpers import (
     PACKAGES_FILE_HELP,
     load_config_with_overrides,
 )
+
+
+def _add_build_run_flags(p, *, what: str) -> None:
+    """``--[no-]persist-log`` / ``--[no-]cache-report`` / ``--[no-]abi-check``,
+    defaulting to ``packages.toml [build]`` like ``build`` and ``update``
+    (4.0.1-B8)."""
+    p.add_argument("--persist-log", action=argparse.BooleanOptionalAction,
+        default=None, dest="persist_log",
+        help=f"Keep {what} after successful completion. Default: [build] "
+             "persist_log in packages.toml; --no-persist-log turns it off for this run.")
+    p.add_argument("--cache-report", action=argparse.BooleanOptionalAction,
+        default=None, dest="cache_report",
+        help="Print a structured cache summary after the run. Default: [build] "
+             "cache_report in packages.toml; --no-cache-report turns it off for this run.")
+    p.add_argument("--abi-check", action=argparse.BooleanOptionalAction,
+        default=None, dest="abi_check",
+        help="Run a post-build ABI compatibility check on built shared libraries. "
+             "Default: [build] abi_check in packages.toml; --no-abi-check turns it "
+             "off for this run.")
 
 
 class _RunVerbBase(Verb):
@@ -103,14 +122,9 @@ class RunPipelineVerb(_RunVerbBase):
             help="Directory for log files.")
         p.add_argument("--truncate-log", action="store_true", dest="truncate_log",
             help="Truncate the unified log before this run.")
-        p.add_argument("--persist-log", action="store_true", dest="persist_log",
-            help="Keep log files after successful completion.")
+        _add_build_run_flags(p, what="log files")
         p.add_argument("--profile-conf", metavar="FILE", dest="profile_conf",
             help="Path to a profiles.toml to use instead of the default.")
-        p.add_argument("--cache-report", action="store_true", dest="cache_report",
-            help="Print a structured cache summary after the run.")
-        p.add_argument("--abi-check", action="store_true", dest="abi_check",
-            help="Run a post-build ABI compatibility check on built shared libraries.")
         p.add_argument("--no-update", action="store_true", dest="no_update",
             help="Skip the source sync (fetch and fast-forward) in every stage "
                  "that builds, and build each tree as checked out.")
@@ -122,6 +136,7 @@ class RunPipelineVerb(_RunVerbBase):
         from sysforge.pipeline.stages.base import RunOptions
         config = load_config_with_overrides(args)
         options = RunOptions(
+            **resolve_build_run_flags(args, config),
             resume=args.resume,
             start_from=args.start_from,
             retry_failed=args.retry_failed,
@@ -131,9 +146,6 @@ class RunPipelineVerb(_RunVerbBase):
             no_pkg_log=args.no_pkg_log,
             log_dir=Path(args.log_dir) if args.log_dir else None,
             truncate_log=args.truncate_log,
-            persist_log=args.persist_log,
-            cache_report=args.cache_report,
-            abi_check=args.abi_check,
             no_update=args.no_update,
         )
         run_pipeline(config, options)
@@ -222,12 +234,7 @@ class RunToolchainVerb(_RunVerbBase):
                  "are not forwarded implicitly on run subcommands. "
                  "Install flags (-i/--install) are ignored; the toolchain controls "
                  "which passes install to the system.")
-        p.add_argument("--persist-log", action="store_true", dest="persist_log",
-            help="Keep log files after successful completion.")
-        p.add_argument("--cache-report", action="store_true", dest="cache_report",
-            help="Print a structured cache summary after the run.")
-        p.add_argument("--abi-check", action="store_true", dest="abi_check",
-            help="Run a post-build ABI compatibility check on built shared libraries.")
+        _add_build_run_flags(p, what="log files")
         p.add_argument("--state-dir", metavar="DIR", dest="state_dir",
             help="Override state directory.")
         p.add_argument("--rebuild-profdata", action="store_true", dest="rebuild_profdata",
@@ -360,6 +367,7 @@ class RunToolchainVerb(_RunVerbBase):
         from sysforge.pipeline.stages.toolchain import ToolchainStage
         config = load_config() or {}
         options = RunOptions(
+            **resolve_build_run_flags(args, config),
             dry_run=args.dry_run,
             # --bolt-only / --install-only: a sync could re-pin the PKGBUILD off
             # the version the last run built.
@@ -367,10 +375,7 @@ class RunToolchainVerb(_RunVerbBase):
                        or getattr(args, "install_only", False)),
             cleansrc=getattr(args, "cleansrc", False),
             cleansrc_force=getattr(args, "cleansrc_force", False),
-            cache_report=args.cache_report,
-            abi_check=args.abi_check,
             state_dir=Path(args.state_dir) if args.state_dir else None,
-            persist_log=args.persist_log,
             makepkg_flags=expand_makepkg_flags(args.makepkg) if args.makepkg else [],
             rebuild_profdata=args.rebuild_profdata,
             yes=args.yes,
@@ -410,14 +415,9 @@ class RunPackagesVerb(_RunVerbBase):
                  "and build it as checked out.")
         p.add_argument("--no-pkg-log", action="store_true", dest="no_pkg_log",
             help="Disable per-package log files.")
-        p.add_argument("--persist-log", action="store_true", dest="persist_log",
-            help="Keep log files after successful completion.")
+        _add_build_run_flags(p, what="log files")
         p.add_argument("--log-dir", metavar="DIR", dest="log_dir",
             help="Directory for log files.")
-        p.add_argument("--cache-report", action="store_true", dest="cache_report",
-            help="Print a structured cache summary after the run.")
-        p.add_argument("--abi-check", action="store_true", dest="abi_check",
-            help="Run a post-build ABI compatibility check on built shared libraries.")
         p.add_argument("--state-dir", metavar="DIR", dest="state_dir",
             help="Override state directory.")
         p.add_argument("--profile-conf", metavar="FILE", dest="profile_conf",
@@ -431,14 +431,12 @@ class RunPackagesVerb(_RunVerbBase):
         from sysforge.pipeline.stages.packages import PackagesStage
         config = load_config_with_overrides(args)
         options = RunOptions(
+            **resolve_build_run_flags(args, config),
             dry_run=args.dry_run,
             retry_failed=args.retry_failed,
             no_update=args.no_update,
             no_pkg_log=args.no_pkg_log,
-            persist_log=args.persist_log,
             log_dir=Path(args.log_dir) if args.log_dir else None,
-            cache_report=args.cache_report,
-            abi_check=args.abi_check,
             state_dir=Path(args.state_dir) if args.state_dir else None,
         )
         run_stage_standalone(PackagesStage(), config, options)
@@ -526,14 +524,9 @@ class RunKernelVerb(_RunVerbBase):
                  "linux-sysforge-propeller. Recommended over BOLT for the kernel.")
         p.add_argument("--no-pkg-log", action="store_true", dest="no_pkg_log",
             help="Disable per-package log files.")
-        p.add_argument("--persist-log", action="store_true", dest="persist_log",
-            help="Keep log files after successful completion.")
+        _add_build_run_flags(p, what="log files")
         p.add_argument("--log-dir", metavar="DIR", dest="log_dir",
             help="Directory for log files.")
-        p.add_argument("--cache-report", action="store_true", dest="cache_report",
-            help="Print a structured cache summary after the run.")
-        p.add_argument("--abi-check", action="store_true", dest="abi_check",
-            help="Run a post-build ABI compatibility check on built shared libraries.")
         p.add_argument("--state-dir", metavar="DIR", dest="state_dir",
             help="Override state directory.")
         p.add_argument("--profile-conf", metavar="FILE", dest="profile_conf",
@@ -559,15 +552,13 @@ class RunKernelVerb(_RunVerbBase):
         from sysforge.pipeline.stages.kernel import KernelStage
         config = load_config() or {}
         options = RunOptions(
+            **resolve_build_run_flags(args, config),
             dry_run=args.dry_run,
             no_update=args.no_update,
             cleansrc=getattr(args, "cleansrc", False),
             cleansrc_force=getattr(args, "cleansrc_force", False),
             no_pkg_log=args.no_pkg_log,
-            persist_log=args.persist_log,
             log_dir=Path(args.log_dir) if args.log_dir else None,
-            cache_report=args.cache_report,
-            abi_check=args.abi_check,
             state_dir=Path(args.state_dir) if args.state_dir else None,
             profile_conf=getattr(args, "profile_conf", None),
             no_review_config=getattr(args, "no_review_config", False),

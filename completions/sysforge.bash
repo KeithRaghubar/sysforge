@@ -471,7 +471,7 @@ _sysforge_run() {
             [[ $cur == -* ]] && COMPREPLY=( $(compgen -W "\
                 --resume --start-from --retry-failed --dry-run --packages \
                 --state-dir --profile-conf --no-unified-log --no-pkg-log \
-                --log-dir --truncate-log --persist-log --cache-report --abi-check \
+                --log-dir --truncate-log --persist-log --no-persist-log --cache-report --no-cache-report --abi-check --no-abi-check \
                 --no-update" -- "$cur") )
             ;;
         hardware)
@@ -482,8 +482,8 @@ _sysforge_run() {
             ;;
         toolchain)
             [[ $cur == -* ]] && COMPREPLY=( $(compgen -W "\
-                --dry-run --no-update -m --makepkg --persist-log --cache-report \
-                --abi-check --state-dir --rebuild-profdata --reuse-built --no-reuse-built \
+                --dry-run --no-update -m --makepkg --persist-log --no-persist-log --cache-report --no-cache-report \
+                --abi-check --no-abi-check --state-dir --rebuild-profdata --reuse-built --no-reuse-built \
                 --bolt --no-bolt --docs --no-docs --bench --no-bench --bolt-only --install-only --yes \
                 --allow-dirty-llvm --allow-version-skew --allow-low-build-space \
                 --rebuild-soname-consumers --cleansrc --cleansrc-force" -- "$cur") )
@@ -491,7 +491,7 @@ _sysforge_run() {
         packages)
             [[ $cur == -* ]] && COMPREPLY=( $(compgen -W "\
                 --packages --dry-run --retry-failed --no-update --no-pkg-log \
-                --persist-log --log-dir --cache-report --abi-check --state-dir \
+                --persist-log --no-persist-log --log-dir --cache-report --no-cache-report --abi-check --no-abi-check --state-dir \
                 --profile-conf" -- "$cur") )
             ;;
         kernel)
@@ -503,7 +503,7 @@ _sysforge_run() {
                 --headers --no-headers --docs --no-docs \
                 --keep-hotplug-drivers --no-keep-hotplug-drivers \
                 --autofdo --propeller --no-pkg-log \
-                --persist-log --log-dir --cache-report --abi-check \
+                --persist-log --no-persist-log --log-dir --cache-report --no-cache-report --abi-check --no-abi-check \
                 --state-dir --profile-conf" -- "$cur") )
             ;;
     esac

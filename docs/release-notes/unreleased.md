@@ -57,6 +57,10 @@ https://keepachangelog.com/en/1.1.0/
 
 ## Fixed
 
+- **`4.0.1-B8` — the `run` commands follow the `packages.toml [build]` defaults for `persist_log`, `cache_report` and `abi_check`.** **Before:** `build` and `update` read these three keys, but `run packages`, `run toolchain`, `run kernel` and `run pipeline` used only their flags, so a configured `true` did nothing there, and the flags could only turn a setting on. **Now:** those four commands read the keys too, and each flag has a `--no-` form that turns a configured default off for one run. The shipped `packages.toml` comment names the commands that read the keys. Surface: new flags `--no-persist-log`, `--no-cache-report` and `--no-abi-check` on `run packages`, `run toolchain`, `run kernel` and `run pipeline`.
+
+---
+
 - **`4.0.1-B11` — a stage's change summary counts a reinstall at the same version and size as a rebuild.** **Before:** the summary compared only each package's version and installed size, so a stage that reinstalled packages without changing either (`run toolchain --bolt-only` over an already-BOLTed install, or any repackage that kept its size) printed `no package changes (nothing to apply)` right after pacman had reinstalled them. **Now:** it compares the package's build date too, so those packages are listed under **Rebuilt (same version)** and counted as rebuilt. When the size did not move, the row names it once instead of a `+0 B` change.
 
 ---
