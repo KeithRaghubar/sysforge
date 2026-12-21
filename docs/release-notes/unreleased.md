@@ -103,3 +103,7 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.1.0-B6` — `build` exits 1 when it refuses an argument without a terminal.** **Before:** with no terminal (or with `--unattended`), `build` of a repo package that was never opted into source builds logged an error, skipped it and exited 0, so a script or timer read the refusal as success; a `--cleansrc` purge refusal did the same. **Now:** either refusal makes the run exit 1 once the rest of the batch is built, as a refusal at review already did. Declining the opt-in at the prompt still exits 0. Found by the new `47-unattended` scenario; `20-repo-optin` now expects the exit code.
+
+---
+
+- **`4.1.0-B7` — a command started with stdin closed runs as one with no terminal.** **Before:** started with stdin closed (`sysforge update --yes <&-`, as some job runners start commands), any command that checks for a terminal before asking crashed with a traceback (`'NoneType' object has no attribute 'isatty'`), and the next file sysforge opened took the closed descriptor, which its child processes then inherited as their stdin. **Now:** sysforge opens `/dev/null` as stdin first, so the run behaves as it does with `</dev/null`: it asks nothing and refuses what needs an answer. Found by the `47-unattended` scenario in CI.

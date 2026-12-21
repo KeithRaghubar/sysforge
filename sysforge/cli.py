@@ -340,6 +340,21 @@ def _strip_venv_from_path() -> None:
     _log.info(f"Stripped venv bin from PATH: {venv_bin}")
 
 
+def _reopen_closed_stdin() -> None:
+    """Started with stdin closed (`sysforge update <&-`, some job runners),
+    Python sets ``sys.stdin`` to ``None`` and the next file opened takes fd 0,
+    which every child then inherits as its stdin. Put ``/dev/null`` there
+    first, so a closed stdin is a non-terminal one, as `</dev/null` is
+    (4.1.0-B7)."""
+    if sys.stdin is not None:
+        return
+    fd = os.open(os.devnull, os.O_RDONLY)
+    if fd != 0:
+        os.dup2(fd, 0)
+        os.close(fd)
+    sys.stdin = open(0, closefd=False)  # noqa: SIM115 — lives for the process
+
+
 def main():
     # One home for Ctrl-C (1.2.0-F39): a routine abort must not unwind as a
     # raw traceback. Verbs keep raising KeyboardInterrupt normally — a
@@ -358,6 +373,7 @@ def main():
         except BrokenPipeError:
             os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
             sys.exit(141)
+    _reopen_closed_stdin()
     from sysforge.ui import progress
     try:
         with progress.session():

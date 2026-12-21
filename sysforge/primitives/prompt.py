@@ -70,7 +70,7 @@ def no_prompt_reason() -> str:
 
 def is_interactive() -> bool:
     """True when stdin is attached to a TTY and the run is not unattended."""
-    return not _UNATTENDED and sys.stdin.isatty()
+    return not _UNATTENDED and sys.stdin is not None and sys.stdin.isatty()
 
 
 def _format_prefix(tag: str | None, level: str) -> str:
@@ -198,6 +198,8 @@ def _read_key(full: str) -> str:
             raise EOFError from e
         return raw[:1]
 
+    if sys.stdin is None:
+        raise EOFError
     if not sys.stdin.isatty():
         return _fallback(full)
     try:
