@@ -865,8 +865,9 @@ class UpdateRun:
     _rebuild_fl_drift: bool = False
     drifted: list[tuple[str, str, str]] = field(default_factory=list)
     flag_drifted: list[tuple[str, list[str]]] = field(default_factory=list)
-    # pkgbase -> why --rebuild-on-*-drift promoted it ("toolchain drifted" |
-    # "flags drifted"); filled by _phase_plan.
+    # pkgbase -> why it was promoted to a rebuild: --rebuild-on-*-drift
+    # ("toolchain drifted" | "flags drifted") or a library it needs is gone
+    # (LINKAGE_REASON, 4.1.0-F6); filled by _phase_plan.
     promoted: dict[str, str] = field(default_factory=dict)
     # What this run is about to change (3.1.0-F4); built by _phase_plan.
     plan: "update_plan.Plan | None" = None
@@ -1542,9 +1543,63 @@ def _build_run_plan(run: UpdateRun) -> update_plan.Plan:
     )
 
 
+LINKAGE_REASON = "needs a library that is gone"
+
+
+def _promote_broken_linkage(run: UpdateRun) -> None:
+    """Rebuild what the linkage hook flagged (4.1.0-F6).
+
+    The ``linkage`` sentinel lists packages a pacman transaction left needing a
+    library that is no longer installed. Each is checked again (a rebuild since
+    then clears it); an ``UP_TO_DATE`` one still broken is promoted to
+    ``NEEDS_REBUILD``, with no flag to opt in, because a program that cannot
+    load its libraries has no state worth keeping. One this run does not
+    manage (an AUR package installed some other way) is named with the command
+    that rebuilds it. A read-only run promotes in memory, so ``--dry-run``
+    lists the rebuilds, and leaves the sentinel for the real run; any other run
+    clears it once read: the hook flags the package again on the next
+    transaction if a rebuild here fails.
+    """
+    from sysforge.primitives import install_reconcile, linkage
+    # install_reconcile's own dir (the same path), which the suite isolates.
+    flagged = install_reconcile.linkage_targets()
+    if not flagged:
+        return
+    try:
+        broken = linkage.broken_packages(flagged)
+    except Exception as e:
+        _log.info(f"linkage re-check skipped (non-fatal): {e}")
+        return
+    if not _read_only_run(run.args):
+        install_reconcile.clear_linkage_sentinel()
+    if not broken:
+        return
+    managed: set[str] = set()
+    promoted: list[str] = []
+    for r in run.results:
+        hit = broken.keys() & set(r.pkgnames)
+        if not hit:
+            continue
+        managed |= hit
+        if r.action == "UP_TO_DATE" and r.pkgbuild_path is not None:
+            r.action = "NEEDS_REBUILD"
+            r.force_rebuild = True  # unchanged pkgver: makepkg needs -f
+            run.promoted[r.pkgbase] = LINKAGE_REASON
+            promoted.append(r.pkgbase)
+    if promoted:
+        _log.ui(f"rebuilding {len(promoted)} package(s) that need a library a pacman "
+                f"upgrade removed: {', '.join(sorted(promoted))}")
+    unmanaged = sorted(broken.keys() - managed)
+    if unmanaged:
+        _log.ui(f"{len(unmanaged)} package(s) sysforge does not track need a library "
+                f"that is gone: {', '.join(unmanaged)}. Rebuild them: "
+                f"`sysforge build {' '.join(unmanaged)}`")
+
+
 def _phase_plan(run: UpdateRun) -> int | None:
     """Phase 4.5: Plan. What this run will change, and --dry-run's answer."""
     _promote_drift(run)
+    _promote_broken_linkage(run)
     # _check_one_pkgbase already resolved VCS pkgver() under --devel and set
     # NEEDS_REBUILD / UP_TO_DATE / DEVEL_EVAL_FAILED accordingly. The plain
     # NEEDS_REBUILD filter here therefore picks up genuinely-stale -git

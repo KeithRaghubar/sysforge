@@ -1,0 +1,20 @@
+# A local program linking e2e-sflib (4.1.0-F6). It depends on the library by
+# name, not by soname, as most AUR packages do, so pacman lets a soname bump
+# of the library through.
+pkgname=e2e-sfapp
+pkgver=1.0
+pkgrel=1
+pkgdesc="sysforge end-to-end test program"
+arch=('x86_64')
+license=('MIT')
+depends=('e2e-sflib')
+source=('app.c')
+sha256sums=('SKIP')
+
+build() {
+    ${CC:-cc} $CPPFLAGS $CFLAGS $LDFLAGS -o e2e-sfapp app.c -lsfe2e
+}
+
+package() {
+    install -Dm755 e2e-sfapp "$pkgdir/usr/bin/e2e-sfapp"
+}

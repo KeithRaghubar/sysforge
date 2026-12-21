@@ -38,6 +38,11 @@ tracked build_state entry whose package is no longer installed counts too
 prunes that entry. A package whose first build failed has neither, and keeps
 its failure.
 
+A third sentinel, ``linkage``, shares the format but not the demotion: the
+``sysforge-linkage.hook`` scan (``primitives/linkage.py``, 4.1.0-F6) appends
+the packages a transaction left needing a library that is gone, and ``update``
+reads it through :func:`linkage_targets` to rebuild them.
+
 Event format (shared with ``tools/pacman-hook-helper.sh``): each transaction is
 a timestamp line followed by zero or more pkgname lines, then a blank line.
 This is the single home for that format; do not parse the sentinels elsewhere.
@@ -357,6 +362,21 @@ def record_self_install(pkgnames, sentinel_dir=None) -> None:
             os.close(fd)
     except OSError as e:
         _log.info(f"could not record self-install marker (non-fatal): {e}")
+
+
+LINKAGE_NAME = "linkage"
+
+
+def linkage_targets(sentinel_dir=None) -> set[str]:
+    """Every package the linkage hook has flagged since the sentinel was last
+    cleared (empty when it is absent)."""
+    return _read_targets(_dir(sentinel_dir) / LINKAGE_NAME)
+
+
+def clear_linkage_sentinel(sentinel_dir=None) -> None:
+    """Unlink the linkage sentinel (best-effort)."""
+    with contextlib.suppress(OSError):
+        (_dir(sentinel_dir) / LINKAGE_NAME).unlink()
 
 
 def clear_reconcile_sentinels(sentinel_dir=None) -> None:

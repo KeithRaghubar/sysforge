@@ -14,6 +14,7 @@ Covers:
                            missing NEEDED lib in ldconfig, bsdtar failure
 """
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -1117,3 +1118,115 @@ def test_real_systemd_private_libraries_are_clean():
     /usr/lib/systemd, which is in no ldconfig cache (4.1.0-B4)."""
     from sysforge.primitives.abi_check import find_abi_issues
     assert [f.message for f in find_abi_issues(_SYSTEMD_CORE)] == []
+
+
+# ---------------------------------------------------------------------------
+# NEEDED resolution over executables and libraries (4.1.0-B5)
+# ---------------------------------------------------------------------------
+
+from tests.elf_fixture import write_elf  # noqa: E402
+
+
+def test_read_elf_dynamic_reads_needed_and_expands_origin_in_runpath(tmp_path):
+    from sysforge.primitives.abi_check import read_elf_dynamic
+    exe = write_elf(tmp_path / "bin/app", needed=["libfoo.so.3", "libc.so.6"],
+                    runpath="$ORIGIN/../lib:/opt/x")
+    dyn = read_elf_dynamic(exe)
+    assert dyn.elf_class == "ELF64"
+    assert dyn.needed == ("libfoo.so.3", "libc.so.6")
+    assert dyn.search_dirs == (f"{tmp_path}/bin/../lib", "/opt/x")
+
+
+def test_read_elf_dynamic_reads_a_32_bit_file(tmp_path):
+    from sysforge.primitives.abi_check import read_elf_dynamic
+    dyn = read_elf_dynamic(write_elf(tmp_path / "app32", needed=["libbar.so.1"], elf32=True))
+    assert (dyn.elf_class, dyn.needed) == ("ELF32", ("libbar.so.1",))
+
+
+@pytest.mark.skipif(shutil.which("readelf") is None, reason="needs readelf")
+def test_read_elf_dynamic_agrees_with_readelf_on_a_real_binary():
+    from sysforge.primitives.abi_check import _dynamic_deps, read_elf_dynamic
+    real = Path("/usr/bin/ls")
+    if not real.is_file():
+        pytest.skip("no /usr/bin/ls")
+    needed, dirs = _dynamic_deps(real)
+    dyn = read_elf_dynamic(real)
+    assert (list(dyn.needed), list(dyn.search_dirs)) == (needed, dirs)
+
+
+def test_an_executable_whose_needed_lib_is_gone_is_reported(tmp_path):
+    """The 2026-12-20 case: cosmic-comp NEEDs libdisplay-info.so.3 after a
+    repo bump to .so.4. The library has no symbol versioning, so the symbol
+    walk never saw it."""
+    from sysforge.primitives.abi_check import find_missing_needed
+    exe = write_elf(tmp_path / "usr/bin/compositor", needed=["libgone-sf-test.so.3"])
+    found = find_missing_needed([exe], ldconfig_map={})
+    assert [f.kind for f in found] == ["missing_needed"]
+    assert found[0].message.startswith("compositor: NEEDED lib 'libgone-sf-test.so.3' not found")
+    assert found[0].so == str(exe)
+
+
+def test_a_needed_lib_in_the_ld_cache_runpath_or_own_dir_is_found(tmp_path):
+    from sysforge.primitives.abi_check import find_missing_needed
+    cached = write_elf(tmp_path / "sys/libcached.so.1", executable=False)
+    write_elf(tmp_path / "priv/libpriv.so.1", executable=False)
+    write_elf(tmp_path / "app/libsib.so.1", executable=False)
+    exe = write_elf(tmp_path / "app/app",
+                    needed=["libcached.so.1", "libpriv.so.1", "libsib.so.1"],
+                    runpath="$ORIGIN/../priv")
+    ld = {("libcached.so.1", "ELF64"): str(cached)}
+    assert find_missing_needed([exe], ldconfig_map=ld) == []
+
+
+def test_a_cached_lib_of_the_other_class_does_not_satisfy(tmp_path):
+    from sysforge.primitives.abi_check import find_missing_needed
+    exe = write_elf(tmp_path / "app32", needed=["libonly64-sf-test.so.1"], elf32=True)
+    ld = {("libonly64-sf-test.so.1", "ELF64"): "/nonexistent/libonly64-sf-test.so.1"}
+    assert [f.kind for f in find_missing_needed([exe], ldconfig_map=ld)] == ["missing_needed"]
+
+
+def test_a_path_form_needed_resolves_against_origin(tmp_path):
+    """A NEEDED holding a slash is opened as a path (bundled CPython does it)."""
+    from sysforge.primitives.abi_check import find_missing_needed
+    write_elf(tmp_path / "lib/libpython-sf.so.1", executable=False)
+    ok = write_elf(tmp_path / "bin/py", needed=["$ORIGIN/../lib/libpython-sf.so.1"])
+    gone = write_elf(tmp_path / "bin/py2", needed=["$ORIGIN/../lib/libgone-sf.so.1"])
+    assert [f.so for f in find_missing_needed([ok, gone], ldconfig_map={})] == [str(gone)]
+
+
+def test_a_soname_some_installed_package_ships_is_not_reported(tmp_path):
+    """A plugin's private library sits where its host's RUNPATH or launcher
+    finds it; the scan cannot see that, so an installed file of the same name
+    counts as found. The lookup runs once, and only when something is unresolved."""
+    from sysforge.primitives.abi_check import find_missing_needed
+    calls = []
+
+    def names():
+        calls.append(1)
+        return {"libhostprivate.so"}
+
+    a = write_elf(tmp_path / "plug/a.so", needed=["libhostprivate.so"])
+    b = write_elf(tmp_path / "plug/b.so", needed=["libhostprivate.so", "libgone-sf.so.2"])
+    found = find_missing_needed([a, b], ldconfig_map={}, installed_names=names)
+    assert [f.message.split(":")[0] for f in found] == ["b.so"]
+    assert calls == [1]
+
+
+def test_is_elf_opens_only_executables_and_shared_object_names(tmp_path):
+    from sysforge.primitives.abi_check import is_elf
+    assert is_elf(write_elf(tmp_path / "bin/tool"))
+    assert is_elf(write_elf(tmp_path / "lib/libx.so.2", executable=False))
+    assert not is_elf(write_elf(tmp_path / "data/blob", executable=False))
+    (tmp_path / "bin/script").write_text("#!/bin/sh\n")
+    (tmp_path / "bin/script").chmod(0o755)
+    assert not is_elf(tmp_path / "bin/script")
+    (tmp_path / "bin/link").symlink_to(tmp_path / "bin/tool")
+    assert not is_elf(tmp_path / "bin/link")
+
+
+def test_package_elf_files_skips_data_trees(tmp_path):
+    from sysforge.primitives.abi_check import package_elf_files
+    write_elf(tmp_path / "usr/bin/tool")
+    write_elf(tmp_path / "usr/share/app/tool")
+    owned = ["usr/bin/tool", "usr/share/app/tool", "usr/bin/missing"]
+    assert package_elf_files(owned, tmp_path) == [tmp_path / "usr/bin/tool"]

@@ -43,8 +43,10 @@ from sysforge.primitives import pkgfiles_probe
 from sysforge.primitives import restart_probe
 from sysforge.primitives.abi_check import (
     check_so_files,
+    find_missing_needed,
     is_abi_check_skipped_package,
     needed_sonames,
+    package_elf_files,
 )
 from sysforge.primitives.aur_resolve import _strip_version
 from sysforge.primitives.prompt import prompt_choice
@@ -227,13 +229,25 @@ def _walk_closure(roots: list[str], shallow: bool) -> list[str]:
 # Report
 # ---------------------------------------------------------------------------
 
+def _elf_paths_for_pkg(pkgname: str, file_root: Path) -> list[Path]:
+    """Every ELF file *pkgname* owns, executables included (4.1.0-B5)."""
+    return package_elf_files(pacman.get_package_files(pkgname), file_root)
+
+
 def _check_one(pkgname: str, ldconfig_set: set[str],
                installed: dict[str, str],
                file_root: Path,
                benign_sink: list[str] | None = None,
+               installed_names=None,
                ) -> tuple[list[str], list[str], list[Path], bool]:
     """
     Return (dep_issues, abi_issues, so_paths, abi_skipped) for one package.
+
+    The symbol walk covers the package's shared libraries; the NEEDED check
+    (``find_missing_needed``) covers every ELF file it owns, so a program whose
+    library a soname bump removed is reported too (4.1.0-B5). A soname both
+    report appears once. ``installed_names`` is that check's lazy
+    installed-file-basename lookup.
 
     abi_skipped is True when the package is in abi_check's bundled-binary
     skip list — its ABI pass is suppressed, but the depends check still runs.
@@ -250,6 +264,10 @@ def _check_one(pkgname: str, ldconfig_set: set[str],
     if is_abi_check_skipped_package(pkgname):
         return (dep_issues, [], so_paths, True)
     abi_issues = check_so_files(so_paths, benign_sink=benign_sink)
+    for f in find_missing_needed(_elf_paths_for_pkg(pkgname, file_root),
+                                 installed_names=installed_names):
+        if f.message not in abi_issues:
+            abi_issues.append(f.message)
     return (dep_issues, abi_issues, so_paths, False)
 
 
@@ -345,8 +363,14 @@ def _collect_suggestions(pkgname: str,
     for issue in abi_issues:
         m = _ABI_NEEDED_ISSUE_RE.search(issue)
         if m:
-            out[issue] = (SUGGEST_KIND_INSTALL,
-                          _lookup(m.group(1), filter_installed=True))
+            cands = _lookup(m.group(1), filter_installed=True)
+            if not cands and foreign is not None and pkgname in foreign:
+                # No package carries the soname any more (a repo bump moved
+                # it on): the fix is rebuilding this local build against the
+                # library that replaced it (4.1.0-B5).
+                out[issue] = (SUGGEST_KIND_REBUILD, [pkgname])
+            else:
+                out[issue] = (SUGGEST_KIND_INSTALL, cands)
             continue
         m = _ABI_UNDEF_ISSUE_RE.match(issue)
         if not m:
@@ -547,13 +571,24 @@ class AbiWalk:
 
         results: list[WalkResult] = []
         findings: list[diag.Finding] = []
+        _names_memo: list[set[str]] = []
+
+        def _installed_names() -> set[str]:
+            # One local-DB pass for the whole walk, taken only if some NEEDED
+            # soname is unresolved.
+            if not _names_memo:
+                _names_memo.append({p.rsplit("/", 1)[-1]
+                                    for files in pacman.get_all_package_files().values()
+                                    for p in files})
+            return _names_memo[0]
+
         from sysforge.ui import progress
         for pkgname in targets:
             # B11: surface the in-progress package instead of a static "starting…".
             progress.phase(f"doctor: auditing {pkgname}")
             dep_issues, abi_issues, so_paths, abi_skipped = _check_one(
                 pkgname, ldconfig_set, installed, file_root,
-                benign_sink=self.benign)
+                benign_sink=self.benign, installed_names=_installed_names)
             version = installed.get(pkgname)
             origin = _origin_tag(pkgname, foreign, installed, tracked=tracked_names)
             results.append(WalkResult(pkgname, version, origin, dep_issues,
@@ -581,8 +616,12 @@ class AbiWalk:
             # `_sugg` binds this iteration's suggestions — a bare closure over
             # the loop variable would resolve late and mis-attribute
             # remediations across packages (ruff B023).
-            def _remediation(issue: str, _sugg=suggestions) -> str:
+            def _remediation(issue: str, _sugg=suggestions, _pkg=pkgname) -> str:
                 if not _sugg or issue not in _sugg:
+                    if (_ABI_NEEDED_ISSUE_RE.search(issue)
+                            and (_pkg in foreign or _pkg in (tracked_names or ()))):
+                        return (f"rebuild {_pkg} against the current libraries: "
+                                f"`sysforge build {_pkg}`")
                     return ""
                 kind, cands = _sugg[issue]
                 return _suggestion_remediation(kind, cands)

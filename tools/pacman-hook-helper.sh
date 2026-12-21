@@ -6,11 +6,16 @@
 #   toolchain    — toolchain package changed
 #   buildstate   — any package changed (build-state refresh nudge)
 #   artifacts    — any package changed (artifact-drift recheck nudge)
+#   linkage      — any package changed: run the linkage scan (4.1.0-F6)
 #
 # Hooks run as root mid-pacman-transaction. Three correctness rules:
 #   (1) never fail — exit 0 even on permission/IO errors so we cannot
 #       break a pacman transaction;
-#   (2) be fast — total work is one mkdir + one append;
+#   (2) be fast — total work is one mkdir + one append. `linkage` is the one
+#       kind that does real work first: it runs sysforge's scan of the
+#       packages it can rebuild (sysforge/primitives/linkage.py), whose report
+#       goes to stderr for pacman to show and whose broken package names, on
+#       stdout, become the sentinel's payload. No names, no sentinel;
 #   (3) never follow a link (B37) — /var/lib/sysforge is root:sysforge 2775
 #       with no sticky bit, so any group member can rename `sentinels` and
 #       plant a symlink (or a symlinked/FIFO `sentinels/<kind>`) in its place.
@@ -29,6 +34,29 @@ dir="${SYSFORGE_SENTINEL_DIR:-/var/lib/sysforge/sentinels}"
 case "$kind" in
     ''|*/*|.|..) exit 0 ;;
 esac
+
+payload=""
+if [ "$kind" = linkage ]; then
+    # Find the sysforge package: the system's (a packaged install), or, when
+    # this script is a dev install's symlink into a checkout, that checkout.
+    # python -I keeps root from importing anything from the cwd, PYTHONPATH or
+    # a user site dir.
+    self=$(readlink -f "$0" 2>/dev/null) || self="$0"
+    tree=${self%/tools/pacman-hook-helper.sh}
+    [ "$tree" != "$self" ] && [ -f "$tree/sysforge/primitives/linkage.py" ] || tree=""
+    # Its stdout is the payload; its stderr, the report, reaches pacman as is.
+    payload=$(/usr/bin/python3 -I -c '
+import sys
+if sys.argv[1]:
+    sys.path.insert(0, sys.argv[1])
+try:
+    from sysforge.primitives.linkage import hook_main
+except Exception:
+    sys.exit(0)
+sys.exit(hook_main())
+' "$tree" </dev/null) || payload=""
+    [ -n "$payload" ] || exit 0
+fi
 
 mkdir -p "$dir" 2>/dev/null || exit 0
 cd "$dir" 2>/dev/null || exit 0
@@ -61,7 +89,9 @@ fi
 # file does not grow without bound.
 {
     printf '%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    if [ ! -t 0 ]; then
+    if [ -n "$payload" ]; then
+        printf '%s\n' "$payload"
+    elif [ ! -t 0 ]; then
         cat 2>/dev/null || true
     fi
     printf '\n'
