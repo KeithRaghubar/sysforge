@@ -2020,12 +2020,33 @@ def test_is_aur_checkout(tmp_path):
     subprocess.run(["git", "init", "-q", str(gh)], check=True)
     subprocess.run(["git", "-C", str(gh), "remote", "add", "origin",
                     "https://github.com/x/foo.git"], check=True)
+    # 4.1.0-B9: with no PKGBUILD, sync purges and re-clones it from the AUR,
+    # whatever its origin says.
+    assert is_aur_checkout(gh) is True
+    (gh / "PKGBUILD").write_text("pkgname=foo\n")
     assert is_aur_checkout(gh) is False
     aurd = tmp_path / "aurd"
     subprocess.run(["git", "init", "-q", str(aurd)], check=True)
+    (aurd / "PKGBUILD").write_text("pkgname=foo\n")
     subprocess.run(["git", "-C", str(aurd), "remote", "add", "origin",
                     "https://aur.archlinux.org/foo.git"], check=True)
     assert is_aur_checkout(aurd) is True
+
+
+def test_a_hand_maintained_pkgbuild_dir_is_not_an_aur_checkout(tmp_path):
+    """4.1.0-B9: a PKGBUILD with no .git has nothing to clone or fetch, so
+    ``[aur] enabled = false`` must not refuse building it."""
+    from sysforge.primitives.aur import is_aur_checkout
+    d = tmp_path / "mine"
+    d.mkdir()
+    (d / "PKGBUILD").write_text("pkgname=mine\n")
+    assert is_aur_checkout(d) is False
+
+
+def test_a_dir_without_a_pkgbuild_would_be_cloned(tmp_path):
+    from sysforge.primitives.aur import is_aur_checkout
+    (tmp_path / "empty").mkdir()
+    assert is_aur_checkout(tmp_path / "empty") is True
 
 
 @pytest.mark.parametrize("url", [
@@ -2042,6 +2063,7 @@ def test_is_aur_checkout_recognises_every_aur_url_form(tmp_path, url):
     d = tmp_path / "foo"
     subprocess.run(["git", "init", "-q", str(d)], check=True)
     subprocess.run(["git", "-C", str(d), "remote", "add", "origin", url], check=True)
+    (d / "PKGBUILD").write_text("pkgname=foo\n")  # the origin, not a re-clone, decides
     assert is_aur_checkout(d) is True
 
 
@@ -2052,6 +2074,7 @@ def test_is_aur_checkout_rejects_lookalike_hosts(tmp_path):
     subprocess.run(["git", "init", "-q", str(d)], check=True)
     subprocess.run(["git", "-C", str(d), "remote", "add", "origin",
                     "https://aur.archlinux.org.example.com/foo.git"], check=True)
+    (d / "PKGBUILD").write_text("pkgname=foo\n")
     assert is_aur_checkout(d) is False
 
 

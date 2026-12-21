@@ -257,12 +257,20 @@ def is_aur_checkout(pkgbuild_dir) -> bool:
     """Whether syncing this directory would contact the AUR (3.1.0-F3, C3).
 
     A ``source = "aur"`` label is only a default (``build`` labels any untracked
-    checkout that way), so the origin decides: no git checkout means a sync
-    would clone from the AUR; otherwise ``origin`` must point at it.
+    checkout that way), so what a sync would do decides, following its own
+    clone test in ``source_sync``: no directory, or one without a PKGBUILD,
+    is cloned from the AUR; a PKGBUILD with no ``.git`` is a hand-maintained
+    directory with nothing to fetch (4.1.0-B9: it was counted as AUR, so
+    ``[aur] enabled = false`` refused building one's own PKGBUILD); a checkout
+    must have ``origin`` elsewhere to stay clear of the AUR. Any doubt (no
+    origin, git failing) answers yes, since the gate it serves promises
+    never to contact the AUR.
     """
     d = Path(pkgbuild_dir)
-    if not (d / ".git").exists():
+    if not (d / "PKGBUILD").is_file():
         return True
+    if not (d / ".git").exists():
+        return False
     try:
         proc = run.probe(["git", "-C", str(d), "remote", "get-url", "origin"])
     except OSError:

@@ -111,3 +111,7 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.1.0-B8` — `update` uses a split package's build record whichever member it reads first.** **Before:** when one member of a pkgbase had a source-built record and another had none (its `-debug` package, or a sibling recorded only as installed from pacman), `update` sometimes took the directory of the member without one (`pkgbuild_src_dir/<pkgbase>`), warned `pkgbuild_dir … not found; skipping` and left the package unchecked even with a newer version waiting. Which member it read first changed from one run to the next. **Now:** the member with the build record decides where the PKGBUILD is, on every run. Found by the `47-unattended` scenario in CI.
+
+---
+
+- **`4.1.0-B9` — with `[aur] enabled = false`, a PKGBUILD directory of your own still builds.** **Before:** `sysforge build <dir>` on a directory holding a PKGBUILD but no `.git` failed with `source sync failed: AUR disabled ([aur] enabled = false)`: with no git checkout, sysforge assumed a sync would clone the package from the AUR, though the directory was already there with nothing to clone or fetch. **Now:** the AUR is assumed only when a sync really would reach it: there is no directory or no PKGBUILD to build from (a sync clones it), or the directory is a git checkout whose `origin` is the AUR or cannot be read. A directory with a PKGBUILD and no `.git` builds, and `update` keeps it. The comment on `[aur] enabled` in the shipped `sysforge.toml` says so.
