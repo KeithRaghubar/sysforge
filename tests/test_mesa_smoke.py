@@ -306,6 +306,7 @@ def _failing_egl(monkeypatch):
 
 def test_remediation_names_real_verb_and_source_built_culprits(monkeypatch):
     _failing_egl(monkeypatch)
+    monkeypatch.setattr(ms, "_graphics_names", lambda: set())
     res = ms.run_smoke(culprits=["llvm-libs", "libdrm"])
     rem = res.findings[0].remediation
     assert "sysforge revert-to-stock libdrm llvm-libs" in rem
@@ -342,3 +343,49 @@ def test_vulkan_zero_devices_on_other_gpu_still_skips(monkeypatch, probe, tmp_pa
     monkeypatch.setattr(ms, "_gpu_vendors", lambda: ["nvidia"])
     probe(_cp("ERROR_INCOMPATIBLE_DRIVER", 1))
     assert isinstance(ms.check_vulkan(), diag.Skip)
+
+
+# ---------------------------------------------------------------------------
+# 4.1.0-F2: the hint names `sysforge graphics revert-to-stock`
+# ---------------------------------------------------------------------------
+
+_THEN = " while this session still works, then `sysforge doctor system --graphics`"
+
+
+def test_hint_names_graphics_revert_for_graphics_culprits():
+    hint = ms._remediation(["mesa", "vulkan-icd-loader-git"], {"mesa", "vulkan-icd-loader-git"})
+    assert hint == "`sysforge graphics revert-to-stock`" + _THEN
+
+
+def test_hint_also_names_non_graphics_culprits():
+    hint = ms._remediation(["llvm-libs", "mesa"], {"mesa"})
+    assert hint == ("`sysforge graphics revert-to-stock` and "
+                    "`sysforge revert-to-stock llvm-libs`" + _THEN)
+
+
+def test_hint_with_only_non_graphics_culprits():
+    assert ms._remediation(["llvm-libs"], set()) == "`sysforge revert-to-stock llvm-libs`" + _THEN
+
+
+def test_run_smoke_reads_the_graphics_stack_only_on_failure(monkeypatch):
+    calls = []
+    monkeypatch.setattr(ms, "_graphics_names", lambda: calls.append(1) or {"mesa"})
+    monkeypatch.setattr(ms, "check_egl", lambda software=False: diag.Pass("llvmpipe"))
+    monkeypatch.setattr(ms, "check_vulkan", lambda: diag.Pass("llvmpipe"))
+    ms.run_smoke(culprits=["mesa"])
+    assert calls == []
+    _failing_egl(monkeypatch)
+    rem = ms.run_smoke(culprits=["mesa"]).findings[0].remediation
+    assert calls == [1]
+    assert rem.startswith("`sysforge graphics revert-to-stock`")
+
+
+def test_unreadable_graphics_stack_names_every_culprit(monkeypatch):
+    from sysforge.primitives import graphics_stack
+
+    def boom():
+        raise OSError("local DB unreadable")
+    monkeypatch.setattr(graphics_stack, "graphics_stack_names", boom)
+    _failing_egl(monkeypatch)
+    rem = ms.run_smoke(culprits=["mesa"]).findings[0].remediation
+    assert rem == "`sysforge revert-to-stock mesa`" + _THEN
