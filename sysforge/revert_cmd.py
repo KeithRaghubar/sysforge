@@ -95,11 +95,15 @@ def resolve_repo_stock(plans: list[RevertPlan], *, in_repo=None,
             out.append(p)
             continue
         names = [n for n, _ in p.members] or [p.pkgname or p.target]
-        by = next((covered[n] for n in names if n in covered), None)
-        if by is not None:
+        left = [n for n in names if n not in covered]
+        if not left:
             out.append(RevertPlan(p.target, "skip", None, None,
-                                  f"reverted with {by}"))
+                                  f"reverted with {covered[names[0]]}"))
             continue
+        if p.action == "reinstall":
+            # A plan for one split member covers only that member, so the
+            # pkgbase's plan after it still reverts the rest (4.1.0-B3).
+            names = left
         covered.update({n: p.target for n in names})
         if p.action != "reinstall":
             out.append(p)

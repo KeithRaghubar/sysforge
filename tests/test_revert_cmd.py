@@ -445,6 +445,17 @@ def test_targets_a_previous_plan_covers_are_not_reverted_twice(tmp_path):
     assert "mesa" in plans[1].reason
 
 
+def test_split_member_named_before_its_pkgbase_still_reverts_the_rest(tmp_path):
+    """4.1.0-B3: wayland-docs-git's plan covers only itself, so the wayland-git
+    plan that follows must still revert wayland-git, not skip it as covered."""
+    plans = _resolve(_aur_state(tmp_path), ["wayland-docs-git", "wayland-git"],
+                     {"wayland-git", "wayland-docs-git"})
+    reverted = {n for p in plans if p.action != "skip" for n, _ in p.members}
+    assert "wayland-git" in reverted
+    assert [p.action for p in plans][1] == "reinstall"
+    assert plans[1].members == [("wayland-git", "wayland")]
+
+
 def test_execute_swaps_aur_build_for_repo_package_and_forgets_it(tmp_path, monkeypatch):
     from sysforge.primitives import pacman
     monkeypatch.setattr(pacman, "get_pacman_sync_version",
