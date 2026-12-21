@@ -1,0 +1,231 @@
+# SPDX-FileCopyrightText: 2026 Keith Raghubar
+#
+# SPDX-License-Identifier: MIT
+
+"""The post-transaction linkage check (4.1.0-F6): the scan, the hook helper's
+`linkage` kind, the sentinel and update's promotion of what it flags."""
+
+import os
+import shutil
+import subprocess
+from argparse import Namespace
+from pathlib import Path
+
+import pytest
+
+from sysforge import update
+from sysforge.primitives import abi_check, install_reconcile, linkage, pacman
+from sysforge.primitives.build_state import BuildState
+from sysforge.update import UpdateRun
+from sysforge.update_result import _UpdateResult
+from tests.elf_fixture import write_elf
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def no_ldcache(monkeypatch):
+    monkeypatch.setattr(abi_check, "_build_ldconfig_map", lambda: {})
+
+
+# --- the scan ---------------------------------------------------------------
+
+def test_broken_packages_names_the_build_whose_library_is_gone(tmp_path, no_ldcache):
+    write_elf(tmp_path / "usr/bin/cosmic-comp", needed=["libdisplay-info-sf.so.3"])
+    write_elf(tmp_path / "usr/lib/libdisplay-info-sf.so.4", executable=False)
+    write_elf(tmp_path / "usr/bin/fine", needed=["libdisplay-info-sf.so.4"],
+              runpath=str(tmp_path / "usr/lib"))
+    files = {"cosmic-comp-git": ["usr/bin/cosmic-comp"],
+             "fine-git": ["usr/bin/fine"],
+             "libdisplay-info": ["usr/lib/libdisplay-info-sf.so.4"]}
+    broken = linkage.broken_packages({"cosmic-comp-git", "fine-git"},
+                                     files_by_pkg=files, file_root=tmp_path)
+    assert list(broken) == ["cosmic-comp-git"]
+    assert [f.soname for f in broken["cosmic-comp-git"]] == ["libdisplay-info-sf.so.3"]
+
+
+def test_broken_packages_skips_vendored_binary_packages(tmp_path, no_ldcache):
+    write_elf(tmp_path / "opt/steam/bin", needed=["libgone-sf.so.1"])
+    skipped = next(iter(abi_check._ABI_CHECK_SKIP_PACKAGES))
+    assert linkage.broken_packages({skipped}, files_by_pkg={skipped: ["opt/steam/bin"]},
+                                   file_root=tmp_path) == {}
+
+
+def test_scope_is_foreign_packages_and_the_sf_build_group(monkeypatch):
+    monkeypatch.setattr(pacman, "get_foreign_packages", lambda: {"aur-git": "1"})
+    monkeypatch.setattr(pacman, "get_group_members",
+                        lambda group: {"mesa"} if group == "sf-build" else set())
+    assert linkage.scope_packages() == {"aur-git", "mesa"}
+
+
+def test_group_members_come_from_the_local_db(tmp_path):
+    for name, groups in (("mesa-1:26.3-1", "sf-build"), ("vim-9.1-1", "editors")):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "desc").write_text(f"%NAME%\n{name.rsplit('-', 2)[0]}\n\n%GROUPS%\n{groups}\n\n")
+    assert pacman.get_group_members("sf-build", root=tmp_path) == {"mesa"}
+
+
+def test_report_names_each_file_and_the_rebuild_command():
+    f = abi_check.AbiFinding(so="/usr/bin/cosmic-comp", kind="missing_needed",
+                             message="m", soname="libdisplay-info.so.3")
+    lines = linkage.format_report({"cosmic-comp-git": [f]})
+    assert "  cosmic-comp-git: /usr/bin/cosmic-comp needs libdisplay-info.so.3" in lines
+    assert "sysforge build cosmic-comp-git" in lines[-2]
+    assert linkage.format_report({}) == []
+
+
+def test_hook_main_reports_on_stderr_and_lists_names_on_stdout(monkeypatch, capsys):
+    f = abi_check.AbiFinding(so="/usr/bin/x", kind="missing_needed", message="m", soname="l.so.1")
+    monkeypatch.setattr(linkage, "scope_packages", lambda: {"x-git"})
+    monkeypatch.setattr(linkage, "broken_packages", lambda names: {"x-git": [f]})
+    assert linkage.hook_main() == 0
+    out, err = capsys.readouterr()
+    assert out == "x-git\n"
+    assert "/usr/bin/x needs l.so.1" in err
+
+
+def test_hook_main_never_fails(monkeypatch, capsys):
+    def boom():
+        raise OSError("local db unreadable")
+    monkeypatch.setattr(linkage, "scope_packages", boom)
+    assert linkage.hook_main() == 0
+    out, err = capsys.readouterr()
+    assert out == "" and "linkage check skipped (local db unreadable)" in err
+
+
+# --- the helper's `linkage` kind ----------------------------------------------
+
+def _fake_tree(tmp_path, body: str) -> Path:
+    """A checkout-shaped tree whose sysforge.primitives.linkage is *body*, with
+    a symlinked helper, as a dev install has it."""
+    tree = tmp_path / "tree"
+    (tree / "tools").mkdir(parents=True)
+    shutil.copy(REPO / "tools/pacman-hook-helper.sh", tree / "tools/pacman-hook-helper.sh")
+    prim = tree / "sysforge/primitives"
+    prim.mkdir(parents=True)
+    (tree / "sysforge/__init__.py").write_text("")
+    (prim / "__init__.py").write_text("")
+    (prim / "linkage.py").write_text(body)
+    link = tmp_path / "pacman-hook-helper.sh"
+    link.symlink_to(tree / "tools/pacman-hook-helper.sh")
+    return link
+
+
+def _run_helper(helper: Path, sentinels: Path):
+    env = {**os.environ, "SYSFORGE_SENTINEL_DIR": str(sentinels)}
+    return subprocess.run([str(helper), "linkage"], env=env, capture_output=True,
+                          text=True, stdin=subprocess.DEVNULL, timeout=30)
+
+
+_REPORTING = """
+import sys
+def hook_main():
+    sys.stderr.write("sysforge: 1 package(s) need a library\\n")
+    sys.stdout.write("cosmic-comp-git\\n")
+    return 0
+"""
+
+
+@pytest.mark.skipif(not Path("/usr/bin/python3").exists(), reason="needs /usr/bin/python3")
+def test_helper_writes_the_scan_s_names_and_passes_its_report_through(tmp_path):
+    sentinels = tmp_path / "sentinels"
+    res = _run_helper(_fake_tree(tmp_path, _REPORTING), sentinels)
+    assert res.returncode == 0
+    assert "need a library" in res.stderr
+    assert install_reconcile.linkage_targets(sentinels) == {"cosmic-comp-git"}
+
+
+@pytest.mark.skipif(not Path("/usr/bin/python3").exists(), reason="needs /usr/bin/python3")
+def test_helper_writes_no_sentinel_when_nothing_is_broken(tmp_path):
+    sentinels = tmp_path / "sentinels"
+    quiet = "def hook_main():\n    return 0\n"
+    assert _run_helper(_fake_tree(tmp_path, quiet), sentinels).returncode == 0
+    assert not (sentinels / "linkage").exists()
+
+
+@pytest.mark.skipif(not Path("/usr/bin/python3").exists(), reason="needs /usr/bin/python3")
+def test_helper_is_silent_when_sysforge_cannot_be_imported(tmp_path):
+    sentinels = tmp_path / "sentinels"
+    res = _run_helper(_fake_tree(tmp_path, "raise ImportError('no')\n"), sentinels)
+    assert (res.returncode, res.stdout, res.stderr) == (0, "", "")
+    assert not (sentinels / "linkage").exists()
+
+
+def test_shipped_linkage_hook_runs_after_every_transaction():
+    text = (REPO / "etc/pacman.d/hooks/sysforge-linkage.hook").read_text()
+    assert "When = PostTransaction" in text
+    assert "Target = *" in text
+    assert "Exec = /usr/lib/sysforge/pacman-hook-helper.sh linkage" in text
+    assert "AbortOnFail" not in text
+
+
+# --- update's promotion -------------------------------------------------------
+
+def _run(tmp_path, **args) -> UpdateRun:
+    run = UpdateRun(args=Namespace(**args))
+    run.state_dir = tmp_path
+    run.bs = BuildState(tmp_path)
+    return run
+
+
+def _result(pkgbase, action="UP_TO_DATE", path=Path("/x/PKGBUILD")):
+    return _UpdateResult(pkgbase=pkgbase, pkgnames=[pkgbase], action=action,
+                         installed_ver="1-1", pkgbuild_ver="1-1", pkgbuild_path=path)
+
+
+def _flag(*names):
+    d = install_reconcile.SENTINEL_DIR
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "linkage").write_text("2026-12-20T22:12:54Z\n" + "".join(n + "\n" for n in names) + "\n")
+
+
+def _gone(soname="libgone.so.3"):
+    return [abi_check.AbiFinding(so="/usr/bin/x", kind="missing_needed", message="m",
+                                 soname=soname)]
+
+
+def test_update_rebuilds_a_flagged_package_still_broken(tmp_path, monkeypatch):
+    _flag("cosmic-comp-git", "fixed-git")
+    monkeypatch.setattr(linkage, "broken_packages",
+                        lambda names: {n: _gone() for n in names if n == "cosmic-comp-git"})
+    run = _run(tmp_path, dry_run=False)
+    run.results = [_result("cosmic-comp-git"), _result("fixed-git")]
+    update._promote_broken_linkage(run)
+    comp, fixed = run.results
+    assert (comp.action, comp.force_rebuild) == ("NEEDS_REBUILD", True)
+    assert run.promoted == {"cosmic-comp-git": update.LINKAGE_REASON}
+    assert fixed.action == "UP_TO_DATE"
+    assert not (install_reconcile.SENTINEL_DIR / "linkage").exists()
+
+
+def test_dry_run_promotes_but_keeps_the_sentinel(tmp_path, monkeypatch):
+    _flag("cosmic-comp-git")
+    monkeypatch.setattr(linkage, "broken_packages", lambda names: {"cosmic-comp-git": _gone()})
+    run = _run(tmp_path, dry_run=True)
+    run.results = [_result("cosmic-comp-git")]
+    update._promote_broken_linkage(run)
+    assert run.results[0].action == "NEEDS_REBUILD"
+    assert (install_reconcile.SENTINEL_DIR / "linkage").exists()
+
+
+def test_a_flagged_package_update_does_not_track_is_named_with_its_rebuild(
+        tmp_path, monkeypatch, capsys):
+    _flag("stray-aur")
+    monkeypatch.setattr(linkage, "broken_packages", lambda names: {"stray-aur": _gone()})
+    run = _run(tmp_path, dry_run=False)
+    run.results = [_result("other-git")]
+    update._promote_broken_linkage(run)
+    assert run.results[0].action == "UP_TO_DATE"
+    out, err = capsys.readouterr()
+    assert "sysforge build stray-aur" in out + err
+
+
+def test_no_sentinel_means_no_scan(tmp_path, monkeypatch):
+    def fail(names):
+        raise AssertionError("scanned without a sentinel")
+    monkeypatch.setattr(linkage, "broken_packages", fail)
+    run = _run(tmp_path, dry_run=False)
+    run.results = [_result("a")]
+    update._promote_broken_linkage(run)
+    assert run.results[0].action == "UP_TO_DATE"

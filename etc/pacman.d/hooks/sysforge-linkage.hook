@@ -1,0 +1,23 @@
+# sysforge — stranded-build check
+#
+# After any pacman transaction, scans the packages sysforge can rebuild
+# (foreign packages and the sf-build group) for a program or library that
+# needs a library no longer installed: a repo soname bump leaves a local build
+# that depends on the library by name unable to start, and pacman has no
+# reason to object. The scan's report prints under the transaction, before you
+# reboot into a broken desktop; the broken package names go to the
+# /var/lib/sysforge/sentinels/linkage sentinel, and the next `sysforge update`
+# rebuilds the ones it tracks. Unlike the other hooks this one does real work
+# (it reads the ELF files of those packages), and it never fails the transaction.
+
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Type = Package
+Target = *
+
+[Action]
+Description = Checking sysforge's builds for libraries this transaction removed...
+When = PostTransaction
+Exec = /usr/lib/sysforge/pacman-hook-helper.sh linkage

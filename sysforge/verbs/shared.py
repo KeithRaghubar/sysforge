@@ -759,7 +759,9 @@ def run_revert(plans: list, state_dir, *, dry_run: bool, yes: bool,
 # ---------------------------------------------------------------------------
 
 PACMAN_CONF = Path("/etc/pacman.conf")
-IGNORE_GROUP = "sf-build"
+# The group itself is defined beside the other pacman facts (the linkage hook
+# reads it without importing the verbs layer); re-exported here for its callers.
+IGNORE_GROUP = pacman.IGNORE_GROUP
 
 # Any uncommented IgnoreGroup line (case-insensitive key).
 IGNOREGROUP_RE = re.compile(r"^[ \t]*IgnoreGroup[ \t]*=[ \t]*(.+)$", re.MULTILINE | re.IGNORECASE)

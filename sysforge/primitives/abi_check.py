@@ -492,7 +492,7 @@ def find_missing_needed(paths: list[Path], *,
                 known = installed_names() if known is None else known
                 if soname in known:
                     continue
-            out.append(AbiFinding(so=str(path), kind="missing_needed",
+            out.append(AbiFinding(so=str(path), kind="missing_needed", soname=soname,
                                   message=missing_needed_message(path.name, soname)))
     return out
 
@@ -599,6 +599,12 @@ def _build_ldconfig_map() -> dict[tuple[str, str], str]:
         klass = _ldconfig_tag_class(tag)
         mapping.setdefault((soname, klass), path)  # first hit wins
     return mapping
+
+
+def build_ldconfig_map() -> dict[tuple[str, str], str]:
+    """Public form of the ld.so cache map, for a caller checking many packages
+    with :func:`find_missing_needed` from one ``ldconfig -p``."""
+    return _build_ldconfig_map()
 
 
 def _parse_nm_exports(nm_output: str) -> set[tuple[str, str]]:
@@ -714,13 +720,15 @@ class AbiFinding:
     ``libs`` are the resolved on-disk paths of the NEEDED libraries the
     requirement binds to — the ones defining its version node, or, when none
     does, the ones Verneed recorded — so a caller can ask *whose* library is
-    short (3.2.0-B20). Empty for ``missing_needed``.
+    short (3.2.0-B20). Empty for ``missing_needed``, whose ``soname`` names
+    the library that is missing (4.1.0-F6).
     """
 
     so: str
     kind: str
     message: str
     libs: tuple[str, ...] = ()
+    soname: str = ""
 
 
 def check_so_files(so_paths: list[Path], *,
@@ -876,7 +884,7 @@ def find_abi_issues(so_paths: list[Path], *,
 
         for soname in sorted(needed_missing):
             issues.append(AbiFinding(
-                so=so_path.name, kind="missing_needed",
+                so=so_path.name, kind="missing_needed", soname=soname,
                 message=missing_needed_message(so_path.name, soname),
             ))
 

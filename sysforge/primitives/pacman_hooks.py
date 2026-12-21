@@ -5,12 +5,14 @@
 """
 pacman_hooks.py — one home for installing/refreshing sysforge's libalpm hooks.
 
-sysforge ships three pacman ``PostTransaction`` hooks plus a tiny helper
+sysforge ships five pacman ``PostTransaction`` hooks plus a tiny helper
 script:
 
     /usr/share/libalpm/hooks/sysforge-kernel.hook
     /usr/share/libalpm/hooks/sysforge-toolchain.hook
     /usr/share/libalpm/hooks/sysforge-buildstate.hook
+    /usr/share/libalpm/hooks/sysforge-artifacts.hook
+    /usr/share/libalpm/hooks/sysforge-linkage.hook
     /usr/lib/sysforge/pacman-hook-helper.sh
 
 They are the *input* side of ``sysforge update``'s reminder + auto-demote
@@ -58,6 +60,7 @@ HOOK_NAMES = (
     "sysforge-toolchain.hook",
     "sysforge-buildstate.hook",
     "sysforge-artifacts.hook",
+    "sysforge-linkage.hook",
 )
 
 HELPER_NAME = "pacman-hook-helper.sh"

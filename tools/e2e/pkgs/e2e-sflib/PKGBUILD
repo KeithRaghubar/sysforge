@@ -1,0 +1,22 @@
+# A local shared library for the end-to-end tier (4.1.0-F6). _so is its soname
+# version: the linkage scenario bumps it, as a repo upgrade bumps a library's
+# soname, to strand e2e-sfapp.
+pkgname=e2e-sflib
+_so=1
+pkgver=1.0
+pkgrel=1
+pkgdesc="sysforge end-to-end test library"
+arch=('x86_64')
+license=('MIT')
+source=('lib.c')
+sha256sums=('SKIP')
+
+build() {
+    ${CC:-cc} $CPPFLAGS $CFLAGS $LDFLAGS -shared -fPIC \
+        -Wl,-soname,libsfe2e.so.$_so -o libsfe2e.so.$_so lib.c
+}
+
+package() {
+    install -Dm755 libsfe2e.so.$_so "$pkgdir/usr/lib/libsfe2e.so.$_so"
+    ln -s libsfe2e.so.$_so "$pkgdir/usr/lib/libsfe2e.so"
+}

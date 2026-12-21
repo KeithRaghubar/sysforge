@@ -57,6 +57,7 @@ joins a file onto the state dir that this section does not name.
     sysforge-toolchain.hook
     sysforge-buildstate.hook         # build-state staleness signal for `sysforge update`
     sysforge-artifacts.hook          # transaction record for the artifact-drift check
+    sysforge-linkage.hook            # flags local builds left needing a removed library
 /usr/lib/sysforge/pacman-hook-helper.sh
 /usr/lib/sysusers.d/sysforge.conf    # the sysforge group
 /usr/lib/tmpfiles.d/sysforge.conf    # the dirs below, root:sysforge 2775 (setgid)

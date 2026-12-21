@@ -1510,6 +1510,30 @@ def checkupdates_map(timeout: float = 60.0) -> dict[str, str] | None:
 
 _LOCAL_DB_ROOT = Path("/var/lib/pacman/local")
 
+# The pacman group every sysforge-built package carries; `sysforge setup` adds
+# it to pacman.conf's IgnoreGroup so `pacman -Syu` keeps the local builds.
+IGNORE_GROUP = "sf-build"
+
+
+def get_group_members(group: str, root: Path | None = None) -> set[str]:
+    """Installed packages in *group*, read from the local DB's ``%GROUPS%``
+    entries in one pass (no subprocess; the linkage hook runs mid-transaction)."""
+    db_root = root or _LOCAL_DB_ROOT
+    if not db_root.is_dir():
+        return set()
+    out: set[str] = set()
+    for entry in db_root.iterdir():
+        parts = entry.name.rsplit("-", 2)
+        if len(parts) != 3:
+            continue
+        try:
+            text = (entry / "desc").read_text()
+        except OSError:
+            continue
+        if group in _desc_array(text, "%GROUPS%"):
+            out.add(parts[0])
+    return out
+
 
 # ---------------------------------------------------------------------------
 # Repo candidate version — sync DB cross-checked against a refreshed side copy
