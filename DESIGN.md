@@ -916,9 +916,10 @@ verb, so standalone `sysforge run <stage>` gets the same treatment as a full pip
 (`run_stage_standalone` and `run_pipeline`) — when `reports_changes` is set it takes a
 `primitives/change_report.snapshot()` before and after the stage, diffs them, classifies the
 outcome, and renders the summary via `log.ui`. A row present before and after at the same
-version (its installed size moved) is grouped as **Rebuilt (same version)** and counted as
-`rebuilt`, not `updated`. A reinstall that changes neither version nor size is no row at all: the
-summary is a local-DB diff. A stage may contribute its own extra blocks below
+version (its installed size or build date moved) is grouped as **Rebuilt (same version)** and
+counted as `rebuilt`, not `updated`, so a repackage that keeps its version and size (`run toolchain
+--bolt-only`) still shows as one; its row names the size once when it did not move. Only a reinstall
+of the very same package file is no row at all: the summary is a local-DB diff. A stage may contribute its own extra blocks below
 the version rows by overriding `Stage.change_extras(config, state, options)`, which returns
 `list[change_report.ExtraBlock]`; the default implementation returns an empty list, so the runner
 never needs stage-specific knowledge and no stage is required to override it. Every part of the
@@ -2236,7 +2237,7 @@ All pacman and batch-install shared operations. Public API:
 - `get_foreign_packages()` — `pacman -Qm`; returns names not from any sync DB
 - `get_pacman_sync_version(name)` — `pacman -Si <name>`; returns version from sync DB or `None`
 - `get_repo_candidate_version(name)` — the newest repo version of `name`, tolerating a stale sync DB. `get_pacman_sync_version` reads `/var/lib/pacman/sync/*.db` and never touches the network, so on a rolling repo it reports whatever the last `pacman -Sy` left on disk — a day-old DB pins a day-old release (3.1.0-B3). This cross-checks it against `checkupdates_map()`, which refreshes a *side copy* of the sync DBs (no sudo, no partial-upgrade risk), and returns whichever is newer by `version.vercmp`. Strict enrichment: `checkupdates` only lists *installed* packages with a pending upgrade, so an absent entry, an unavailable tool, or an older value all fall back to the sync DB; `None` is returned only when the sync DB has no candidate at all. The `checkupdates` probe is memoized for the process lifetime (`reset_repo_candidate_cache()` clears it) — one probe however many packages are pinned. Sole consumer: `source_sync._pin_repo_checkout`; the diagnostic `build_diag` pkgconfig-version-gate probe deliberately keeps the raw sync-DB read, since doctor-class axes stay cheap and read-only
-- `get_installed_facts(root=None)` — `{name: (version, installed_size)}` for every installed package in one local-DB pass (pyalpm's `pkg.isize` rides along free; falls back to a parsed `pacman -Qi` when pyalpm is unavailable). Feeds `change_report.snapshot()`. A non-`None` `root` reads that system's DB straight from `<root>/var/lib/pacman/local/*/desc` (`_local_db_facts`: `%NAME%`/`%VERSION%`/`%SIZE%`), so neither pacman nor alpm has to be pointed at the install stage's mounted target (`2.6.1-F27`); a root with no local DB raises, never returns live-root data or an empty dict. A failed `-Qi` fallback (`returncode != 0`) raises `RuntimeError` rather than returning `{}` — unlike `get_all_installed_packages()`, this is a diff input: an installed Arch system with zero packages does not exist, so an empty result is unambiguously a read failure, and a silent `{}` here would make `change_report.diff()`/`classify()` misreport a failed read as a genuine no-op.
+- `get_installed_facts(root=None)` — `{name: (version, installed_size, build_date)}` for every installed package in one local-DB pass (pyalpm's `pkg.isize` and `pkg.builddate` ride along free; falls back to a parsed `pacman -Qi`, run under `LC_ALL=C` so its `Build Date` parses, when pyalpm is unavailable). Feeds `change_report.snapshot()`. A non-`None` `root` reads that system's DB straight from `<root>/var/lib/pacman/local/*/desc` (`_local_db_facts`: `%NAME%`/`%VERSION%`/`%SIZE%`/`%BUILDDATE%`), so neither pacman nor alpm has to be pointed at the install stage's mounted target (`2.6.1-F27`); a root with no local DB raises, never returns live-root data or an empty dict. A failed `-Qi` fallback (`returncode != 0`) raises `RuntimeError` rather than returning `{}` — unlike `get_all_installed_packages()`, this is a diff input: an installed Arch system with zero packages does not exist, so an empty result is unambiguously a read failure, and a silent `{}` here would make `change_report.diff()`/`classify()` misreport a failed read as a genuine no-op.
 - `get_all_package_files(root=None)` — `{name: owned paths}` for every installed package in one pass over the local DB's `files` entries (no leading slash, directories dropped, like `get_package_files`). Read from disk like `get_all_package_fields`: libalpm reads the same files for `pkg.files`. Feeds `graphics_stack` (`4.1.0-F2`).
 
 The five read-only queries above (`get_installed_version`, `get_all_installed_packages`, `get_foreign_packages`, `get_pacman_sync_version`, `filter_missing_deps`) check for an importable `pyalpm` and route through libalpm bindings when available — direct local-DB and sync-DB access is faster than spawning a `pacman` subprocess per call. The fallback path is the original subprocess shell-out, so installs without `pyalpm` are unaffected. The libalpm handle is shared by the process and replaced once the `local` or `sync` database directory's mtime moves (`_alpm_db_stamp`, `4.0.1-B20`): a handle keeps the databases as it first read them, so a query after an install in the same process would otherwise answer from before it. `pyalpm` is shipped as `[project.optional-dependencies] extra` (`uv sync --extra extra`) or installed via the system package. `SYSFORGE_PACMAN_NO_PYALPM=1` forces the subprocess path even when pyalpm is present (used by `tests/conftest.py` so existing subprocess-mocking tests keep driving the query). **In tests, no query reaches the host DB** (`3.5.0-DEV4`): the autouse `tests/conftest.py::_fence_host_pacman_queries` wraps `subprocess.run` — the one spawn under `run.capture`/`probe` — and raises `HostStateError` naming the calling seam for any `pacman` argv without a non-host `--dbpath` (a fixture DB is hermetic and passes). A stub at any layer above it (`subprocess.run`, `run.probe`, a `pacman` function) replaces it. The error is a `BaseException`, because the best-effort probes here fall back on `except Exception` and would swallow it, and a hit is also recorded and fails the test at teardown if the code swallowed even that. Tests of the query functions themselves opt out with `@pytest.mark.host_pacman`. It complements `_isolate_local_pacman_db`, which covers reads of the local DB's files. Mutating paths (`pacman -U`, `pacman -S --needed`) and the `pacman -Fq` files-DB lookup in `provides_lookup.py` remain subprocess-based.
@@ -2264,10 +2265,10 @@ bookkeeping in the stage itself.
 - `snapshot(root=None) -> dict[str, PkgFacts]` — wraps `pacman.get_installed_facts()`; raises
   `SnapshotError` if the local DB can't be read, so the caller classifies the run as unknown rather
   than mistaking a read failure for "no changes".
-- `diff(before, after) -> list[ChangeRow]` — changed rows (version and/or installed-size delta),
-  then added, then removed, name-sorted within each group. A package whose version is unchanged but
-  whose installed size moved (a same-pkgrel rebuild that shrinks the package) still counts as a
-  change.
+- `diff(before, after) -> list[ChangeRow]` — changed rows (version, installed-size or build-date
+  delta), then added, then removed, name-sorted within each group. A package whose version is
+  unchanged but whose installed size or build date moved (a same-pkgrel rebuild, or a repackage that
+  keeps its size) still counts as a change.
 - `classify(rows, *, stage_failed, unavailable=None) -> ChangeOutcome` — `unavailable` wins over
   everything; otherwise a failed stage yields `PARTIAL` (rows non-empty) or `NONE_APPLIED` (rows
   empty), and a clean run yields `COMPLETE` or `NO_CHANGES`. `ChangeOutcome` is reporting-only and
@@ -2279,7 +2280,7 @@ bookkeeping in the stage itself.
   log. `ExtraBlock(label, lines)` lets a stage append its own pre-formatted lines below the
   version rows without `render` needing to know what they mean.
 
-`PkgFacts(version, isize)` is what one installed package contributes; `ChangeRow(name, old, new)`
+`PkgFacts(version, isize, builddate)` is what one installed package contributes (`builddate` in epoch seconds, `None` when unknown, which compares equal); `ChangeRow(name, old, new)`
 is one package's transition (`old` `None` = added, `new` `None` = removed).
 
 ### `profile.py`

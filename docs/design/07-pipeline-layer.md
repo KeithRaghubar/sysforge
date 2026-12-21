@@ -169,9 +169,10 @@ verb, so standalone `sysforge run <stage>` gets the same treatment as a full pip
 (`run_stage_standalone` and `run_pipeline`) — when `reports_changes` is set it takes a
 `primitives/change_report.snapshot()` before and after the stage, diffs them, classifies the
 outcome, and renders the summary via `log.ui`. A row present before and after at the same
-version (its installed size moved) is grouped as **Rebuilt (same version)** and counted as
-`rebuilt`, not `updated`. A reinstall that changes neither version nor size is no row at all: the
-summary is a local-DB diff. A stage may contribute its own extra blocks below
+version (its installed size or build date moved) is grouped as **Rebuilt (same version)** and
+counted as `rebuilt`, not `updated`, so a repackage that keeps its version and size (`run toolchain
+--bolt-only`) still shows as one; its row names the size once when it did not move. Only a reinstall
+of the very same package file is no row at all: the summary is a local-DB diff. A stage may contribute its own extra blocks below
 the version rows by overriding `Stage.change_extras(config, state, options)`, which returns
 `list[change_report.ExtraBlock]`; the default implementation returns an empty list, so the runner
 never needs stage-specific knowledge and no stage is required to override it. Every part of the

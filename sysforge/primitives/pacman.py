@@ -1140,12 +1140,18 @@ def diff_installed(
     return changed
 
 
-def get_installed_facts(root=None) -> dict[str, tuple[str, int | None]]:
-    """Return ``{pkgname: (version, installed_size)}`` for all installed packages.
+InstalledFacts = tuple[str, int | None, int | None]
 
-    One pass over the local DB. Installed size rides along free from the same
-    pyalpm record (``pkg.isize``), so the change summary's size column costs no
-    extra query. Falls back to ``pacman -Qi`` when pyalpm is unavailable.
+
+def get_installed_facts(root=None) -> dict[str, InstalledFacts]:
+    """Return ``{pkgname: (version, installed_size, build_date)}`` for all installed packages.
+
+    One pass over the local DB. Installed size and build date (epoch seconds)
+    ride along free from the same pyalpm record (``pkg.isize``,
+    ``pkg.builddate``), so the change summary's size column and its rebuild
+    detection cost no extra query: a repackage at the same version and size
+    differs only in its build date (4.0.1-B11). Falls back to ``pacman -Qi``
+    (under the C locale, so ``Build Date`` parses) when pyalpm is unavailable.
 
     ``root`` reads another system's DB (the install stage's mounted target,
     2.6.1-F27) straight from ``<root>/var/lib/pacman/local/*/desc``, so neither
@@ -1158,11 +1164,12 @@ def get_installed_facts(root=None) -> dict[str, tuple[str, int | None]]:
     if _use_pyalpm():
         try:
             localdb = _get_alpm_handle().get_localdb()
-            return {pkg.name: (pkg.version, pkg.isize) for pkg in localdb.pkgcache}
+            return {pkg.name: (pkg.version, pkg.isize, pkg.builddate or None)
+                    for pkg in localdb.pkgcache}
         except _alpm().error:
             pass
 
-    result = run.probe(["pacman", "-Qi"])
+    result = run.probe(["pacman", "-Qi"], env={**os.environ, "LC_ALL": "C"})
     if result.returncode != 0:
         # Unlike get_all_installed_packages()'s {} fallback, this is a diff
         # input: an installed Arch system with zero packages does not exist,
@@ -1177,16 +1184,16 @@ def get_installed_facts(root=None) -> dict[str, tuple[str, int | None]]:
     return _parse_qi_facts(result.stdout)
 
 
-def _local_db_facts(db_dir: Path) -> dict[str, tuple[str, int | None]]:
-    """``{name: (version, isize)}`` from a local DB's ``desc`` files.
+def _local_db_facts(db_dir: Path) -> dict[str, InstalledFacts]:
+    """``{name: (version, isize, builddate)}`` from a local DB's ``desc`` files.
 
     ``desc`` is libalpm's on-disk record: ``%NAME%`` / ``%VERSION%`` /
-    ``%SIZE%`` headers, each followed by its value line(s) and a blank line.
+    ``%SIZE%`` / ``%BUILDDATE%`` headers, each followed by its value line(s) and a blank line.
     Raises when the DB directory is absent or unreadable.
     """
     if not db_dir.is_dir():
         raise RuntimeError(f"no pacman local DB at {db_dir}")
-    facts: dict[str, tuple[str, int | None]] = {}
+    facts: dict[str, InstalledFacts] = {}
     for entry in sorted(db_dir.iterdir()):
         desc = entry / "desc"
         if not desc.is_file():
@@ -1202,28 +1209,41 @@ def _local_db_facts(db_dir: Path) -> dict[str, tuple[str, int | None]]:
                 key = None
         name, version = fields.get("NAME"), fields.get("VERSION")
         if name and version:
-            size = fields.get("SIZE")
-            facts[name] = (version, int(size) if size and size.isdigit() else None)
+            size, built = fields.get("SIZE"), fields.get("BUILDDATE")
+            facts[name] = (version, int(size) if size and size.isdigit() else None,
+                           int(built) if built and built.isdigit() else None)
     return facts
 
 
-def _parse_qi_facts(text: str) -> dict[str, tuple[str, int | None]]:
-    """Parse ``pacman -Qi`` output into ``{name: (version, isize_bytes)}``.
+def _qi_build_date(value: str) -> int | None:
+    """Epoch seconds from a C-locale ``Build Date`` (pacman's ``%c``, local time)."""
+    import time
+    try:
+        return int(time.mktime(time.strptime(value, "%a %b %d %H:%M:%S %Y")))
+    except (ValueError, OverflowError):
+        return None
+
+
+def _parse_qi_facts(text: str) -> dict[str, InstalledFacts]:
+    """Parse ``pacman -Qi`` output into ``{name: (version, isize_bytes, builddate)}``.
 
     ``Installed Size`` is locale-formatted (e.g. ``142.30 MiB``); an
     unparseable value yields ``None`` rather than a guess, and the renderer
-    then drops the size column entirely.
+    then drops the size column entirely. ``Build Date`` is read in the C
+    locale's ``%c`` form (the caller runs ``-Qi`` under ``LC_ALL=C``); any
+    other form yields ``None``, which compares equal on both sides of a diff.
     """
     units = {"B": 1, "KiB": 1024, "MiB": 1024**2, "GiB": 1024**3, "TiB": 1024**4}
-    facts: dict[str, tuple[str, int | None]] = {}
+    facts: dict[str, InstalledFacts] = {}
     name = version = None
     isize: int | None = None
+    built: int | None = None
     for line in text.splitlines():
         if not line.strip():
             if name and version:
-                facts[name] = (version, isize)
+                facts[name] = (version, isize, built)
             name = version = None
-            isize = None
+            isize = built = None
             continue
         key, _, value = line.partition(":")
         key = key.strip()
@@ -1232,6 +1252,8 @@ def _parse_qi_facts(text: str) -> dict[str, tuple[str, int | None]]:
             name = value
         elif key == "Version":
             version = value
+        elif key == "Build Date":
+            built = _qi_build_date(value)
         elif key == "Installed Size":
             parts = value.split()
             if len(parts) == 2 and parts[1] in units:
@@ -1240,7 +1262,7 @@ def _parse_qi_facts(text: str) -> dict[str, tuple[str, int | None]]:
                 except ValueError:
                     isize = None
     if name and version:
-        facts[name] = (version, isize)
+        facts[name] = (version, isize, built)
     return facts
 
 
