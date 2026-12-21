@@ -30,11 +30,39 @@ MAPPING=(
   "tools/pacman-hook-helper.sh|/usr/lib/sysforge/pacman-hook-helper.sh"
 )
 
+# classify_existing SRC TGT: what to do with a real (non-symlink) file at TGT.
+# Prints one word: `owned` (a package owns it: never touched), `same` (no
+# owner, identical to the checkout file), `generated` (no owner, one of the
+# hooks or the helper `sysforge setup` copies into place; regenerable, never
+# hand-edited) or `edited` (no owner and different: a config with local edits,
+# left alone). Only `same` and `generated` are replaced by the symlink, so a
+# stale setup copy no longer blocks a dev install (4.1.0-DEV1).
+classify_existing() {
+  local src="$1" tgt="$2"
+  if pacman -Qqo "$tgt" >/dev/null 2>&1; then
+    echo owned
+  elif cmp -s "$src" "$tgt"; then
+    echo same
+  elif [[ $tgt == /usr/share/libalpm/hooks/sysforge-*.hook || $tgt == /usr/lib/sysforge/* ]]; then
+    echo generated
+  else
+    echo edited
+  fi
+}
+
 link_one() {
   local src="$REPO/$1" tgt="$2"
   if [[ -e "$tgt" && ! -L "$tgt" ]]; then
-    echo "! skip $tgt — real file exists (package-owned?); not clobbering"
-    return 0
+    case "$(classify_existing "$src" "$tgt")" in
+      owned)
+        echo "! skip $tgt — owned by $(pacman -Qqo "$tgt" 2>/dev/null); not clobbering"
+        return 0 ;;
+      edited)
+        echo "! skip $tgt — not package-owned but differs from the checkout (local edits?); not clobbering"
+        return 0 ;;
+      same) echo "~ replace $tgt — unowned copy identical to the checkout" ;;
+      generated) echo "~ replace $tgt — unowned copy \`sysforge setup\` wrote (stale)" ;;
+    esac
   fi
   # Only (re)link an absent target or one that is already OUR symlink (points
   # into this checkout). A symlink resolving elsewhere — a foreign or broken
@@ -104,5 +132,7 @@ case "${1:-}" in
   uninstall) do_uninstall ;;
   print-targets)  # used by check_shipped parity test
     for pair in "${MAPPING[@]}"; do echo "${pair##*|}"; done ;;
+  classify)  # classify SRC TGT: link_one's decision for an existing file (tests)
+    classify_existing "$2" "$3" ;;
   *) echo "usage: $0 {install|uninstall|print-targets}" >&2; exit 2 ;;
 esac

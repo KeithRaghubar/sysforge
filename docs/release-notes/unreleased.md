@@ -49,6 +49,10 @@ https://keepachangelog.com/en/1.1.0/
 
 ## Changed
 
+- **`4.1.0-DEV1` — `tools/dev_install.sh` replaces stale copies of sysforge's own hook files.** **Before:** any regular file at a target path was skipped as possibly package-owned, so hooks and the helper an earlier `sysforge setup` had copied into place stayed as they were. An old `pacman-hook-helper.sh` without the `linkage` kind then answered `sysforge-linkage.hook` with an empty sentinel and never ran the scan. **Now:** it asks `pacman -Qo`: a file a package owns is still skipped, as is an unowned file that differs from the checkout (a config with local edits). An unowned file identical to the checkout, or an unowned copy of a hook or the helper, is replaced by the symlink.
+
+---
+
 - **`4.1.0-F1` — every `doctor` section ends with a verdict, and the mesa checks say what they found.** **Before:** a section whose only finding was informational (`graphics`'s `session_type` line) printed neither its clean message nor anything about its checks, just `1 finding(s), 0 error(s)`. So `sysforge doctor system --graphics` on a healthy system read like a problem report, and the three mesa tests that passed were named only at `-vv`. **Now:** each section ends `<section>: N check(s) ran, S skipped; W warning(s), E error(s).`, and its clean message prints whenever nothing is a warning or an error. The mesa tests print what answered, for example `[OK] mesa_egl: llvmpipe (LLVM 23.1.7, 256 bits)` and `[OK] mesa_vulkan:` followed by the Vulkan devices mesa found. `doctor --json` adds them under each section's `roster.passed`, as `check` and `detail` pairs. `--findings-only` still shows a clean section as its header alone.
 
 ## Fixed
