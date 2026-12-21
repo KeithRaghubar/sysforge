@@ -113,6 +113,7 @@ canonical ordering.
 | ID | Item | Priority | Effort | Bump |
 |----|------|----------|--------|------|
 | `4.0.1-DOC3` | the README shows what SysForge is before it explains it | med | medium | patch |
+| `4.1.0-F5` | update --sysupgrade runs pacman -Syu before it builds | med | medium | minor |
 | `4.0.0-B20` | the PGO pass plan still describes, and falls back for, the split llvm layout | low | small | patch |
 | `4.0.1-B8` | the run commands follow the packages.toml [build] defaults for cache_report and persist_log | low | small | patch |
 | `4.0.1-B11` | the stage change summary reports a reinstall at the same version and size | low | small | patch |
@@ -185,6 +186,37 @@ canonical ordering.
   filtering off it says so and that every driver is built. `--json` like `graphics list`.
   *Priority: low · Effort: small · Bump: minor* — a view of a decision sysforge already makes,
   useful mainly when choosing whether to turn filtering on; nothing breaks without it.
+
+---
+
+- **`4.1.0-F5` — `update --sysupgrade` runs `pacman -Syu` before it builds.** The system upgrade
+  is the run's last step (`_install_and_report`, Phase 6.5), after every build is installed, so
+  each build compiles and links against the repo state the run is about to replace. On
+  2026-12-20 the run's `pacman -U` landed at 17:47:10 and its trailing `-Syu` upgraded the LLVM
+  suite `23.1.7-3 → 23.1.7-4` at 17:47:36: every package the run built was stamped with the old
+  clang's fingerprint, and the next run reported 65 packages as toolchain drift. A soname bump in
+  that `-Syu` leaves the run's own builds linked against the replaced library in the same way.
+  The sandbox already upgrades its base first (`update_root`, `4.0.1-F9`), so the host and the
+  sandbox build against different repo states in one run. Move the `-Syu` to a phase after
+  `_phase_init` and before `_phase_llvm_preflight`, so the preflight, the drift check (and with
+  `--rebuild-on-toolchain-drift` its rebuilds), the version check and the plan all see the
+  upgraded system; `active_variant`/`active_fingerprint` are re-read after it. `--dry-run` and
+  `--offline` skip it, and `--interactive` hands pacman its prompts as today. **The
+  `IgnoreGroup = sf-build` case decides the design:** when the repo moves a package sysforge
+  builds from source (mesa under `build_from_source`), a repo package needing the new version
+  meets the ignored, older sysforge build. Today the run builds that version first and the
+  trailing `-Syu` is satisfied; up front, pacman either fails the transaction or asks to upgrade
+  the ignored package, and if `--noconfirm` answers yes the stock build replaces the sysforge one
+  and `sysforge-buildstate.hook` demotes it. Establish which on a real pacman before choosing;
+  the likely rule is to skip or refuse the early `-Syu` when it would touch an `sf-build` member
+  and fall back to today's trailing `-Syu` with a warning naming the package. The sudo keepalive
+  window (`3.4.0-B2`) and the mesa smoke trigger (`3.2.0-F10`, which reads what the `-Syu`
+  changed) move with it. Tier: `make e2e` (a repo bump of an ignored source-built package, and a
+  toolchain pkgrel bump followed by a second run that reports no drift).
+  *Priority: med · Effort: medium · Bump: minor* — every `--sysupgrade` run that pulls a
+  toolchain or library update leaves its own builds stale, which the next run reports as drift
+  or, after a soname bump, as broken links; the change reorders a phase every such run goes
+  through.
 
 ---
 
