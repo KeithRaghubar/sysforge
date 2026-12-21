@@ -478,6 +478,55 @@ def _installed_supersedes() -> dict[str, set[str]]:
     return out
 
 
+def _dep_name(dep: str) -> str:
+    """``egl-wayland-git=1.1-1`` → ``egl-wayland-git`` (a depends entry's name)."""
+    return re.split(r"[<>=]", dep, maxsplit=1)[0]
+
+
+def skip_blocked_reverts(plans: list[RevertPlan],
+                         depends: dict[str, list[str]]) -> list[RevertPlan]:
+    """Skip a revert that an installed package staying put still needs (4.1.0-F2).
+
+    Each plan is its own ``pacman -S``, and pacman refuses to remove a package
+    another installed one depends on by that name: a repo-less
+    ``lib32-egl-wayland-git`` pins ``egl-wayland-git=<ver>``, so the swap to
+    ``egl-wayland`` fails after the plans before it have already run. A plan
+    whose removed names (installed name ≠ stock name) a package left installed
+    depends on, and that no plan's stock package takes over, becomes a skip
+    naming that package. Repeats until nothing changes, since a skipped package
+    stays installed and can block another. *depends* is ``{pkgname: depends}``
+    for every installed package (``pacman.get_all_package_fields``).
+    """
+    out = list(plans)
+
+    def _pairs(p: RevertPlan) -> list[tuple[str, str]]:
+        return p.members or [(p.pkgname or p.target, p.stock_pkg or p.target)]
+
+    changed = True
+    while changed:
+        changed = False
+        live = [p for p in out if p.action != "skip"]
+        removed = {inst for p in live for inst, stock in _pairs(p) if inst != stock}
+        stocks = {stock for p in live for _inst, stock in _pairs(p)}
+        needs: dict[str, str] = {}
+        for pkg in sorted(set(depends) - removed):
+            for dep in depends[pkg]:
+                name = _dep_name(dep)
+                if name in removed and name not in stocks:
+                    needs.setdefault(name, pkg)
+        for i, p in enumerate(out):
+            if p.action == "skip":
+                continue
+            blocked = next(((inst, needs[inst]) for inst, _ in _pairs(p) if inst in needs), None)
+            if blocked:
+                inst, pkg = blocked
+                out[i] = RevertPlan(p.target, "skip", None, None,
+                                    f"{pkg} stays installed and depends on {inst}; "
+                                    f"revert or uninstall {pkg} first")
+                changed = True
+    return out
+
+
 def resolve_repo_stock(plans: list[RevertPlan], *, in_repo=None,
                        substitutes: dict[str, set[str]] | None = None
                        ) -> list[RevertPlan]:

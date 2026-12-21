@@ -971,7 +971,7 @@ Print one JSON document (schema 1) on stdout instead of the table: each package'
 .PP
 \fBsysforge graphics check\fR [\fIOPTIONS\fR]
 .PP
-Check graphics health in one report: doctor'\&s graphics checks, then the depends + ABI linkage of every graphics package (`doctor system \-\-graphics` plus `doctor pkg \-\-graphics`).\&
+Check graphics health in one report: doctor'\&s graphics checks, then the depends + ABI linkage of every graphics package and its direct depends (`doctor system \-\-graphics` plus `doctor pkg \-\-graphics \-\-shallow`).\&
 .PP
 \fB\-\-perf\fR
 .RS 4

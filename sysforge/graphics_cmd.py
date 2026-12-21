@@ -21,11 +21,17 @@ from __future__ import annotations
 
 from sysforge import doctor, log
 from sysforge.pipeline.state import resolve_state_dir
-from sysforge.primitives import journal, json_out
+from sysforge.primitives import journal, json_out, pacman
 from sysforge.primitives.build_state import BuildState
 from sysforge.primitives.graphics_stack import GraphicsPackage, graphics_packages, sort_key
 from sysforge.verbs.base import ExecResult, PreCheckResult, Verb, VerbGroup
-from sysforge.verbs.shared import plan_revert, resolve_repo_stock, revert_recovery, run_revert
+from sysforge.verbs.shared import (
+    plan_revert,
+    resolve_repo_stock,
+    revert_recovery,
+    run_revert,
+    skip_blocked_reverts,
+)
 
 _log = log.get_logger("GRAPHICS")
 
@@ -129,8 +135,9 @@ class GraphicsCheckVerb(Verb):
         p = sub.add_parser(
             "check",
             help="Check graphics health in one report: doctor's graphics checks, "
-                 "then the depends + ABI linkage of every graphics package "
-                 "(`doctor system --graphics` plus `doctor pkg --graphics`).")
+                 "then the depends + ABI linkage of every graphics package and "
+                 "its direct depends (`doctor system --graphics` plus `doctor pkg "
+                 "--graphics --shallow`).")
         p.add_argument("--perf", action="store_true", dest="perf",
             help="Also run the advisory graphics-performance checks "
                  "(`doctor system --gfxperf`).")
@@ -198,12 +205,19 @@ class GraphicsRevertVerb(Verb):
         state_dir, _ = resolve_state_dir(getattr(args, "state_dir", None))
         bs = BuildState(state_dir)
         entries = bs.all_packages()
-        # A pkgbase first: its plan reverts every installed member of its split
-        # set in one pacman -S, and the members then ride along with it.
+        # lib32 twins first: a lib32 -git build often pins its 64-bit sibling's
+        # exact version, so pacman refuses the sibling's swap while it stays.
+        # Then a pkgbase before its members: its plan reverts every installed
+        # member of the split set in one pacman -S, and the members ride along.
         targets = sorted(source_built_graphics(bs, graphics_packages()),
-                         key=lambda n: (entries.get(n, {}).get("pkgbase") != n, n))
+                         key=lambda n: (not n.startswith("lib32-"),
+                                        entries.get(n, {}).get("pkgbase") != n, n))
         args.graphics_targets = targets
-        plans = resolve_repo_stock(plan_revert(bs, targets)) if targets else []
+        plans = []
+        if targets:
+            depends = {name: f.get("%DEPENDS%", [])
+                       for name, f in pacman.get_all_package_fields("%DEPENDS%").items()}
+            plans = skip_blocked_reverts(resolve_repo_stock(plan_revert(bs, targets)), depends)
         return PreCheckResult(ctx={"plans": plans, "state_dir": state_dir})
 
     def execute(self, args, pre: PreCheckResult) -> ExecResult:

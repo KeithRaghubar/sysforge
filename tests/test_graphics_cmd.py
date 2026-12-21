@@ -183,3 +183,46 @@ def test_revert_plans_a_split_set_as_one_transaction(tmp_path, monkeypatch):
     assert first.target == "wayland-git"
     assert sorted(n for n, _ in first.members) == ["wayland-docs-git", "wayland-git"]
     assert second.action == "skip"
+
+
+def _egl_host(tmp_path, monkeypatch, names, depends, subs=None):
+    """Installed -git builds no repo carries; each supersedes its name minus -git."""
+    monkeypatch.setattr(pacman, "get_pacman_sync_version",
+                        lambda name: None if name.endswith("-git") else "1.0")
+    if subs is None:
+        subs = {n.removesuffix("-git"): [(n, "1")] for n in names}
+    monkeypatch.setattr(pacman, "get_installed_substitutes", lambda: subs)
+    monkeypatch.setattr(pacman, "get_all_installed_packages", lambda: dict.fromkeys(names, "1"))
+    monkeypatch.setattr(pacman, "get_all_package_fields",
+                        lambda *s, **k: {n: {"%DEPENDS%": depends.get(n, [])} for n in names})
+    monkeypatch.setattr(graphics_cmd, "graphics_packages", lambda: {
+        n: GraphicsPackage(n, "1-1", ("EGL platform",), n.startswith("lib32-")) for n in names})
+    bs = BuildState(tmp_path)
+    for n in names:
+        bs._data[n] = {"build_mode": "source_built", "pkgbase": n}
+    bs.save()
+    return graphics_cmd.GraphicsRevertVerb().pre_check(
+        cli_args("graphics", "revert-to-stock", "--dry-run", state_dir=str(tmp_path)))
+
+
+def test_revert_skips_a_package_a_kept_lib32_twin_pins(tmp_path, monkeypatch):
+    """The host case: lib32-egl-wayland-git has no repo package and pins
+    egl-wayland-git, so reverting egl-wayland-git would fail in pacman after
+    earlier targets were already swapped. Planning skips it, naming the twin."""
+    names = ["cosmic-comp-git", "egl-wayland-git", "lib32-egl-wayland-git"]
+    subs = {"cosmic-comp": [("cosmic-comp-git", "1")], "egl-wayland": [("egl-wayland-git", "1")]}
+    pre = _egl_host(tmp_path, monkeypatch, names,
+                    {"lib32-egl-wayland-git": ["egl-wayland-git=1"]}, subs)
+    by = {p.target: p for p in pre.ctx["plans"]}
+    assert by["cosmic-comp-git"].action == "reinstall"
+    assert by["egl-wayland-git"].action == "skip"
+    assert "lib32-egl-wayland-git" in by["egl-wayland-git"].reason
+
+
+def test_revert_orders_lib32_twins_before_their_64bit_sibling(tmp_path, monkeypatch):
+    """lib32-egl-x-git pins egl-x-git: reverting egl-x-git first is refused while
+    lib32-egl-x-git is still installed, so the twin goes first."""
+    pre = _egl_host(tmp_path, monkeypatch, ["egl-x-git", "lib32-egl-x-git"],
+                    {"lib32-egl-x-git": ["egl-x-git=1"]})
+    assert [p.target for p in pre.ctx["plans"]] == ["lib32-egl-x-git", "egl-x-git"]
+    assert [p.action for p in pre.ctx["plans"]] == ["reinstall", "reinstall"]

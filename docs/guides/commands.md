@@ -66,7 +66,7 @@ from the files each package installs:
 ```bash
 sysforge graphics                       # list them: version, built by SysForge or stock, role
 sysforge graphics list --source-built   # only the ones SysForge built
-sysforge graphics check                 # graphics checks plus every graphics package's linkage
+sysforge graphics check                 # graphics checks plus each graphics package's linkage
 sysforge graphics check --perf          # ... and the advisory graphics-performance checks
 sysforge graphics revert-to-stock       # every source-built graphics package back to the repo
 ```
@@ -74,7 +74,9 @@ sysforge graphics revert-to-stock       # every source-built graphics package ba
 `graphics revert-to-stock` takes `--dry-run` and `--yes` like `revert-to-stock`, and touches
 nothing without a graphics role: a source-built `llvm-libs` stays. An AUR `-git` build goes back
 to the repo package it stands in for (`vulkan-icd-loader-git` to `vulkan-icd-loader`); one that
-stands in for none is left installed, and the plan says so.
+stands in for none is left installed, and the plan says so. So is one that another installed
+package still needs by name (a `lib32-` build with no repo package pins its 64-bit sibling): the
+plan names the package to revert or uninstall first, rather than stopping halfway.
 
 For scripts, status bars and timers, `state list`, `graphics list`, `graphics check`, `doctor` and
 `update --dry-run` take `--json`:

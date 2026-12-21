@@ -474,3 +474,46 @@ def test_execute_swaps_aur_build_for_repo_package_and_forgets_it(tmp_path, monke
     reinstall.assert_called_once_with(["egl-wayland"], replace=True)
     assert forget.call_args.args[1] == ["egl-wayland-git"]
     assert res.exit_code == 0
+
+
+# ---- a package that stays installed can block a revert (4.1.0-F2 review) ----
+
+def _swap(name, stock):
+    from sysforge.verbs.shared import RevertPlan
+    return RevertPlan(name, "reinstall", name, stock, "source-built",
+                      members=[(name, stock)])
+
+
+def test_revert_blocked_by_a_kept_package_pinning_it_becomes_a_skip():
+    """lib32-egl-wayland-git (no repo package, so it stays) depends on
+    egl-wayland-git=<ver>: pacman refuses to remove egl-wayland-git, so the
+    plan is a skip naming the blocker instead of a failed transaction."""
+    from sysforge.verbs.shared import skip_blocked_reverts
+    plans = [_swap("cosmic-comp-git", "cosmic-comp"), _swap("egl-wayland-git", "egl-wayland")]
+    depends = {"cosmic-comp-git": [], "egl-wayland-git": [],
+               "lib32-egl-wayland-git": ["lib32-wayland", "egl-wayland-git=1.1.24.r0-1"]}
+    comp, egl = skip_blocked_reverts(plans, depends)
+    assert comp.action == "reinstall"
+    assert egl.action == "skip"
+    assert "lib32-egl-wayland-git" in egl.reason and "egl-wayland-git" in egl.reason
+
+
+def test_a_blocked_revert_blocks_what_it_needs_in_turn():
+    from sysforge.verbs.shared import skip_blocked_reverts
+    plans = [_swap("a-git", "a"), _swap("b-git", "b")]
+    depends = {"a-git": ["b-git"], "b-git": [], "keep-git": ["a-git>=2"]}
+    assert [p.action for p in skip_blocked_reverts(plans, depends)] == ["skip", "skip"]
+
+
+def test_a_dependency_the_stock_package_satisfies_blocks_nothing():
+    from sysforge.verbs.shared import skip_blocked_reverts
+    plans = [_swap("egl-wayland-git", "egl-wayland"), _swap("mesa", "mesa")]
+    depends = {"egl-wayland-git": [], "mesa": [], "nvidia-utils": ["egl-wayland", "mesa=25.1"]}
+    assert [p.action for p in skip_blocked_reverts(plans, depends)] == ["reinstall", "reinstall"]
+
+
+def test_a_dependency_between_two_reverted_packages_blocks_nothing():
+    from sysforge.verbs.shared import skip_blocked_reverts
+    plans = [_swap("lib32-x-git", "lib32-x"), _swap("x-git", "x")]
+    depends = {"lib32-x-git": ["x-git=1"], "x-git": []}
+    assert [p.action for p in skip_blocked_reverts(plans, depends)] == ["reinstall", "reinstall"]

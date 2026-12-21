@@ -62,6 +62,14 @@ def test_graphics_check_targets_the_graphics_stack(fake_axes):
     assert args.graphics is True
 
 
+def test_graphics_check_walks_each_graphics_package_and_its_direct_depends(fake_axes):
+    """Not the whole closure: the compositor's roots pull in the desktop and
+    systemd. The full closure walk stays `doctor pkg --graphics`."""
+    args = _args()
+    doctor.run_graphics_check(args, perf=False)
+    assert args.shallow is True
+
+
 def test_graphics_check_json_is_one_document(fake_axes, capsys):
     from test_json_output import _validate
     rc = doctor.run_graphics_check(_args("--json"), perf=True)

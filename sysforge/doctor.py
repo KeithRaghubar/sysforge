@@ -1423,8 +1423,10 @@ def cmd_doctor_system(args):
 
 def run_graphics_check(args, *, perf: bool) -> int:
     """``sysforge graphics check``: the graphics system axis (plus ``gfxperf``
-    with *perf*), then the depends + ABI walk over the graphics stack
-    (``doctor pkg --graphics``'s walk), as one report (4.1.0-F2).
+    with *perf*), then the depends + ABI walk over each graphics package and
+    its direct depends, as one report (4.1.0-F2). The walk is shallow: the
+    full closure (``doctor pkg --graphics``) reaches the whole desktop and
+    systemd through the compositor, which is not a graphics answer.
 
     A front end over doctor's own axis runners, like bare ``doctor`` composing
     axes: rendering, exit code and ``--json`` are doctor's. ``--json`` emits
@@ -1433,6 +1435,7 @@ def run_graphics_check(args, *, perf: bool) -> int:
     """
     config = getattr(args, "config", None) or {}
     args.graphics = True  # the walk's roots: the graphics stack
+    args.shallow = True   # roots + direct depends, not the desktop's closure
     json_docs: list | None = [] if json_out.requested(args) else None
     system = ["graphics", "gfxperf"] if perf else ["graphics"]
     errors = _run_system_axes(args, config, system, json_docs)
