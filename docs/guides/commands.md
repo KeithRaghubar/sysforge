@@ -57,7 +57,27 @@ sysforge bench package mesa     # time one package's build with the stock clang 
 sysforge help [COMMAND]         # help for sysforge or one command (same as --help)
 ```
 
-For scripts, status bars and timers, `state list`, `doctor` and `update --dry-run` take `--json`:
+## The graphics stack
+
+Every installed package with a graphics role (compositor, mesa, Vulkan drivers, loader and
+layers, EGL, Wayland and XWayland, VA-API, the kernel driver), `lib32` builds included, found
+from the files each package installs:
+
+```bash
+sysforge graphics                       # list them: version, built by SysForge or stock, role
+sysforge graphics list --source-built   # only the ones SysForge built
+sysforge graphics check                 # graphics checks plus every graphics package's linkage
+sysforge graphics check --perf          # ... and the advisory graphics-performance checks
+sysforge graphics revert-to-stock       # every source-built graphics package back to the repo
+```
+
+`graphics revert-to-stock` takes `--dry-run` and `--yes` like `revert-to-stock`, and touches
+nothing without a graphics role: a source-built `llvm-libs` stays. An AUR `-git` build goes back
+to the repo package it stands in for (`vulkan-icd-loader-git` to `vulkan-icd-loader`); one that
+stands in for none is left installed, and the plan says so.
+
+For scripts, status bars and timers, `state list`, `graphics list`, `graphics check`, `doctor` and
+`update --dry-run` take `--json`:
 stdout then carries one JSON document with a top-level `"schema"` version and nothing else.
 Fields may be added in a minor release; a renamed or removed field bumps `"schema"`.
 
