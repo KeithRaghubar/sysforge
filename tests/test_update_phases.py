@@ -35,7 +35,7 @@ def _result(pkgbase, action="UP_TO_DATE", path=Path("/x/PKGBUILD")):
 
 def test_body_is_the_ordered_phase_list():
     assert [p.__name__ for p in update._PHASES] == [
-        "_phase_init", "_phase_assemble", "_phase_llvm_preflight",
+        "_phase_init", "_phase_sysupgrade", "_phase_assemble", "_phase_llvm_preflight",
         "_phase_source_sync", "_phase_version_check", "_phase_summary",
         "_phase_toolchain_drift", "_phase_flag_drift", "_phase_plan", "_phase_confirm",
         "_phase_build",

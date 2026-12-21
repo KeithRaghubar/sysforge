@@ -226,3 +226,119 @@ def test_revert_orders_lib32_twins_before_their_64bit_sibling(tmp_path, monkeypa
                     {"lib32-egl-x-git": ["egl-x-git=1"]})
     assert [p.target for p in pre.ctx["plans"]] == ["lib32-egl-x-git", "egl-x-git"]
     assert [p.action for p in pre.ctx["plans"]] == ["reinstall", "reinstall"]
+
+
+# ---------------------------------------------------------------------------
+# graphics drivers (4.1.0-F3)
+# ---------------------------------------------------------------------------
+
+from sysforge.primitives import mesa_drivers  # noqa: E402
+
+
+@pytest.fixture
+def drivers_env(tmp_path, monkeypatch):
+    """A sysforge.toml + hardware profile + build_state for `graphics drivers`."""
+    toml = tmp_path / "sysforge.toml"
+    monkeypatch.setattr(graphics_cmd, "SYSFORGE_TOML_PATH", toml)
+    monkeypatch.setattr(mesa_drivers, "_detect_mesa_drivers_live",
+                        lambda: {"gallium": ["iris", "llvmpipe", "softpipe", "zink"],
+                                 "vulkan": ["intel", "swrast"]})
+
+    def _seed(mesa=None, hw=None, mesa_build=None):
+        toml.write_text(mesa or "")
+        if hw:
+            (tmp_path / "hardware_profile.toml").write_text(hw)
+        if mesa_build is not None:
+            bs = BuildState(tmp_path)
+            bs._data["mesa"] = {"build_mode": "source_built", "pkgbase": "mesa",
+                                "pkgver": "25.3.1", "pkgrel": "1",
+                                "build_inputs": mesa_build}
+            bs._data["vulkan-radeon"] = {"build_mode": "source_built", "pkgbase": "mesa",
+                                         "pkgver": "25.3.1", "pkgrel": "1"}
+            bs.save()
+        return str(tmp_path)
+    return _seed
+
+
+_ON = "[mesa]\nfilter_drivers = true\n"
+_HW = ('[hardware]\nmesa_gallium_drivers = ["radeonsi"]\n'
+       'mesa_vulkan_drivers = ["amd"]\n')
+
+
+def _drivers(sd, *extra):
+    return run_verb(graphics_cmd.GraphicsDriversVerb(),
+                    cli_args("graphics", "drivers", *extra, state_dir=sd))
+
+
+def test_drivers_with_filtering_off_says_every_driver_is_built(drivers_env, capsys):
+    assert _drivers(drivers_env()) == 0
+    err = capsys.readouterr().err
+    assert "filtering is off" in err and "every gallium and Vulkan driver" in err
+
+
+def test_drivers_from_the_hardware_profile_mark_the_baseline(drivers_env, capsys):
+    _drivers(drivers_env(_ON, _HW))
+    err = capsys.readouterr().err
+    gallium = next(ln for ln in err.splitlines() if "gallium:" in ln)
+    assert "radeonsi, llvmpipe*, softpipe*, zink*" in gallium
+    assert "the GPUs the hardware stage recorded" in gallium
+    assert "software baseline, always kept" in err
+
+
+def test_drivers_name_an_override_and_detection_per_axis(drivers_env, capsys):
+    _drivers(drivers_env(_ON + 'vulkan = ["nouveau"]\n'))
+    err = capsys.readouterr().err
+    vulkan = next(ln for ln in err.splitlines() if "vulkan:" in ln)
+    gallium = next(ln for ln in err.splitlines() if "gallium:" in ln)
+    assert "nouveau, swrast*" in vulkan and "[mesa] vulkan override" in vulkan
+    assert "iris" in gallium and "the GPUs detected now" in gallium
+
+
+def test_drivers_compare_the_installed_source_built_mesa(drivers_env, capsys):
+    sd = drivers_env(_ON, _HW, mesa_build=(
+        "mesa_gallium=radeonsi,nouveau,llvmpipe,softpipe,zink\nmesa_vulkan=amd,swrast\n"))
+    _drivers(sd)
+    err = capsys.readouterr().err
+    assert "installed mesa 25.3.1-1 (source-built)" in err
+    assert "vulkan-radeon" not in err  # one block per pkgbase, not per member
+    lines = err.split("installed mesa", 1)[1].splitlines()
+    assert any("gallium:" in ln and "drops nouveau" in ln for ln in lines)
+    assert any("vulkan:" in ln and "the same as the next build" in ln for ln in lines)
+
+
+def test_drivers_name_an_unfiltered_installed_build(drivers_env, capsys):
+    _drivers(drivers_env(_ON, _HW, mesa_build="python=3.13\n"))
+    assert "built with every driver" in capsys.readouterr().err
+
+
+def test_drivers_json_matches_schema(drivers_env, capsys):
+    from test_json_output import _schema, _validate
+    sd = drivers_env(_ON, _HW, mesa_build="mesa_gallium=radeonsi\n")
+    _drivers(sd, "--json")
+    doc = json.loads(capsys.readouterr().out)
+    _validate(doc, _schema("graphics-drivers"))
+    assert doc["filter_drivers"] is True
+    assert doc["gallium"]["source"] == "hardware profile"
+    assert doc["installed"] == [{"pkgbase": "mesa", "version": "25.3.1-1",
+                                 "gallium": ["radeonsi"], "vulkan": None}]
+
+
+def test_drivers_json_with_filtering_off(drivers_env, capsys):
+    from test_json_output import _schema, _validate
+    _drivers(drivers_env(), "--json")
+    doc = json.loads(capsys.readouterr().out)
+    _validate(doc, _schema("graphics-drivers"))
+    assert doc["gallium"] is None and doc["vulkan"] is None
+
+
+def test_explain_matches_the_build_resolution(tmp_path):
+    """The view and the build must not disagree: same lists as
+    resolve_or_detect_mesa_drivers for the same files."""
+    toml = tmp_path / "s.toml"
+    toml.write_text(_ON + 'gallium = ["iris"]\n')
+    hw = tmp_path / "hw.toml"
+    hw.write_text(_HW)
+    plan = mesa_drivers.explain_mesa_drivers(toml, hw)
+    got = mesa_drivers.resolve_or_detect_mesa_drivers(toml, hw)
+    assert (list(plan.gallium), list(plan.vulkan)) == (got["gallium"], got["vulkan"])
+    assert (plan.gallium_source, plan.vulkan_source) == ("override", "hardware profile")

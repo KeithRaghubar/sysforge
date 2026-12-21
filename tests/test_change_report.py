@@ -55,7 +55,7 @@ def test_snapshot_maps_pacman_facts(monkeypatch):
     monkeypatch.setattr(
         change_report.pacman,
         "get_installed_facts",
-        lambda root=None: {"a": ("1-1", 2048), "b": ("2-1", None)},
+        lambda root=None: {"a": ("1-1", 2048, None), "b": ("2-1", None, None)},
     )
     snap = change_report.snapshot()
     assert snap == {"a": _facts("1-1", 2048), "b": _facts("2-1", None)}
@@ -209,3 +209,41 @@ def test_same_version_rebuild_is_reported_as_rebuilt(capsys):
     updated, rebuilt = out.split("Updated:")[1].split("Rebuilt (same version):")
     assert "mesa" in updated and "llvm-libs" not in updated
     assert "llvm-libs" in rebuilt
+
+
+# ---------------------------------------------------------------------------
+# 4.0.1-B11: a repackage at the same version and size is still a rebuild
+# ---------------------------------------------------------------------------
+
+def test_same_version_and_size_with_newer_build_date_is_one_rebuild_row():
+    """4.0.1-B11: `run toolchain --bolt-only` reinstalled 12 packages whose
+    version and size did not move; the build date is what tells them apart."""
+    before = {"clang": PkgFacts("23.1.7-3", 1024, builddate=100)}
+    after = {"clang": PkgFacts("23.1.7-3", 1024, builddate=200)}
+    rows = change_report.diff(before, after)
+    assert [r.name for r in rows] == ["clang"]
+    assert change_report.classify(rows, stage_failed=False) is ChangeOutcome.COMPLETE
+    out = "\n".join(_render(rows, ChangeOutcome.COMPLETE))
+    assert "1 rebuilt" in out and "Rebuilt (same version):" in out
+
+
+def test_identical_snapshots_stay_no_changes():
+    snap = {"clang": PkgFacts("23.1.7-3", 1024, builddate=100)}
+    rows = change_report.diff(snap, dict(snap))
+    assert rows == []
+    assert change_report.classify(rows, stage_failed=False) is ChangeOutcome.NO_CHANGES
+
+
+def test_rebuild_row_with_unchanged_size_prints_the_size_once_without_a_delta():
+    """A `1.0 KiB → 1.0 KiB (+0 B)` row reads as noise; the size is named once."""
+    rows = [ChangeRow("clang", PkgFacts("1-1", 1024, builddate=1),
+                      PkgFacts("1-1", 1024, builddate=2))]
+    line = next(x for x in _render(rows, ChangeOutcome.COMPLETE) if "clang" in x)
+    assert line.count("1.0 KiB") == 1
+    assert "+0" not in line and "(" not in line.split("1-1", 1)[1]
+
+
+def test_snapshot_carries_the_build_date(monkeypatch):
+    monkeypatch.setattr(change_report.pacman, "get_installed_facts",
+                        lambda **kw: {"p": ("1-1", 10, 1700000000)})
+    assert change_report.snapshot() == {"p": PkgFacts("1-1", 10, builddate=1700000000)}

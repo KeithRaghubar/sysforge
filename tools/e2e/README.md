@@ -52,15 +52,17 @@ running `make e2e`.
 | `40-pre-install-failure` | a build failing before any install leaves no sentinel |
 | `45-interactive` | `update --interactive` and `build --interactive` put pacman's conflict question to the user; without the flag the install stops and nothing changes |
 | `46-dropin-batch` | a drop-in replacement installed beside an unrelated conflict stops instead of removing the unrelated package; alone, it replaces its target without a question |
+| `47-unattended` | with stdin closed and no terminal, `--unattended` and `update --yes` refuse a change awaiting review and an un-opted-in repo package, say why and install nothing; `uninstall --yes` completes |
 | `48-sandbox` | `[security] sandbox_builds` in the VM (`make vm-e2e`): a plain build, one whose dependency only the local repo has, a `-git` build and an AUR build, each from the chroot and recorded as sandboxed; `--no-sandbox` builds on the host |
 | `50-maintain` | `state list`, `resolve`, `log`, `packages add`/`list`/`remove`/`add-group`, `state forget` and `uninstall` on a source-built package |
 | `60-revert-to-stock` | a source-built repo package replaced by the stock one, its record dropped |
 | `70-config` | `config check`, `clean` and `reset`, and `setup --preset` undone by `config reset` |
 | `65-external-install` | a source-built package reinstalled with `pacman -S` is demoted by `update`, not rebuilt; a toolchain package changed outside sysforge leaves one reminder |
+| `67-sysupgrade-order` | `update --sysupgrade` upgrades a repo library before it builds the program that links it; a repo package needing a newer version of a sysforge build waits for the run's own build instead of taking the repo's |
 | `75-config-merge` | a `.sfnew` beside an edited config merged by the `[ui] merge` tool, the user's edit kept, the `.sfnew` removed |
 | `80-inspect` | the read-only commands (`state` reports, `doctor`, `env`, `fetch`) change nothing |
 | `85-artifacts` | a user script discovered, adopted, reviewed, edited, deployed and removed |
-| `90-source-policy` | `[aur] enabled = false` and `freeze_sources` refuse before any checkout; `search` with the AUR off |
+| `90-source-policy` | `[aur] enabled = false` and `freeze_sources` refuse before any checkout; `search` with the AUR off; a PKGBUILD directory of your own still builds with the AUR off |
 | `95-stage-dry-run` | `run toolchain`/`run kernel --dry-run` with non-default configs change nothing, and the kernel's shows its plan |
 | `96-toolchain-kernel-handoff` | the compiler `run toolchain` registers (`skip_build`, llvm then gcc) is the one `run kernel --dry-run` plans with |
 | `97-toolchain-bolt` | the BOLT sequence on a stand-in `llvm`: a full run, `--bolt-only` on the tree it left, a plain run that reuses the build, then `[bolt]` off |

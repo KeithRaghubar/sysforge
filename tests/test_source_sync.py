@@ -1201,6 +1201,27 @@ def test_aur_disabled_still_syncs_non_aur_origin(tmp_path):
     fetch.assert_called_once()
 
 
+def test_aur_disabled_syncs_a_hand_maintained_pkgbuild_dir(tmp_path):
+    """4.1.0-B9: `build <dir>` labels a plain PKGBUILD directory "aur"; with
+    no .git there is nothing to clone or fetch, so the posture must not
+    refuse it (it did: "source sync failed: AUR disabled")."""
+    from sysforge.primitives import net_policy
+    from sysforge.primitives.source_sync import STATUS_FAILED, STATUS_SKIPPED_AUR_DISABLED
+    pkg = tmp_path / "mine"
+    pkg.mkdir()
+    (pkg / "PKGBUILD").write_text("pkgname=mine\npkgver=1\npkgrel=1\n")
+    sched = _scheduler(tmp_path)
+    _aur_off()
+    try:
+        with patch("sysforge.primitives.source_sync.aur_clone",
+                   side_effect=AssertionError("aur_clone must not be called")):
+            result = sched.request(SyncRequest(pkgbase="mine", pkgbuild_dir=pkg, source="aur"))
+    finally:
+        net_policy.reset_policy()
+    assert result.status not in (STATUS_SKIPPED_AUR_DISABLED, STATUS_FAILED), result
+    assert (pkg / "PKGBUILD").is_file()
+
+
 def test_aur_disabled_skips_git_labelled_aur_checkout(tmp_path):
     """3.5.0-B66: `source = "git"` means the AUR too; the origin decides."""
     from sysforge.primitives import net_policy

@@ -30,10 +30,16 @@ class SnapshotError(RuntimeError):
 
 @dataclass(frozen=True)
 class PkgFacts:
-    """What one installed package contributes to the summary."""
+    """What one installed package contributes to the summary.
+
+    ``builddate`` (epoch seconds) tells a repackage at the same version and
+    size apart from no change at all (4.0.1-B11); ``None`` when the local DB
+    did not say, which compares equal and so never invents a change.
+    """
 
     version: str
     isize: int | None = None
+    builddate: int | None = None
 
 
 @dataclass(frozen=True)
@@ -101,7 +107,8 @@ def snapshot(root: Path | None = None) -> dict[str, PkgFacts]:
         )
     except Exception as e:  # noqa: BLE001 — any read failure is a snapshot failure
         raise SnapshotError(str(e)) from e
-    return {name: PkgFacts(version=ver, isize=isize) for name, (ver, isize) in raw.items()}
+    return {name: PkgFacts(version=ver, isize=isize, builddate=built)
+            for name, (ver, isize, built) in raw.items()}
 
 
 def diff(
@@ -110,9 +117,10 @@ def diff(
 ) -> list[ChangeRow]:
     """Diff two snapshots into changed, then added, then removed rows.
 
-    A package whose version is unchanged but whose installed size moved is
-    still a change — a rebuild at the same pkgrel that shrinks the package is
-    exactly the kind of thing this surface exists to show.
+    A package whose version is unchanged but whose installed size or build
+    date moved is still a change — a rebuild at the same pkgrel, or a
+    repackage that keeps its size (4.0.1-B11), is exactly the kind of thing
+    this surface exists to show.
     """
     changed: list[ChangeRow] = []
     added: list[ChangeRow] = []
@@ -150,6 +158,9 @@ def _fmt_row(row: ChangeRow, *, name_width: int, show_size: bool) -> str:
     if old_size is None and new_size is None:
         return line
 
+    if old_size is not None and new_size is not None and old_size == new_size:
+        # A same-size rebuild (4.0.1-B11): the size once, no zero delta.
+        return f"{line}   {fmt_bytes(new_size)}"
     if old_size is not None and new_size is not None:
         sizes = f"{fmt_bytes(old_size)} {arrow()} {fmt_bytes(new_size)}"
         delta = new_size - old_size
@@ -164,8 +175,8 @@ def _fmt_row(row: ChangeRow, *, name_width: int, show_size: bool) -> str:
 
 
 def _is_rebuild(row: ChangeRow) -> bool:
-    """Present before and after at the same version: a rebuild whose installed
-    size moved, not an update (3.5.0-B28)."""
+    """Present before and after at the same version: a rebuild (its installed
+    size or build date moved), not an update (3.5.0-B28, 4.0.1-B11)."""
     return bool(row.old and row.new and row.old.version == row.new.version)
 
 

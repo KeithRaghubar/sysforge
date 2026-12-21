@@ -150,15 +150,15 @@ there is no persistent trust list.\&
 Options that mean the same in every command that takes them.\& Each command
 under COMMANDS names the ones it accepts in its \fBShared options\fR line.\&
 .PP
-\fB\-\-abi\-check\fR
+\fB\-\-abi\-check\fR, \fB\-\-no\-abi\-check\fR
 .RS 4
-Run a post\-build ABI compatibility check on built shared libraries.\&
-Used by: \fBrun pipeline\fR, \fBrun toolchain\fR, \fBrun packages\fR, \fBrun kernel\fR.\&
+Run a post\-build ABI compatibility check on built shared libraries.\& Default: [build] abi_check in packages.\&toml; \-\-no\-abi\-check turns it off for this run.\&
+Used by: \fBbuild\fR, \fBrun pipeline\fR, \fBrun toolchain\fR, \fBrun packages\fR, \fBrun kernel\fR.\&
 .PP
 .RE
-\fB\-\-cache\-report\fR
+\fB\-\-cache\-report\fR, \fB\-\-no\-cache\-report\fR
 .RS 4
-Print a structured cache summary after the run.\&
+Print a structured cache summary after the run.\& Default: [build] cache_report in packages.\&toml; \-\-no\-cache\-report turns it off for this run.\&
 Used by: \fBrun pipeline\fR, \fBrun toolchain\fR, \fBrun packages\fR, \fBrun kernel\fR.\&
 .PP
 .RE
@@ -216,10 +216,10 @@ Path to packages.\&toml (default: /etc/sysforge/packages.\&toml; override the di
 Used by: \fBupdate\fR, \fBpackages list\fR, \fBpackages add\fR, \fBpackages add\-group\fR, \fBpackages remove\fR, \fBrun pipeline\fR, \fBrun packages\fR.\&
 .PP
 .RE
-\fB\-\-persist\-log\fR
+\fB\-\-persist\-log\fR, \fB\-\-no\-persist\-log\fR
 .RS 4
-Keep log files after successful completion.\&
-Used by: \fBrun pipeline\fR, \fBrun toolchain\fR, \fBrun packages\fR, \fBrun kernel\fR.\&
+Keep log files after successful completion.\& Default: [build] persist_log in packages.\&toml; \-\-no\-persist\-log turns it off for this run.\&
+Used by: \fBupdate\fR, \fBrun pipeline\fR, \fBrun toolchain\fR, \fBrun packages\fR, \fBrun kernel\fR.\&
 .PP
 .RE
 \fB\-\-profile\-conf\fR \fIFILE\fR
@@ -249,7 +249,7 @@ Used by: \fBbuild\fR, \fBupdate\fR.\&
 \fB\-\-state\-dir\fR \fIDIR\fR
 .RS 4
 Override state directory.\&
-Used by: \fBbuild\fR, \fBupdate\fR, \fBstate list\fR, \fBstate repair\fR, \fBstate failed\fR, \fBstate forget\fR, \fBgraphics list\fR, \fBgraphics revert\-to\-stock\fR, \fBrun pipeline\fR, \fBrun hardware\fR, \fBrun reconfigure\fR, \fBrun toolchain\fR, \fBrun packages\fR, \fBrun kernel\fR, \fBrevert\-to\-stock\fR, \fBuninstall\fR, \fBself\-uninstall\fR.\&
+Used by: \fBbuild\fR, \fBupdate\fR, \fBstate list\fR, \fBstate repair\fR, \fBstate failed\fR, \fBstate forget\fR, \fBgraphics list\fR, \fBgraphics drivers\fR, \fBgraphics revert\-to\-stock\fR, \fBrun pipeline\fR, \fBrun hardware\fR, \fBrun reconfigure\fR, \fBrun toolchain\fR, \fBrun packages\fR, \fBrun kernel\fR, \fBrevert\-to\-stock\fR, \fBuninstall\fR, \fBself\-uninstall\fR.\&
 .PP
 .RE
 \fB\-\-yes\fR
@@ -331,11 +331,6 @@ Override linker for this build, e.\&g.\& \-\-ld lld.\&
 Print a structured cache summary (ccache/sccache hit rates) after the build.\& Default: [build] cache_report in packages.\&toml; \-\-no\-cache\-report turns it off for this run.\& Builds run in the build sandbox show n/a: they never use the host caches.\&
 .PP
 .RE
-\fB\-\-abi\-check\fR, \fB\-\-no\-abi\-check\fR
-.RS 4
-Run a post\-build ABI compatibility check on built shared libraries.\& Default: [build] abi_check in packages.\&toml; \-\-no\-abi\-check turns it off for this run.\&
-.PP
-.RE
 \fB\-\-no\-update\fR
 .RS 4
 Skip the source sync (fetch and fast\-forward) and build the PKGBUILD as checked out.\& \-\-cleansrc still syncs.\&
@@ -371,7 +366,7 @@ Force makepkg to rebuild even when a matching package already exists in PKGDEST 
 Instrumentation PGO (LLVM toolchain only).\& \-\-pgo=record builds+installs an instrumented package that writes profile data to the sysforge store as you run its workloads; \-\-pgo=use merges the collected profiles and rebuilds an optimized <pkg>\-sysforge (conflicts/replaces the stock package).\& Aimed at mesa; any other target warns unless listed in sysforge.\&toml [pgo] allow.\&
 .PP
 .RE
-\fBShared options:\fR \fB\-\-no\-pkg\-log\fR, \fB\-\-profile\-conf\fR, \fB\-\-cleansrc\-force\fR, \fB\-\-llvm\-preflight\fR, \fB\-\-no\-llvm\-preflight\fR, \fB\-\-sandbox\fR, \fB\-\-no\-sandbox\fR, \fB\-\-snapshot\fR, \fB\-\-no\-snapshot\fR, \fB\-\-state\-dir\fR (see SHARED OPTIONS)
+\fBShared options:\fR \fB\-\-no\-pkg\-log\fR, \fB\-\-profile\-conf\fR, \fB\-\-abi\-check\fR, \fB\-\-no\-abi\-check\fR, \fB\-\-cleansrc\-force\fR, \fB\-\-llvm\-preflight\fR, \fB\-\-no\-llvm\-preflight\fR, \fB\-\-sandbox\fR, \fB\-\-no\-sandbox\fR, \fB\-\-snapshot\fR, \fB\-\-no\-snapshot\fR, \fB\-\-state\-dir\fR (see SHARED OPTIONS)
 .PP
 \fBConfiguration:\fR profiles.\&toml, packages.\&toml ([build]), sysforge.\&toml ([git])
 .PP
@@ -418,11 +413,6 @@ Skip rebuild; install only those locally\-built artifacts in PKGDEST that are ne
 Print a structured cache summary after the run.\& Default: [build] cache_report in packages.\&toml; \-\-no\-cache\-report turns it off for this run.\& Builds run in the build sandbox show n/a: they never use the host caches.\&
 .PP
 .RE
-\fB\-\-persist\-log\fR, \fB\-\-no\-persist\-log\fR
-.RS 4
-Keep log files after successful completion.\& Default: [build] persist_log in packages.\&toml; \-\-no\-persist\-log turns it off for this run.\&
-.PP
-.RE
 \fB\-\-log\-dir\fR \fIDIR\fR
 .RS 4
 Directory for per\-package log files.\&
@@ -465,17 +455,17 @@ Skip the PKGBUILD review gate entirely.\& Also configurable via [build] review =
 .RE
 \fB\-\-sysupgrade\fR
 .RS 4
-Finish the run with a single `pacman \-Syu` system upgrade, after source\-built artifacts are installed (they stay protected by the `IgnoreGroup = sf\-build` line `sysforge setup` adds).\& Independent of repo_mode: no extra packages enter the version\-check walk.\& Also settable via [build] system_upgrade = true in packages.\&toml.\&
+Run a single `pacman \-Syu` system upgrade before anything is built, so the builds compile and link against the upgraded system.\& When the upgrade would replace a package sysforge builds (a repo package needs a newer one), it runs after the builds instead.\& Independent of repo_mode: no extra packages enter the version\-check walk.\& Also settable via [build] system_upgrade = true in packages.\&toml.\&
 .PP
 .RE
 \fB\-\-no\-sysupgrade\fR
 .RS 4
-Skip the trailing system upgrade even when [build] system_upgrade = true is set in packages.\&toml.\&
+Skip the system upgrade even when [build] system_upgrade = true is set in packages.\&toml.\&
 .PP
 .RE
 \fB\-\-no\-sysupgrade\-report\fR
 .RS 4
-Skip the version\-change report for the trailing system upgrade.\& The report is on by default and applies only to the \-\-sysupgrade / [build] system_upgrade route (the classified pacman\-class list already itemizes itself); it snapshots the local package DB either side of the transaction and prints one `pkg: old \-> new` line per change, capped at the default verbosity and printed in full under \-v.\&
+Skip the version\-change report for the system upgrade.\& The report is on by default and applies only to the \-\-sysupgrade / [build] system_upgrade route (the classified pacman\-class list already itemizes itself); it snapshots the local package DB either side of the transaction and prints one `pkg: old \-> new` line per change, capped at the default verbosity and printed in full under \-v.\&
 .PP
 .RE
 \fB\-\-no\-toolchain\-preflight\fR
@@ -513,7 +503,7 @@ Treat flag drift as an upgrade trigger: profiled packages whose flags now resolv
 Umbrella for both \-\-rebuild\-on\-toolchain\-drift and \-\-rebuild\-on\-flag\-drift: rebuild anything that has drifted.\& Also settable via [update] rebuild_on_drift = true in sysforge.\&toml.\&
 .PP
 .RE
-\fBShared options:\fR \fB\-\-packages\fR, \fB\-\-state\-dir\fR, \fB\-\-profile\-conf\fR, \fB\-\-no\-pkg\-log\fR, \fB\-\-cleansrc\-force\fR, \fB\-\-llvm\-preflight\fR, \fB\-\-no\-llvm\-preflight\fR, \fB\-\-sandbox\fR, \fB\-\-no\-sandbox\fR, \fB\-\-snapshot\fR, \fB\-\-no\-snapshot\fR (see SHARED OPTIONS)
+\fBShared options:\fR \fB\-\-packages\fR, \fB\-\-state\-dir\fR, \fB\-\-profile\-conf\fR, \fB\-\-no\-pkg\-log\fR, \fB\-\-persist\-log\fR, \fB\-\-no\-persist\-log\fR, \fB\-\-cleansrc\-force\fR, \fB\-\-llvm\-preflight\fR, \fB\-\-no\-llvm\-preflight\fR, \fB\-\-sandbox\fR, \fB\-\-no\-sandbox\fR, \fB\-\-snapshot\fR, \fB\-\-no\-snapshot\fR (see SHARED OPTIONS)
 .PP
 \fBConfiguration:\fR profiles.\&toml, packages.\&toml, sysforge.\&toml ([git], failure_handling)
 .PP
@@ -988,6 +978,19 @@ Print only warnings and errors; a clean check shows its header alone.\&
 Print one doctor JSON document (schema 1, scope "graphics") on stdout instead of the report.\& The exit code is unchanged.\&
 .PP
 .RE
+.SS graphics drivers
+.PP
+\fBsysforge graphics drivers\fR [\fIOPTIONS\fR]
+.PP
+Show the gallium and Vulkan drivers the next mesa build keeps under [mesa] filter_drivers, where each list comes from, and how the installed source\-built mesa'\&s drivers differ.\&
+.PP
+\fB\-\-json\fR
+.RS 4
+Print one JSON document (schema 1) on stdout instead of the report: whether filtering is on, each axis'\&s drivers, source and software baseline, and the installed builds'\& recorded lists.\&
+.PP
+.RE
+\fBShared options:\fR \fB\-\-state\-dir\fR (see SHARED OPTIONS)
+.PP
 .SS graphics revert\-to\-stock
 .PP
 \fBsysforge graphics revert\-to\-stock\fR [\fIOPTIONS\fR]
@@ -1387,7 +1390,7 @@ Truncate the unified log before this run.\&
 Skip the source sync (fetch and fast\-forward) in every stage that builds, and build each tree as checked out.\&
 .PP
 .RE
-\fBShared options:\fR \fB\-\-retry\-failed\fR, \fB\-\-dry\-run\fR, \fB\-\-packages\fR, \fB\-\-state\-dir\fR, \fB\-\-no\-pkg\-log\fR, \fB\-\-log\-dir\fR, \fB\-\-persist\-log\fR, \fB\-\-profile\-conf\fR, \fB\-\-cache\-report\fR, \fB\-\-abi\-check\fR (see SHARED OPTIONS)
+\fBShared options:\fR \fB\-\-retry\-failed\fR, \fB\-\-dry\-run\fR, \fB\-\-packages\fR, \fB\-\-state\-dir\fR, \fB\-\-no\-pkg\-log\fR, \fB\-\-log\-dir\fR, \fB\-\-persist\-log\fR, \fB\-\-no\-persist\-log\fR, \fB\-\-cache\-report\fR, \fB\-\-no\-cache\-report\fR, \fB\-\-abi\-check\fR, \fB\-\-no\-abi\-check\fR, \fB\-\-profile\-conf\fR (see SHARED OPTIONS)
 .PP
 \fBConfiguration:\fR profiles.\&toml, packages.\&toml, toolchain.\&toml, kernel.\&toml, sysforge.\&toml (per stage reached)
 .PP
@@ -1513,7 +1516,7 @@ What to do when the built libLLVM changes its soname and would break installed c
 Purge each toolchain package'\&s src dir and re\-clone before building.\& Refuses (per package) if the existing clone has uncommitted changes, ahead\-of\-upstream commits, or no upstream.\&
 .PP
 .RE
-\fBShared options:\fR \fB\-\-dry\-run\fR, \fB\-\-persist\-log\fR, \fB\-\-cache\-report\fR, \fB\-\-abi\-check\fR, \fB\-\-state\-dir\fR, \fB\-\-cleansrc\-force\fR (see SHARED OPTIONS)
+\fBShared options:\fR \fB\-\-dry\-run\fR, \fB\-\-persist\-log\fR, \fB\-\-no\-persist\-log\fR, \fB\-\-cache\-report\fR, \fB\-\-no\-cache\-report\fR, \fB\-\-abi\-check\fR, \fB\-\-no\-abi\-check\fR, \fB\-\-state\-dir\fR, \fB\-\-cleansrc\-force\fR (see SHARED OPTIONS)
 .PP
 \fBConfiguration:\fR toolchain.\&toml, profiles.\&toml, sysforge.\&toml ([git], [aur], [safety])
 .PP
@@ -1530,7 +1533,7 @@ Build and install non\-kernel packages from packages.\&toml.\&
 Skip the source sync (fetch and fast\-forward) of each package and build it as checked out.\&
 .PP
 .RE
-\fBShared options:\fR \fB\-\-packages\fR, \fB\-\-dry\-run\fR, \fB\-\-retry\-failed\fR, \fB\-\-no\-pkg\-log\fR, \fB\-\-persist\-log\fR, \fB\-\-log\-dir\fR, \fB\-\-cache\-report\fR, \fB\-\-abi\-check\fR, \fB\-\-state\-dir\fR, \fB\-\-profile\-conf\fR (see SHARED OPTIONS)
+\fBShared options:\fR \fB\-\-packages\fR, \fB\-\-dry\-run\fR, \fB\-\-retry\-failed\fR, \fB\-\-no\-pkg\-log\fR, \fB\-\-persist\-log\fR, \fB\-\-no\-persist\-log\fR, \fB\-\-cache\-report\fR, \fB\-\-no\-cache\-report\fR, \fB\-\-abi\-check\fR, \fB\-\-no\-abi\-check\fR, \fB\-\-log\-dir\fR, \fB\-\-state\-dir\fR, \fB\-\-profile\-conf\fR (see SHARED OPTIONS)
 .PP
 \fBConfiguration:\fR packages.\&toml, profiles.\&toml
 .PP
@@ -1612,7 +1615,7 @@ Override the boot\-safety guarantee that a fallback kernel (stock linux/linux\-l
 Install even when the pre\-install boot\-critical kconfig audit (Gate 2) fails.\& By default a built kernel that drops the root filesystem / storage controller / core boot infra aborts before install; this flag installs it anyway.\& Dangerous: it can leave the system unbootable.\&
 .PP
 .RE
-\fBShared options:\fR \fB\-\-dry\-run\fR, \fB\-\-cleansrc\-force\fR, \fB\-\-no\-pkg\-log\fR, \fB\-\-persist\-log\fR, \fB\-\-log\-dir\fR, \fB\-\-cache\-report\fR, \fB\-\-abi\-check\fR, \fB\-\-state\-dir\fR, \fB\-\-profile\-conf\fR (see SHARED OPTIONS)
+\fBShared options:\fR \fB\-\-dry\-run\fR, \fB\-\-cleansrc\-force\fR, \fB\-\-no\-pkg\-log\fR, \fB\-\-persist\-log\fR, \fB\-\-no\-persist\-log\fR, \fB\-\-cache\-report\fR, \fB\-\-no\-cache\-report\fR, \fB\-\-abi\-check\fR, \fB\-\-no\-abi\-check\fR, \fB\-\-log\-dir\fR, \fB\-\-state\-dir\fR, \fB\-\-profile\-conf\fR (see SHARED OPTIONS)
 .PP
 \fBConfiguration:\fR kernel.\&toml, profiles.\&toml
 .PP
@@ -1694,7 +1697,8 @@ set, the [build] table (repo_mode, system_upgrade, review,
 pkgbuild_src_dir), and the
 bootstrap install list.\& Managed by \fBsysforge packages\fR.\&
 Read by: \fBbuild\fR, \fBupdate\fR, \fBrun packages\fR, \fBrun pipeline\fR,
-\fBrun reconfigure\fR.\&
+\fBrun reconfigure\fR, and \fBrun toolchain\fR / \fBrun kernel\fR (the [build]
+flag defaults only).\&
 .PP
 .RE
 /etc/sysforge/sysforge.\&toml

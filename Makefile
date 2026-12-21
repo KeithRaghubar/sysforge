@@ -6,7 +6,7 @@
         sync-config \
         preflight release-major release-minor release-patch release-resume \
         release-hygiene release-regen release-static release-coverage-restamp release-container \
-        release-vm-stable release-vm-git release-pr release-merge release-aur release-aur-stable release-aur-git \
+        release-vm-stable release-vm-git release-provenance release-pr release-merge release-aur release-aur-stable release-aur-git \
         release-setup \
         vm-deps vm-image vm-boot vm-boot-gui vm-snapshot vm-loadvm vm-iso vm-monitor vm-console vm-savevm vm-snapshots vm-ssh vm-ssh-builder vm-stop vm-clean \
         vm-pkg-stable vm-pkg-git vm-pkg-all vm-install-stable vm-install-git vm-smoke vm-test vm-e2e \
@@ -442,6 +442,9 @@ release-vm-stable: ## Stage 4b: vm-test, then vm-e2e, each on a fresh boot of th
 
 release-vm-git: ## Stage 4b: both flavors and the stable->git swap in the VM
 	@$(RELEASE_STEP) vm-git
+
+release-provenance: ## Stage 4c (minor/major): run toolchain then run kernel here, check what built the kernel (hours; ARGS=--skip-build)
+	./tools/toolchain-kernel-provenance.sh $(ARGS)
 
 release-pr: ## Stage 7: push release/vX.Y.Z and open the release PR
 	@$(RELEASE_STEP) pr

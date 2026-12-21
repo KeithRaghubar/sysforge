@@ -125,6 +125,52 @@ def test_gate_aborts_repo_pkg_not_opted_in_non_interactive(monkeypatch, tmp_path
     assert targets == []
 
 
+def test_gate_refusal_exits_1(monkeypatch, tmp_path):
+    """4.1.0-B6: a refused argument is not success: without a terminal (a
+    script or timer) the run exited 0 after logging the refusal."""
+    cfg = {"packages_file": str(tmp_path / "packages.toml")}
+    _, result = _run_build(monkeypatch, tmp_path, "mesa", is_repo=True,
+                           force=False, interactive=False, config=cfg)
+    assert result.exit_code == 1
+
+
+def test_gate_decline_at_the_prompt_exits_0(monkeypatch, tmp_path):
+    """Declining at the prompt is the user's answer, not a refusal."""
+    cfg = {"packages_file": str(tmp_path / "packages.toml")}
+    _, result = _run_build(monkeypatch, tmp_path, "mesa", is_repo=True,
+                           force=False, interactive=True, opt_in_yes=False, config=cfg)
+    assert result.exit_code == 0
+
+
+def test_gate_refusal_beside_a_built_target_still_exits_1(monkeypatch, tmp_path):
+    """4.1.0-B6: the other argument builds; the run still reports the refusal."""
+    captured: dict = {}
+    monkeypatch.setattr(build_cmd, "find_pkgbuild",
+                        lambda pkg, cfg: tmp_path / pkg / "PKGBUILD")
+    monkeypatch.setattr(build_cmd, "is_repo_package", lambda name: name == "mesa")
+    monkeypatch.setattr(build_core, "target_from_pkgbuild",
+                        lambda p: BuildTarget(pkgbase=Path(p).parent.name,
+                                              pkgnames=[Path(p).parent.name],
+                                              pkgbuild_path=Path(p)))
+    monkeypatch.setattr(build_cmd, "is_interactive", lambda: False)
+
+    def _fake_build_and_install(targets, **kwargs):
+        captured["targets"] = targets
+        return BuildOutcome()
+    monkeypatch.setattr(build_core, "build_and_install", _fake_build_and_install)
+    monkeypatch.setattr(pipeline_state, "resolve_state_dir", lambda d: (tmp_path, None))
+    monkeypatch.setattr(pipeline_state, "get_toolchain_variant", lambda st: "system")
+    monkeypatch.setattr(pipeline_state, "get_toolchain_fingerprint", lambda st: None)
+    monkeypatch.setattr(pipeline_state, "PipelineState", lambda d: None)
+
+    args = cli_args("build", "mesa", "neovim-git", no_update=True, no_pkg_log=True,
+                    no_review=True)
+    result = BuildVerb().execute(
+        args, PreCheckResult(ctx={"config": {"packages_file": str(tmp_path / "p.toml")}}))
+    assert [t.pkgbase for t in captured["targets"]] == ["neovim-git"]
+    assert result.exit_code == 1
+
+
 def test_gate_force_builds_without_touching_packages_toml(monkeypatch, tmp_path):
     """--force builds the repo package and never writes the opt-in key."""
     pkg_path = tmp_path / "packages.toml"

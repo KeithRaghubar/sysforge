@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 # sysforge.toml keys that stop code coming in: with the AUR turned off a
-# package only the AUR has is refused before any lookup, and with sources
+# package only the AUR has is refused before any lookup (a PKGBUILD directory
+# of your own still builds), and with sources
 # frozen an AUR package is refused before it is cloned. Both runs exit
 # non-zero and leave nothing behind.
 # start: ready
@@ -15,6 +16,14 @@ grep -q 'enabled = false' <<<"$out" || fail "the refusal did not name [aur] enab
 [[ ! -e ~/src/e2e-not-in-any-repo ]] || fail "a checkout was created"
 output_has tree sysforge search tree </dev/null \
     || fail "search found no repo package with the AUR off"
+
+step "with the AUR off, a PKGBUILD directory of your own still builds"
+# 4.1.0-B9: `build <dir>` labels it "aur", and with no .git it was refused as
+# an AUR checkout although there is nothing to clone or fetch.
+hello=$(stage_pkg e2e-hello)
+sysforge build "$hello" -si </dev/null || fail "the build of a local PKGBUILD directory failed"
+assert_installed e2e-hello
+assert_recorded e2e-hello
 sudo sed -i 's/^enabled = false$/#enabled = true/' "$conf"
 
 step "with sources frozen, an AUR package is not cloned"

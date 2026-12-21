@@ -132,7 +132,7 @@ logged "$lib rewritten (clang-libs recorded bolt_llvm)"
 [[ $(objects) == "$before" ]] || fail "--bolt-only recompiled the tree"
 assert_bolted "/usr/lib/sysforge-e2e/$lib"
 assert_record_matches_archives
-known_failure 4.0.1-B11 assert_summary_lists_suite
+assert_summary_lists_suite
 
 step "a plain run reuses the build and does not BOLT it twice"
 toolchain

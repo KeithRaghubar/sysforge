@@ -46,7 +46,7 @@ class InstalledMarkers:
 
 
 def installed_markers(
-    facts: dict[str, tuple[str, int | None]],
+    facts: dict[str, pacman.InstalledFacts],
     substitutes: dict[str, list[tuple[str, str]]] | None = None,
 ) -> InstalledMarkers:
     """Build :class:`InstalledMarkers` from the local DB.
@@ -61,7 +61,7 @@ def installed_markers(
     is installed right now, and a stale build_state entry must not claim a
     variant pacman no longer has.
     """
-    stock = {name: ver for name, (ver, _size) in facts.items()}
+    stock = {name: ver for name, (ver, *_rest) in facts.items()}
     variants: dict[str, set[tuple[str, str]]] = {}
     for name, ver in stock.items():
         base = kernel_fdo.strip_role(name)

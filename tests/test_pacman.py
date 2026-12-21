@@ -1168,10 +1168,37 @@ class TestGetInstalledFacts:
             entry = db / f"{name}-{ver}"
             entry.mkdir(parents=True)
             (entry / "desc").write_text(
-                f"%NAME%\n{name}\n\n%VERSION%\n{ver}\n\n%DESC%\nx\n\n%SIZE%\n{size}\n\n")
+                f"%NAME%\n{name}\n\n%VERSION%\n{ver}\n\n%DESC%\nx\n\n"
+                f"%BUILDDATE%\n1766000000\n\n%SIZE%\n{size}\n\n")
         (db / "ALPM_DB_VERSION").write_text("9\n")
         assert pacman.get_installed_facts(root=tmp_path) == {
-            "base": ("3-2", 0), "linux": ("7.2.7.arch1-1", 142000000)}
+            "base": ("3-2", 0, 1766000000), "linux": ("7.2.7.arch1-1", 142000000, 1766000000)}
+
+    def test_pyalpm_path_carries_the_build_date(self, monkeypatch):
+        """4.0.1-B11: pyalpm's ``pkg.builddate`` rides along with isize."""
+        pkg = SimpleNamespace(name="clang", version="23.1.7-3", isize=5, builddate=1766)
+        db = SimpleNamespace(pkgcache=[pkg])
+        monkeypatch.setattr(pacman, "_use_pyalpm", lambda: True)
+        monkeypatch.setattr(pacman, "_get_alpm_handle",
+                            lambda: SimpleNamespace(get_localdb=lambda: db))
+        assert pacman.get_installed_facts() == {"clang": ("23.1.7-3", 5, 1766)}
+
+    def test_qi_fallback_runs_under_the_c_locale(self, monkeypatch):
+        """``Build Date`` is strftime("%c"): only the C locale gives a format
+        the parser can read on every machine."""
+        monkeypatch.setattr(pacman, "_use_pyalpm", lambda: False)
+        seen = {}
+
+        def fake_run(argv, **kw):
+            seen["env"] = kw.get("env") or {}
+            return SimpleNamespace(returncode=0, stderr="", stdout=(
+                "Name            : htop\nVersion         : 3.3.0-1\n"
+                "Build Date      : Sat Dec 20 17:47:10 2026\n"))
+
+        monkeypatch.setattr(pacman.subprocess, "run", fake_run)
+        facts = pacman.get_installed_facts()
+        assert seen["env"].get("LC_ALL") == "C"
+        assert facts["htop"][2] is not None
 
     def test_target_root_without_db_raises(self, tmp_path):
         """No DB is a read failure (→ UNKNOWN), never an empty "nothing installed"."""
@@ -1212,8 +1239,8 @@ class TestParseQiFacts:
         )
         facts = pacman._parse_qi_facts(text)
         assert facts == {
-            "htop": ("3.3.0-1", int(142.30 * 1024**2)),
-            "neovim": ("0.10.0-1", int(24.00 * 1024)),
+            "htop": ("3.3.0-1", int(142.30 * 1024**2), None),
+            "neovim": ("0.10.0-1", int(24.00 * 1024), None),
         }
 
     def test_final_record_with_no_trailing_blank_line_is_captured(self):
@@ -1223,7 +1250,7 @@ class TestParseQiFacts:
             "Installed Size  : 1.00 MiB\n"
         )
         facts = pacman._parse_qi_facts(text)
-        assert facts == {"htop": ("3.3.0-1", 1024**2)}
+        assert facts == {"htop": ("3.3.0-1", 1024**2, None)}
 
     def test_record_with_no_installed_size_field_yields_none_isize(self):
         text = (
@@ -1231,7 +1258,7 @@ class TestParseQiFacts:
             "Version         : 3.3.0-1\n"
         )
         facts = pacman._parse_qi_facts(text)
-        assert facts == {"htop": ("3.3.0-1", None)}
+        assert facts == {"htop": ("3.3.0-1", None, None)}
 
     def test_malformed_size_number_yields_none_isize(self):
         text = (
@@ -1240,7 +1267,23 @@ class TestParseQiFacts:
             "Installed Size  : notanumber MiB\n"
         )
         facts = pacman._parse_qi_facts(text)
-        assert facts == {"htop": ("3.3.0-1", None)}
+        assert facts == {"htop": ("3.3.0-1", None, None)}
+
+    def test_build_date_parses_to_epoch_seconds(self):
+        """4.0.1-B11: the C-locale ``%c`` stamp, read as local time like pacman wrote it."""
+        import time
+        text = (
+            "Name            : htop\n"
+            "Version         : 3.3.0-1\n"
+            "Build Date      : Sat Dec 20 17:47:10 2026\n"
+        )
+        stamp = time.strptime("Sat Dec 20 17:47:10 2026", "%a %b %d %H:%M:%S %Y")
+        expected = int(time.mktime(stamp))
+        assert pacman._parse_qi_facts(text) == {"htop": ("3.3.0-1", None, expected)}
+
+    def test_unparseable_build_date_yields_none(self):
+        text = "Name : htop\nVersion : 3.3.0-1\nBuild Date : samedi 20 décembre\n"
+        assert pacman._parse_qi_facts(text) == {"htop": ("3.3.0-1", None, None)}
 
     def test_unrecognized_unit_yields_none_isize(self):
         text = (
@@ -1249,7 +1292,7 @@ class TestParseQiFacts:
             "Installed Size  : 142.30 XiB\n"
         )
         facts = pacman._parse_qi_facts(text)
-        assert facts == {"htop": ("3.3.0-1", None)}
+        assert facts == {"htop": ("3.3.0-1", None, None)}
 
 
 # ---------------------------------------------------------------------------
@@ -1744,3 +1787,67 @@ def test_collect_builddeps_keeps_a_name_whose_version_is_unresolved(tmp_path):
         "makedepends_x86_64=(\"llvm-pgo-data>=${pkgver%%.*}\" "
         "\"llvm-pgo-data<$((${pkgver%%.*} + 1))\")\n")
     assert collect_builddeps([pb]) == ["cmake", "llvm-pgo-data"]
+
+
+# ---------------------------------------------------------------------------
+# sysupgrade_preview (4.1.0-F5)
+# ---------------------------------------------------------------------------
+
+class TestSysupgradePreview:
+
+    def _run(self, monkeypatch, tmp_path, *, sy_rc=0, up_rc=0, up_out=""):
+        monkeypatch.setattr(pacman, "_sysupgrade_preview_db", lambda: tmp_path / "side-db")
+        local = tmp_path / "local-db"
+        local.mkdir()
+        monkeypatch.setattr(pacman, "_LOCAL_DB_ROOT", local)
+        calls = []
+
+        def capture(argv, **kw):
+            calls.append(argv)
+            if "-Sy" in argv:
+                return SimpleNamespace(returncode=sy_rc, stdout="", stderr="")
+            return SimpleNamespace(returncode=up_rc, stdout=up_out, stderr="")
+
+        monkeypatch.setattr(pacman.run, "capture", capture)
+        return pacman.sysupgrade_preview(), calls
+
+    def test_names_come_from_a_side_db_never_the_live_one(self, monkeypatch, tmp_path):
+        names, calls = self._run(monkeypatch, tmp_path,
+                                 up_out="libfoo\napp\n :: warning\nother\n")
+        assert names == ["libfoo", "app", "other"]
+        sy, up = calls
+        assert sy[:3] == ["fakeroot", "--", "pacman"]
+        for argv in (sy, up):
+            db = argv[argv.index("--dbpath") + 1]
+            assert db.startswith(str(tmp_path)) and "/var/lib/pacman" not in db
+        assert (Path(sy[sy.index("--dbpath") + 1]) / "local").is_symlink()
+        assert "--print-format" in up and "-Sup" in up
+
+    def test_a_failed_refresh_is_no_preview(self, monkeypatch, tmp_path):
+        names, _ = self._run(monkeypatch, tmp_path, sy_rc=1)
+        assert names is None
+
+    def test_a_failed_resolution_is_no_preview(self, monkeypatch, tmp_path):
+        names, _ = self._run(monkeypatch, tmp_path, up_rc=1)
+        assert names is None
+
+    def test_nothing_to_do_is_an_empty_list(self, monkeypatch, tmp_path):
+        names, _ = self._run(monkeypatch, tmp_path, up_out=" there is nothing to do\n")
+        assert names == []
+
+    def test_a_side_db_that_is_a_symlink_is_refused(self, monkeypatch, tmp_path):
+        """A planted symlink (or someone else's dir) must not feed the preview."""
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        db = tmp_path / "side-db"
+        db.symlink_to(elsewhere)
+        monkeypatch.setattr(pacman, "_sysupgrade_preview_db", lambda: db)
+        monkeypatch.setattr(pacman.run, "capture", lambda *a, **k: pytest.fail("ran pacman"))
+        assert pacman.sysupgrade_preview() is None
+
+    def test_the_side_db_is_private(self, monkeypatch, tmp_path):
+        db = tmp_path / "side-db"
+        db.mkdir(mode=0o755)
+        db.chmod(0o755)
+        self._run(monkeypatch, tmp_path, up_out="")
+        assert db.stat().st_mode & 0o777 == 0o700

@@ -43,8 +43,11 @@ Public API:
         -> dict[str, list[str]] | None
     resolve_or_detect_mesa_drivers(sysforge_toml_path, hardware_profile_path)
         -> dict[str, list[str]] | None
+    explain_mesa_drivers(sysforge_toml_path, hardware_profile_path)
+        -> MesaDriverPlan   (the same decision, with where each list came from)
 """
 import tomllib
+from dataclasses import dataclass
 from pathlib import Path
 
 from sysforge import log
@@ -212,3 +215,57 @@ def resolve_or_detect_mesa_drivers(
     gallium = gallium_override if gallium_override is not None else live["gallium"]
     vulkan = vulkan_override if vulkan_override is not None else live["vulkan"]
     return _ensure_mesa_software_baseline(gallium, vulkan)
+
+
+#: Where an axis's list came from (``MesaDriverPlan.source``).
+SOURCE_OVERRIDE = "override"
+SOURCE_PROFILE = "hardware profile"
+SOURCE_DETECTED = "detected"
+
+
+@dataclass(frozen=True)
+class MesaDriverPlan:
+    """What the next mesa build keeps, as ``resolve_or_detect_mesa_drivers``
+    decides it, plus where each axis's list came from (4.1.0-F3).
+
+    With filtering off, ``gallium``/``vulkan`` are ``None``: every driver is
+    built. ``baseline_*`` are the software drivers always kept.
+    """
+
+    enabled: bool
+    gallium: tuple[str, ...] | None = None
+    vulkan: tuple[str, ...] | None = None
+    gallium_source: str | None = None
+    vulkan_source: str | None = None
+    baseline_gallium: tuple[str, ...] = MESA_MANDATORY_GALLIUM
+    baseline_vulkan: tuple[str, ...] = MESA_MANDATORY_VULKAN
+
+
+def explain_mesa_drivers(sysforge_toml_path: Path, hardware_profile_path: Path,
+                         *, detect=None) -> MesaDriverPlan:
+    """``resolve_or_detect_mesa_drivers``'s answer with each axis's source.
+
+    Read-only, and the same resolution: a non-empty ``[mesa]`` override wins
+    per axis; otherwise both axes come from ``hardware_profile.toml`` when it
+    resolves both, else from live detection (``detect``, default lspci).
+    """
+    enabled, g_over, v_over = _read_switch_and_overrides(sysforge_toml_path)
+    if not enabled:
+        return MesaDriverPlan(enabled=False)
+    hw_g, hw_v = _read_hardware_drivers(hardware_profile_path)
+    from_files = bool((g_over or hw_g) and (v_over or hw_v))
+    live = None if from_files else (detect or _detect_mesa_drivers_live)()
+
+    def _axis(override, profile, axis):
+        if override is not None:
+            return override, SOURCE_OVERRIDE
+        if from_files:
+            return profile or [], SOURCE_PROFILE
+        return (live or {}).get(axis) or [], SOURCE_DETECTED
+
+    gallium, g_src = _axis(g_over, hw_g, "gallium")
+    vulkan, v_src = _axis(v_over, hw_v, "vulkan")
+    kept = _ensure_mesa_software_baseline(list(gallium), list(vulkan))
+    return MesaDriverPlan(enabled=True, gallium=tuple(kept["gallium"]),
+                          vulkan=tuple(kept["vulkan"]), gallium_source=g_src,
+                          vulkan_source=v_src)

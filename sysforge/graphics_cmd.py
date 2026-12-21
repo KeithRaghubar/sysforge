@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""graphics_cmd.py — ``sysforge graphics list | check | revert-to-stock`` (4.1.0-F2).
+"""graphics_cmd.py — ``sysforge graphics list | check | drivers | revert-to-stock`` (4.1.0-F2, F3).
 
 The graphics stack is every installed package with a graphics role, as
 ``primitives/graphics_stack.py`` finds it from the files each one installs. This
@@ -13,17 +13,26 @@ namespace puts the three things a user does with it in one place:
 * ``check`` — graphics health: doctor's ``graphics`` axis (plus ``gfxperf`` with
   ``--perf``) and the depends + ABI walk over the stack, through
   ``doctor.run_graphics_check``; no checks of its own.
+* ``drivers`` — the mesa gallium/Vulkan drivers the next mesa build keeps
+  under ``[mesa] filter_drivers``, where each list comes from, and how the
+  installed source-built mesa's recorded lists differ (4.1.0-F3). Read-only:
+  the decision is ``mesa_drivers.explain_mesa_drivers``, the same resolution
+  the build uses.
 * ``revert-to-stock`` — every source-built package in the stack back to the
   repo build. Only target selection is new: planning, the prompt and the
   revert itself are ``revert-to-stock``'s own, from ``verbs/shared.py``.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 from sysforge import doctor, log
 from sysforge.pipeline.state import resolve_state_dir
-from sysforge.primitives import config, journal, json_out, pacman
+from sysforge.primitives import config, journal, json_out, mesa_drivers, pacman
 from sysforge.primitives.build_state import BuildState
 from sysforge.primitives.graphics_stack import GraphicsPackage, graphics_packages, sort_key
+from sysforge.primitives.paths import SYSFORGE_TOML_PATH
+from sysforge.primitives.profile import is_mesa_pkgbase
 from sysforge.verbs.base import ExecResult, PreCheckResult, Verb, VerbGroup
 from sysforge.verbs.shared import (
     plan_revert,
@@ -161,6 +170,133 @@ class GraphicsCheckVerb(Verb):
 
 
 # ---------------------------------------------------------------------------
+# graphics drivers
+# ---------------------------------------------------------------------------
+
+_AXES = ("gallium", "vulkan")
+
+
+def recorded_mesa_builds(bs: BuildState) -> list[dict]:
+    """Each source-built mesa pkgbase with the driver lists its build recorded.
+
+    ``gallium``/``vulkan`` are ``None`` when the build recorded none, which is
+    a build with every driver (filtering was off for it).
+    """
+    out = []
+    for name, entry in sorted(bs.all_packages().items()):
+        if entry.get("pkgbase", name) != name or not is_mesa_pkgbase(name):
+            continue
+        if _build_mode({name: entry}, name) == _STOCK:
+            continue
+        raw: str = entry.get("build_inputs") or ""
+        inputs: dict[str, str] = {}
+        for line in raw.splitlines():
+            key, sep, value = line.partition("=")
+            if sep:
+                inputs[key] = value
+        version = f"{entry.get('pkgver', '?')}-{entry.get('pkgrel', '?')}"
+        out.append({"pkgbase": name, "version": version, **{
+            axis: (inputs[f"mesa_{axis}"].split(",") if inputs.get(f"mesa_{axis}") else None)
+            for axis in _AXES}})
+    return out
+
+
+_SOURCE_TEXT = {
+    mesa_drivers.SOURCE_OVERRIDE: "[mesa] {axis} override",
+    mesa_drivers.SOURCE_PROFILE: "the GPUs the hardware stage recorded",
+    mesa_drivers.SOURCE_DETECTED: "the GPUs detected now",
+}
+
+
+def _difference(recorded: list[str] | None, planned: tuple[str, ...] | None) -> str:
+    """How the next build differs from a recorded build, on one axis."""
+    if recorded is None and planned is None:
+        return "every driver, as the next build"
+    if recorded is None:
+        return "built with every driver; the next build keeps only the list above"
+    if planned is None:
+        return f"{', '.join(recorded)}; the next build has every driver"
+    gone = [d for d in recorded if d not in planned]
+    new = [d for d in planned if d not in recorded]
+    if not gone and not new:
+        return "the same as the next build"
+    parts = []
+    if new:
+        parts.append(f"next build adds {', '.join(new)}")
+    if gone:
+        parts.append(f"drops {', '.join(gone)}")
+    return f"{', '.join(recorded)} ({'; '.join(parts)})"
+
+
+def cmd_graphics_drivers(args) -> int:
+    state_dir, _ = resolve_state_dir(getattr(args, "state_dir", None))
+    plan = mesa_drivers.explain_mesa_drivers(
+        SYSFORGE_TOML_PATH, Path(state_dir) / "hardware_profile.toml")
+    installed = recorded_mesa_builds(BuildState(state_dir))
+
+    if json_out.requested(args):
+        def _axis(axis):
+            if not plan.enabled:
+                return None
+            return {"drivers": list(getattr(plan, axis)),
+                    "source": getattr(plan, f"{axis}_source"),
+                    "baseline": list(getattr(plan, f"baseline_{axis}"))}
+        json_out.emit("graphics-drivers", {
+            "filter_drivers": plan.enabled,
+            "gallium": _axis("gallium"), "vulkan": _axis("vulkan"),
+            "installed": installed})
+        return 0
+
+    if not plan.enabled:
+        _log.ui("mesa driver filtering is off ([mesa] filter_drivers): "
+                "a mesa build keeps every gallium and Vulkan driver.")
+    else:
+        _log.ui("mesa driver filtering is on: the next mesa build keeps")
+        for axis in _AXES:
+            baseline = getattr(plan, f"baseline_{axis}")
+            drivers = ", ".join(f"{d}*" if d in baseline else d
+                                for d in getattr(plan, axis))
+            source = _SOURCE_TEXT[getattr(plan, f"{axis}_source")].format(axis=axis)
+            _log.ui(f"  {axis + ':':<9}{drivers}  (from {source})")
+        _log.ui("  * software baseline, always kept")
+    for build in installed:
+        _log.newline()
+        _log.ui(f"installed {build['pkgbase']} {build['version']} (source-built) was built with")
+        for axis in _AXES:
+            planned = getattr(plan, axis) if plan.enabled else None
+            _log.ui(f"  {axis + ':':<9}{_difference(build[axis], planned)}")
+    return 0
+
+
+class GraphicsDriversVerb(Verb):
+    """``graphics drivers`` — the mesa driver selection, read-only (4.1.0-F3)."""
+
+    name = "graphics drivers"
+
+    @classmethod
+    def add_parser(cls, sub):
+        p = sub.add_parser(
+            "drivers",
+            help="Show the gallium and Vulkan drivers the next mesa build keeps "
+                 "under [mesa] filter_drivers, where each list comes from, and how "
+                 "the installed source-built mesa's drivers differ.")
+        p.add_argument("--json", action="store_true", dest="json",
+            help="Print one JSON document (schema 1) on stdout instead of the "
+                 "report: whether filtering is on, each axis's drivers, source "
+                 "and software baseline, and the installed builds' recorded lists.")
+        p.add_argument("--state-dir", metavar="DIR", dest="state_dir",
+            help="Override state directory.")
+        p.set_defaults(verb_cls=cls)
+        return p
+
+    def pre_check(self, args) -> PreCheckResult:
+        return PreCheckResult()
+
+    def execute(self, args, pre: PreCheckResult) -> ExecResult:
+        return ExecResult(exit_code=cmd_graphics_drivers(args))
+
+
+# ---------------------------------------------------------------------------
 # graphics revert-to-stock
 # ---------------------------------------------------------------------------
 
@@ -232,13 +368,13 @@ class GraphicsRevertVerb(Verb):
             single=pre.ctx.get("single", False)))
 
 
-#: `sysforge graphics`: list / check / revert-to-stock. Bare `graphics` lists.
+#: `sysforge graphics`: list / check / drivers / revert-to-stock. Bare `graphics` lists.
 GRAPHICS_GROUP = VerbGroup(
     name="graphics",
     help="List, check, or revert the installed graphics stack (compositor, mesa, "
          "Vulkan, EGL, drivers).",
     dest="graphics_cmd",
-    members=(GraphicsListVerb, GraphicsCheckVerb, GraphicsRevertVerb),
+    members=(GraphicsListVerb, GraphicsCheckVerb, GraphicsDriversVerb, GraphicsRevertVerb),
     default=GraphicsListVerb,
     defaults={"graphics_cmd": "list", "source_built": False, "json": False,
               "state_dir": None},

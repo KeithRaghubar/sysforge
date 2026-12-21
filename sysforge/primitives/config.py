@@ -25,6 +25,7 @@ import tomllib
 from sysforge import log
 _log = log.get_logger("CONFIG")
 from pathlib import Path
+from typing import TypedDict
 
 from sysforge.primitives.paths import (
     CONFIG_PATHS,
@@ -242,6 +243,46 @@ def resolve_tristate_flag(value: bool | None, default) -> bool:
     ``store_true`` form, which can only turn a setting on (4.0.1-B6).
     """
     return bool(default) if value is None else bool(value)
+
+
+BUILD_RUN_FLAGS = ("persist_log", "cache_report", "abi_check")
+
+
+def load_build_defaults(config: dict | None) -> dict:
+    """``packages.toml [build]``, the standing defaults for build-run flags.
+
+    ``{}`` when the file is missing or unreadable: every flag then defaults
+    off, as it did before the key existed.
+    """
+    import tomllib
+
+    from sysforge.primitives.paths import resolve_packages_path
+    try:
+        with resolve_packages_path(config or {}).open("rb") as f:
+            data = tomllib.load(f)
+    except (OSError, tomllib.TOMLDecodeError):
+        return {}
+    build = data.get("build", {})
+    return build if isinstance(build, dict) else {}
+
+
+class BuildRunFlags(TypedDict):
+    """What :func:`resolve_build_run_flags` returns: typed, so it spreads into
+    ``RunOptions(...)`` checked against those three fields only."""
+    persist_log: bool
+    cache_report: bool
+    abi_check: bool
+
+
+def resolve_build_run_flags(args, config: dict | None) -> BuildRunFlags:
+    """``persist_log`` / ``cache_report`` / ``abi_check`` for a build run: each
+    ``--X``/``--no-X`` flag against its ``[build]`` key (4.0.1-B8). One
+    ``packages.toml`` read for all three."""
+    build_cfg = load_build_defaults(config)
+    def flag(name: str) -> bool:
+        return resolve_tristate_flag(getattr(args, name, None), build_cfg.get(name))
+    return BuildRunFlags(persist_log=flag("persist_log"), cache_report=flag("cache_report"),
+                         abi_check=flag("abi_check"))
 
 
 REVERT_PER_PACKAGE = "per-package"

@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from sysforge import log
-from sysforge.primitives import build_sandbox
+from sysforge.primitives import aur, build_sandbox
 from sysforge.primitives.build_throttle import (
     resolve_child_mem_cap,
     resolve_throttle,
@@ -248,6 +248,73 @@ def _forwards_to_terminal(interactive: bool) -> bool:
     if not sys.stdout.isatty():
         return False
     return interactive or log.get_verbosity() < 3
+
+
+_NOT_FOUND = "target not found:"
+
+
+def missing_dep_names(lines: list[str]) -> list[str]:
+    """The dependency names pacman's ``target not found:`` lines name, in order.
+
+    A version constraint (``foo>=2``, ``llvm-libs=23.1.7-3``) is dropped, since
+    the repo probe and the hint name packages, not versions.
+    """
+    import re
+    names: list[str] = []
+    for line in lines:
+        if _NOT_FOUND not in line:
+            continue
+        dep = line.split(_NOT_FOUND, 1)[1].strip()
+        name = re.split(r"[<>=]", dep, maxsplit=1)[0].strip()
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
+def missing_dep_hints(lines: list[str], *, sandboxed: bool,
+                      state_dir) -> list[tuple[str, str]]:
+    """``(level, message)`` advice for a failed dependency install (4.0.1-B14).
+
+    Names a repo carries keep the version-skew hint: they are usually a repo
+    package pinned to a sibling's exact version. A name no repo carries is an
+    AUR dependency that is not built or installed, and fetching and forcing a
+    rebuild of the target would only fail the same way, so the hint names the
+    build to run, and the recorded failure when that dependency has one. In
+    the sandbox such a name can also be a host build missing from the local
+    repo. With no names to go on (exit 8 alone), the generic hint stays.
+    """
+    skew_hint = ("This usually means related PKGBUILDs are at different versions. "
+                 "Sync them with `sysforge fetch <pkg>...`, then retry with "
+                 "-m '-f' to force a rebuild.")
+    names = missing_dep_names(lines)
+    if not names:
+        return [("warn", skew_hint)]
+    in_repo = aur.repo_packages(names)
+    repo_names = [n for n in names if n in in_repo]
+    aur_names = [n for n in names if n not in in_repo]
+    hints: list[tuple[str, str]] = []
+    if repo_names:
+        hints.append(("warn", f"{', '.join(repo_names)}: in the repos but not at the "
+                              f"version required. {skew_hint}"))
+    if aur_names:
+        failures: dict = {}
+        try:
+            from sysforge.primitives.build_state import BuildState
+            failures = BuildState(state_dir).all_failures()
+        except Exception as e:  # noqa: BLE001 — advice only, never mask the failure
+            _makepkg_log.debug(f"missing-dep hint: failures not read: {e}")
+        hints.append(("warn", f"{', '.join(aur_names)}: in no repo, so an AUR "
+                              "dependency that is not built or installed. Build it "
+                              "first: " + "; ".join(f"`sysforge build {n}`" for n in aur_names)
+                      + "."))
+        failed = [n for n in aur_names if n in failures]
+        if failed:
+            hints.append(("warn", f"{', '.join(failed)} failed to build earlier; see "
+                                  "`sysforge state failed` for why."))
+        if sandboxed:
+            hints.append(("info", "In the build sandbox this also means a package "
+                                  "built on the host is missing from the local repo."))
+    return hints
 
 
 def _sandbox_state_dir():
@@ -774,10 +841,10 @@ def invoke_makepkg(pkgbuild_path, conf_path, resolved_profile,
             _makepkg_log.error("Dependency resolution failed.")
             for dep in missing_deps:
                 _makepkg_log.error(f"  {dep}")
-            _makepkg_log.warn(
-                "This usually means related PKGBUILDs are at different versions. "
-                "Sync them with `sysforge fetch <pkg>...`, then retry with "
-                "-m '-f' to force a rebuild.")
+            for level, msg in missing_dep_hints(
+                    missing_deps, sandboxed=sandbox.enabled,
+                    state_dir=_sandbox_state_dir()):
+                getattr(_makepkg_log, level)(msg)
         elif failed_stage == "prepare":
             _makepkg_log.info("prepare() failed: likely an upstream issue "
                       "(patch conflict, changed upstream state, or fetch error); "

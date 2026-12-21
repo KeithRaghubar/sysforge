@@ -19,6 +19,7 @@ make test-live                  # 4a
 make release-container          # 4a. package build + both container smokes
 make release-vm-stable          # 4b
 make release-vm-git             # 4b. git flavor + the stable->git swap
+make release-provenance         # 4c. minor/major only; hours, start it first
 # 5. /release-notes skill (cuts release/vX.Y.Z)
 make release-minor              # 6. or release-major / release-patch
 make release-pr                 # 7. then, once gates is green:
@@ -236,6 +237,28 @@ make release-vm-git     # vm-snapshot, vm-pkg-all (both flavors), vm-install-sta
 
 If the VM does not exist yet, first-time setup (ISO, disk image, install, clean snapshot) is in
 `tools/vm/README.md`; the container tier is documented in `tools/container/README.md`.
+
+### 4c. Toolchain to kernel on this machine (minor and major releases)
+
+`96-toolchain-kernel-handoff` checks the handoff with a registered clang. Only a real build shows
+that the kernel is compiled by the toolchain SysForge just built and is recorded that way. This
+runs `run toolchain` then `run kernel` on the workstation, as your own user, and takes hours (a PGO
+toolchain build alone is about three), so start it first and run the other stages meanwhile:
+
+```bash
+make release-provenance # run toolchain, run kernel, then: the kernel's .comment names the clang
+                        # version the toolchain stage recorded; the kernel record carries
+                        # EXPECT_VARIANT (default pgo_llvm); update --dry-run shows no drift;
+                        # with the stock LLVM suite swapped in it shows drift; the sysforge
+                        # suite is put back with run toolchain --install-only on any exit
+make release-provenance ARGS="--skip-build"   # re-check the last builds without rebuilding
+```
+
+It asserts on provenance, never on speed. `ARGS="--skip-build --no-drift-leg"` changes nothing on
+the system.
+
+- [ ] `make release-provenance` ends `provenance: all checks passed` (minor and major releases)
+- [ ] `pacman -Q clang` shows the SysForge build again afterwards
 
 ## Stage 5: Release notes
 

@@ -3549,3 +3549,148 @@ def test_dry_run_leaves_build_state_byte_identical(update_scenario):
         foreign={"htop": "3.3.0-1"},
     )
     assert bs_path.read_bytes() == before
+
+
+# ---------------------------------------------------------------------------
+# 4.1.0-F5: --sysupgrade runs pacman -Syu before it builds
+# ---------------------------------------------------------------------------
+
+def _outdated_scenario(scenario):
+    """One AUR package whose PKGBUILD is newer than the installed build."""
+    scenario.add_pkg("htop", "pkgname=htop\npkgver=3.3.0\npkgrel=1\n")
+    return dict(installed={"htop": "3.2.0-1"}, foreign={"htop": "3.2.0-1"})
+
+
+def _syu_index(scenario):
+    return next(i for i, c in enumerate(scenario.fake_run.commands) if "pacman -Syu" in c)
+
+
+def test_sysupgrade_runs_before_the_build(update_scenario):
+    """The 2026-12-20 run: the -Syu after the builds left every build stamped
+    with the replaced clang. Run first, the build sees the upgraded system."""
+    kw = _outdated_scenario(update_scenario)
+    update_scenario.fake_sync()
+    update_scenario.set_preview(["llvm", "clang"])
+    syu_before_build = []
+    update_scenario.on_build("htop", lambda: syu_before_build.append(
+        _syu_fired(update_scenario)))
+    update_scenario.run(_make_args(offline=False, sysupgrade=True, yes=True), **kw)
+    assert syu_before_build == [True]
+    assert sum("pacman -Syu" in c for c in update_scenario.fake_run.commands) == 1
+    assert update_scenario.exit_code == 0
+
+
+def test_sysupgrade_rereads_the_toolchain_identity_after_it_runs(update_scenario, monkeypatch):
+    """Builds are stamped with the fingerprint of the compiler they used: the
+    one the early -Syu installed, not the one Phase 0 saw."""
+    from sysforge import update
+    kw = _outdated_scenario(update_scenario)
+    update_scenario.fake_sync()
+    update_scenario.set_preview(["clang"])
+    monkeypatch.setattr(update, "get_toolchain_variant", lambda st: "source_built")
+    monkeypatch.setattr(update, "get_toolchain_fingerprint",
+                        lambda st: "new" if _syu_fired(update_scenario) else "old")
+    seen = []
+    real = update._phase_build
+
+    def spy(run):
+        seen.append(run.active_fingerprint)
+        return real(run)
+
+    monkeypatch.setattr(update, "_PHASES", tuple(
+        spy if ph is real else ph for ph in update._PHASES))
+    update_scenario.run(_make_args(offline=False, sysupgrade=True, yes=True), **kw)
+    assert seen == ["new"]
+
+
+def test_sysupgrade_touching_a_sysforge_build_runs_after_the_builds(update_scenario, capsys):
+    """pacman pulls an IgnoreGroup member a newer repo package needs into the
+    transaction, and --noconfirm takes the stock build. Seen on pacman 7.1:
+    the ignored mesa is upgraded without a question. So it waits for the run's
+    own build, and says why."""
+    kw = _outdated_scenario(update_scenario)
+    update_scenario.fake_sync()
+    update_scenario.set_preview(["mesa", "vulkan-radeon", "firefox"], sf_build={"mesa"})
+    syu_before_build = []
+    update_scenario.on_build("htop", lambda: syu_before_build.append(
+        _syu_fired(update_scenario)))
+    update_scenario.run(_make_args(offline=False, sysupgrade=True, yes=True), **kw)
+    assert syu_before_build == [False]
+    assert _syu_fired(update_scenario)
+    err = capsys.readouterr().err
+    assert "would replace mesa" in err and "after the builds" in err
+
+
+def test_sysupgrade_without_a_preview_runs_after_the_builds(update_scenario, capsys):
+    kw = _outdated_scenario(update_scenario)
+    update_scenario.fake_sync()
+    update_scenario.set_preview(None)
+    update_scenario.run(_make_args(offline=False, sysupgrade=True, yes=True), **kw)
+    assert _syu_fired(update_scenario)
+    assert "could not preview" in capsys.readouterr().err
+
+
+def test_sysupgrade_with_nothing_to_upgrade_runs_no_syu(update_scenario):
+    kw = _outdated_scenario(update_scenario)
+    update_scenario.fake_sync()
+    update_scenario.set_preview([])
+    update_scenario.run(_make_args(offline=False, sysupgrade=True, yes=True), **kw)
+    assert not _syu_fired(update_scenario)
+    assert update_scenario.exit_code == 0
+
+
+def test_early_sysupgrade_failure_is_not_retried_and_fails_the_run(update_scenario):
+    kw = _up_to_date_scenario(update_scenario)
+    update_scenario.fake_sync()
+    update_scenario.set_preview(["firefox"])
+    update_scenario.fake_run.respond("pacman -Syu", returncode=1)
+    update_scenario.run(_make_args(offline=False, sysupgrade=True, yes=True), **kw)
+    assert sum("pacman -Syu" in c for c in update_scenario.fake_run.commands) == 1
+    assert update_scenario.exit_code != 0
+
+
+def test_early_sysupgrade_feeds_the_report_and_the_smoke_check(
+        update_scenario, monkeypatch, capsys):
+    calls = _spy_smoke(monkeypatch)
+    kw = _up_to_date_scenario(update_scenario)
+    update_scenario.fake_sync()
+    update_scenario.set_preview(["mesa"])
+    _snapshot_around_syu(update_scenario, monkeypatch,
+                         {"htop": "3.3.0-1", "mesa": "24.0-1"},
+                         {"htop": "3.3.0-1", "mesa": "24.1-1"})
+    update_scenario.run(_make_args(offline=False, sysupgrade=True, yes=True), **kw)
+    assert calls == [{"mesa"}]
+    out = "".join(capsys.readouterr())
+    assert "mesa" in out and "24.1-1" in out
+
+
+def test_early_sysupgrade_asks_first_at_a_terminal(update_scenario, monkeypatch, capsys):
+    """It now runs before the plan is shown, so it asks on its own; declining
+    changes nothing."""
+    from sysforge import update
+    kw = _outdated_scenario(update_scenario)
+    update_scenario.fake_sync()
+    update_scenario.set_preview(["firefox"])
+    monkeypatch.setattr(update, "_asks_before_changes", lambda run: True)
+    monkeypatch.setattr(update, "prompt_choice", lambda *a, **k: "n")
+    update_scenario.run(_make_args(offline=False, sysupgrade=True), **kw)
+    assert not _syu_fired(update_scenario)
+    assert update_scenario.exit_code == 0
+    assert "Nothing changed" in capsys.readouterr().out
+
+
+def test_early_sysupgrade_under_interactive_hands_pacman_its_prompts(update_scenario):
+    kw = _up_to_date_scenario(update_scenario)
+    update_scenario.fake_sync()
+    update_scenario.set_preview(["firefox"])
+    update_scenario.run(_make_args(offline=False, sysupgrade=True, interactive=True), **kw)
+    assert "--noconfirm" not in _syu_command(update_scenario)
+
+
+def test_dry_run_previews_nothing_and_plans_the_upgrade_first(update_scenario, capsys):
+    kw = _up_to_date_scenario(update_scenario)
+    update_scenario.fake_sync()
+    update_scenario.set_preview(["firefox"])
+    update_scenario.run(_make_args(offline=False, sysupgrade=True, dry_run=True), **kw)
+    assert not _syu_fired(update_scenario)
+    assert "before the builds" in "".join(capsys.readouterr())

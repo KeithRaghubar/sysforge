@@ -384,7 +384,7 @@ _sysforge_bench() {
 _sysforge_graphics() {
     _sysforge_flag_arg && return
     if [[ -z $subverb ]]; then
-        COMPREPLY=( $(compgen -W "list check revert-to-stock" -- "$cur") )
+        COMPREPLY=( $(compgen -W "list check drivers revert-to-stock" -- "$cur") )
         return
     fi
     case "$subverb" in
@@ -393,6 +393,9 @@ _sysforge_graphics() {
             ;;
         check)
             [[ $cur == -* ]] && COMPREPLY=( $(compgen -W "--perf --findings-only --json" -- "$cur") )
+            ;;
+        drivers)
+            [[ $cur == -* ]] && COMPREPLY=( $(compgen -W "--json --state-dir" -- "$cur") )
             ;;
         revert-to-stock)
             [[ $cur == -* ]] && COMPREPLY=( $(compgen -W "--yes --dry-run --state-dir" -- "$cur") )
@@ -471,7 +474,7 @@ _sysforge_run() {
             [[ $cur == -* ]] && COMPREPLY=( $(compgen -W "\
                 --resume --start-from --retry-failed --dry-run --packages \
                 --state-dir --profile-conf --no-unified-log --no-pkg-log \
-                --log-dir --truncate-log --persist-log --cache-report --abi-check \
+                --log-dir --truncate-log --persist-log --no-persist-log --cache-report --no-cache-report --abi-check --no-abi-check \
                 --no-update" -- "$cur") )
             ;;
         hardware)
@@ -482,8 +485,8 @@ _sysforge_run() {
             ;;
         toolchain)
             [[ $cur == -* ]] && COMPREPLY=( $(compgen -W "\
-                --dry-run --no-update -m --makepkg --persist-log --cache-report \
-                --abi-check --state-dir --rebuild-profdata --reuse-built --no-reuse-built \
+                --dry-run --no-update -m --makepkg --persist-log --no-persist-log --cache-report --no-cache-report \
+                --abi-check --no-abi-check --state-dir --rebuild-profdata --reuse-built --no-reuse-built \
                 --bolt --no-bolt --docs --no-docs --bench --no-bench --bolt-only --install-only --yes \
                 --allow-dirty-llvm --allow-version-skew --allow-low-build-space \
                 --rebuild-soname-consumers --cleansrc --cleansrc-force" -- "$cur") )
@@ -491,7 +494,7 @@ _sysforge_run() {
         packages)
             [[ $cur == -* ]] && COMPREPLY=( $(compgen -W "\
                 --packages --dry-run --retry-failed --no-update --no-pkg-log \
-                --persist-log --log-dir --cache-report --abi-check --state-dir \
+                --persist-log --no-persist-log --log-dir --cache-report --no-cache-report --abi-check --no-abi-check --state-dir \
                 --profile-conf" -- "$cur") )
             ;;
         kernel)
@@ -503,7 +506,7 @@ _sysforge_run() {
                 --headers --no-headers --docs --no-docs \
                 --keep-hotplug-drivers --no-keep-hotplug-drivers \
                 --autofdo --propeller --no-pkg-log \
-                --persist-log --log-dir --cache-report --abi-check \
+                --persist-log --no-persist-log --log-dir --cache-report --no-cache-report --abi-check --no-abi-check \
                 --state-dir --profile-conf" -- "$cur") )
             ;;
     esac
@@ -537,7 +540,7 @@ _sysforge_help() {
         packages) subs="list add add-group remove" ;;
         run)      subs="pipeline hardware reconfigure toolchain packages kernel" ;;
         state)    subs="list repair orphans profiles boot-entries failed forget" ;;
-        graphics) subs="list check revert-to-stock" ;;
+        graphics) subs="list check drivers revert-to-stock" ;;
         bench)    subs="toolchain package" ;;
     esac
     COMPREPLY=( $(compgen -W "$subs" -- "$cur") )

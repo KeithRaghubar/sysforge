@@ -62,7 +62,8 @@ clone_timeout = 60
 #
 # enabled — false = never contact the AUR. No clones, no RPC lookups, no
 #   package-list download. Packages tracked with source = "aur" are reported as
-#   skipped (AUR disabled), not failed. Repo and local packages are unaffected.
+#   skipped (AUR disabled), not failed. Repo and local packages are unaffected,
+#   as is a PKGBUILD directory of your own with no .git.
 #enabled = true
 #
 # min_fetch_interval_ms — minimum delay between successive source fetches, in

@@ -1140,12 +1140,18 @@ def diff_installed(
     return changed
 
 
-def get_installed_facts(root=None) -> dict[str, tuple[str, int | None]]:
-    """Return ``{pkgname: (version, installed_size)}`` for all installed packages.
+InstalledFacts = tuple[str, int | None, int | None]
 
-    One pass over the local DB. Installed size rides along free from the same
-    pyalpm record (``pkg.isize``), so the change summary's size column costs no
-    extra query. Falls back to ``pacman -Qi`` when pyalpm is unavailable.
+
+def get_installed_facts(root=None) -> dict[str, InstalledFacts]:
+    """Return ``{pkgname: (version, installed_size, build_date)}`` for all installed packages.
+
+    One pass over the local DB. Installed size and build date (epoch seconds)
+    ride along free from the same pyalpm record (``pkg.isize``,
+    ``pkg.builddate``), so the change summary's size column and its rebuild
+    detection cost no extra query: a repackage at the same version and size
+    differs only in its build date (4.0.1-B11). Falls back to ``pacman -Qi``
+    (under the C locale, so ``Build Date`` parses) when pyalpm is unavailable.
 
     ``root`` reads another system's DB (the install stage's mounted target,
     2.6.1-F27) straight from ``<root>/var/lib/pacman/local/*/desc``, so neither
@@ -1158,11 +1164,12 @@ def get_installed_facts(root=None) -> dict[str, tuple[str, int | None]]:
     if _use_pyalpm():
         try:
             localdb = _get_alpm_handle().get_localdb()
-            return {pkg.name: (pkg.version, pkg.isize) for pkg in localdb.pkgcache}
+            return {pkg.name: (pkg.version, pkg.isize, pkg.builddate or None)
+                    for pkg in localdb.pkgcache}
         except _alpm().error:
             pass
 
-    result = run.probe(["pacman", "-Qi"])
+    result = run.probe(["pacman", "-Qi"], env={**os.environ, "LC_ALL": "C"})
     if result.returncode != 0:
         # Unlike get_all_installed_packages()'s {} fallback, this is a diff
         # input: an installed Arch system with zero packages does not exist,
@@ -1177,16 +1184,16 @@ def get_installed_facts(root=None) -> dict[str, tuple[str, int | None]]:
     return _parse_qi_facts(result.stdout)
 
 
-def _local_db_facts(db_dir: Path) -> dict[str, tuple[str, int | None]]:
-    """``{name: (version, isize)}`` from a local DB's ``desc`` files.
+def _local_db_facts(db_dir: Path) -> dict[str, InstalledFacts]:
+    """``{name: (version, isize, builddate)}`` from a local DB's ``desc`` files.
 
     ``desc`` is libalpm's on-disk record: ``%NAME%`` / ``%VERSION%`` /
-    ``%SIZE%`` headers, each followed by its value line(s) and a blank line.
+    ``%SIZE%`` / ``%BUILDDATE%`` headers, each followed by its value line(s) and a blank line.
     Raises when the DB directory is absent or unreadable.
     """
     if not db_dir.is_dir():
         raise RuntimeError(f"no pacman local DB at {db_dir}")
-    facts: dict[str, tuple[str, int | None]] = {}
+    facts: dict[str, InstalledFacts] = {}
     for entry in sorted(db_dir.iterdir()):
         desc = entry / "desc"
         if not desc.is_file():
@@ -1202,28 +1209,41 @@ def _local_db_facts(db_dir: Path) -> dict[str, tuple[str, int | None]]:
                 key = None
         name, version = fields.get("NAME"), fields.get("VERSION")
         if name and version:
-            size = fields.get("SIZE")
-            facts[name] = (version, int(size) if size and size.isdigit() else None)
+            size, built = fields.get("SIZE"), fields.get("BUILDDATE")
+            facts[name] = (version, int(size) if size and size.isdigit() else None,
+                           int(built) if built and built.isdigit() else None)
     return facts
 
 
-def _parse_qi_facts(text: str) -> dict[str, tuple[str, int | None]]:
-    """Parse ``pacman -Qi`` output into ``{name: (version, isize_bytes)}``.
+def _qi_build_date(value: str) -> int | None:
+    """Epoch seconds from a C-locale ``Build Date`` (pacman's ``%c``, local time)."""
+    import time
+    try:
+        return int(time.mktime(time.strptime(value, "%a %b %d %H:%M:%S %Y")))
+    except (ValueError, OverflowError):
+        return None
+
+
+def _parse_qi_facts(text: str) -> dict[str, InstalledFacts]:
+    """Parse ``pacman -Qi`` output into ``{name: (version, isize_bytes, builddate)}``.
 
     ``Installed Size`` is locale-formatted (e.g. ``142.30 MiB``); an
     unparseable value yields ``None`` rather than a guess, and the renderer
-    then drops the size column entirely.
+    then drops the size column entirely. ``Build Date`` is read in the C
+    locale's ``%c`` form (the caller runs ``-Qi`` under ``LC_ALL=C``); any
+    other form yields ``None``, which compares equal on both sides of a diff.
     """
     units = {"B": 1, "KiB": 1024, "MiB": 1024**2, "GiB": 1024**3, "TiB": 1024**4}
-    facts: dict[str, tuple[str, int | None]] = {}
+    facts: dict[str, InstalledFacts] = {}
     name = version = None
     isize: int | None = None
+    built: int | None = None
     for line in text.splitlines():
         if not line.strip():
             if name and version:
-                facts[name] = (version, isize)
+                facts[name] = (version, isize, built)
             name = version = None
-            isize = None
+            isize = built = None
             continue
         key, _, value = line.partition(":")
         key = key.strip()
@@ -1232,6 +1252,8 @@ def _parse_qi_facts(text: str) -> dict[str, tuple[str, int | None]]:
             name = value
         elif key == "Version":
             version = value
+        elif key == "Build Date":
+            built = _qi_build_date(value)
         elif key == "Installed Size":
             parts = value.split()
             if len(parts) == 2 and parts[1] in units:
@@ -1240,7 +1262,7 @@ def _parse_qi_facts(text: str) -> dict[str, tuple[str, int | None]]:
                 except ValueError:
                     isize = None
     if name and version:
-        facts[name] = (version, isize)
+        facts[name] = (version, isize, built)
     return facts
 
 
@@ -1455,6 +1477,76 @@ def is_installed_repo_pkgbase(pkgbase: str) -> bool:
 # Sentinel for checkupdates_map: distinguishes "tool unavailable" (None) from
 # "tool ran, nothing to upgrade" (empty dict).
 CHECKUPDATES_UNAVAILABLE = None
+
+
+def _sysupgrade_preview_db() -> Path:
+    """The side copy of the sync DBs the upgrade preview refreshes (never the
+    live sync DB): in the user's own cache dir, not a shared temp dir, where
+    another local user could plant a directory or symlink in its place and
+    forge the preview."""
+    from sysforge.primitives.paths import USER_CACHE_DIR
+    return USER_CACHE_DIR / "sysupgrade-db"
+
+
+def _private_dir(path: Path) -> bool:
+    """Create *path* mode 0700, or accept it if it is a real directory this
+    user owns; tighten its mode. False for a symlink or someone else's."""
+    import stat
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    import contextlib
+    with contextlib.suppress(FileExistsError):
+        path.mkdir(mode=0o700)
+    st = path.lstat()
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+        return False
+    if st.st_mode & 0o077:
+        path.chmod(0o700)
+    return True
+
+
+def sysupgrade_preview(timeout: float = 120.0) -> list[str] | None:
+    """The packages ``pacman -Syu`` would install or upgrade now (4.1.0-F5).
+
+    Refreshes a side copy of the sync DBs (``fakeroot pacman -Sy --dbpath``, as
+    ``checkupdates`` does, so the live sync DB is untouched and nothing is
+    partially upgraded) and asks ``pacman -Sup`` for the transaction. Unlike
+    ``checkupdates``, which drops ``[ignored]`` lines, this is pacman's own
+    resolution: an ``IgnoreGroup`` member a newer repo package depends on is
+    pulled into the transaction, and it is listed here.
+
+    ``None`` when the preview could not be made (no fakeroot, a refresh or
+    resolution error, a timeout): the caller must not assume an empty upgrade.
+    """
+    db = _sysupgrade_preview_db()
+    try:
+        if not _private_dir(db):
+            _log.warn(f"sysupgrade preview: {db} is not a directory this user owns; "
+                      "not using it")
+            return None
+        (db / "db.lck").unlink(missing_ok=True)  # ours: a killed run left it
+        local = db / "local"
+        if local.is_symlink() and local.readlink() != _LOCAL_DB_ROOT:
+            local.unlink()
+        if not local.is_symlink():
+            local.symlink_to(_LOCAL_DB_ROOT)
+    except OSError as e:
+        _log.debug(f"sysupgrade preview: side DB unusable: {e}")
+        return None
+    side = ["--dbpath", str(db), "--logfile", "/dev/null"]
+    try:
+        sy = run.capture(["fakeroot", "--", "pacman", "-Sy", "--disable-sandbox-filesystem",
+                          *side], timeout=timeout)
+        if sy is None or sy.returncode != 0:
+            _log.debug(f"sysupgrade preview: refresh failed: {sy and sy.stderr.strip()}")
+            return None
+        up = run.capture(["pacman", "-Sup", *side, "--print-format", "%n"], timeout=timeout)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        _log.debug(f"sysupgrade preview: {e}")
+        return None
+    if up is None or up.returncode != 0:
+        _log.debug(f"sysupgrade preview: resolution failed: {up and up.stderr.strip()}")
+        return None
+    return [ln.strip() for ln in up.stdout.splitlines() if _PKGNAME_RE.fullmatch(ln.strip())]
 
 
 def checkupdates_map(timeout: float = 60.0) -> dict[str, str] | None:
