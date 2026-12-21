@@ -53,6 +53,10 @@ https://keepachangelog.com/en/1.1.0/
 
 ## Changed
 
+- **`3.5.0-DEV26` — a release-time run of the real toolchain → kernel chain checks what built the kernel.** **Before:** only `96-toolchain-kernel-handoff`, with a registered clang standing in for a built one, checked the handoff; no release step built the real chain. **Now:** `make release-provenance` (`tools/toolchain-kernel-provenance.sh`, stage 4c of `docs/RELEASE-CHECKLIST.md`, minor and major releases) runs `run toolchain` then `run kernel` on the workstation. It then checks that the kernel's `.comment` section names the clang version the toolchain stage recorded, that the kernel's record carries the toolchain variant (`pgo_llvm` by default), and that `update --dry-run` shows no toolchain drift for it. With the stock LLVM suite swapped in, it checks that the kernel shows as drifted, and on any exit it puts the SysForge suite back with `run toolchain --install-only`. `--skip-build` re-checks the last builds; `--no-drift-leg` changes nothing on the system.
+
+---
+
 - **`3.5.0-DEV33` — an end-to-end scenario for unattended runs.** **Now:** `47-unattended` runs each command with stdin closed, in a new session with no controlling terminal, under a 10-minute timeout. `update --unattended` and `update --yes` refuse a PKGBUILD change awaiting review: they exit 1, report it under "Refused at review" and rebuild nothing. `build --unattended` refuses a repo package that was never opted in and saves no opt-in. `uninstall --yes` completes. `update` adds no repo packages, so the opt-in refusal is exercised through `build`.
 
 ---

@@ -118,7 +118,6 @@ canonical ordering.
 | `4.0.1-B16` | every log-file line is stamped with its date as well as its time | low | small | patch |
 | `3.5.0-DEV34` | an end-to-end scenario for the --frozen and --thaw flags | low | small | patch |
 | `4.0.1-DEV3` | make vm-fetch-iso downloads the current Arch installer ISO into the VM directory | low | small | patch |
-| `3.5.0-DEV26` | a release-time run of the real toolchain → kernel chain on real hardware | low | medium | patch |
 | `3.5.0-DEV32` | an end-to-end scenario for package PGO (build --pgo) | low | medium | patch |
 | `4.0.1-DEV5` | the VM boots with a chosen CPU model and disk bus, so the smoke and e2e runs cover CPUs and storage other than the host's | low | medium | patch |
 | `4.0.1-DOC1` | more of the flows that set SysForge apart have a recording | low | medium | patch |
@@ -252,26 +251,6 @@ canonical ordering.
 ---
 
 ### Developer tooling
-
-- **`3.5.0-DEV26` — a release-time run of the real toolchain → kernel chain on real hardware.**
-  `96-toolchain-kernel-handoff` checks the handoff with a registered clang; what only a real build
-  shows is that the kernel is compiled by the toolchain sysforge just built and is recorded that
-  way. A script under `tools/`
-  (and a Make target, with a step in `docs/RELEASE-CHECKLIST.md` for minor and major releases) runs
-  `run toolchain` then `run kernel` on the workstation, and asserts on provenance, never on speed:
-  the built `vmlinux`'s `.comment` section names the clang version `build_state.toml` recorded for
-  the toolchain; the kernel's `build_state` entry carries that toolchain's variant (`pgo_llvm`); and
-  `update --dry-run` reports no toolchain drift for it. Then the drift leg: with a stock clang
-  installed from the pacman cache, `update --dry-run` reports the kernel as drifted, and the script
-  puts the sysforge toolchain back from its cached archives (`run toolchain --install-only`) before
-  it exits, on success or failure. Not CI and not the VM tier: the last PGO toolchain build here took
-  about 3.2 hours, and the VM (4 cores, 4 GiB, `VM_DISK_SIZE` 40G) cannot link libLLVM, though its
-  real bootloader would suit a kernel-only leg if one is wanted later. Kernel half of the rubric row
-  "state one command leaves for the next" (§Release Process).
-  *Priority: low · Effort: medium · Bump: patch* — hours long and run by hand, so a release
-  checklist item; it catches a chain the CI scenario can only stand in for.
-
----
 
 - **`3.5.0-DEV32` — an end-to-end scenario for package PGO (`build --pgo`).** `docs/guides/pgo.md`
   documents an instrumented build, a training run and a rebuild with the profile; the e2e tier runs

@@ -4392,6 +4392,17 @@ hours-long build, as `bench toolchain` itself has), test the boundary at the nar
 still crosses it, as the live tier tests the bench's stock fetch without the bench. The pull
 request names the tier, or says why only unit tests apply.
 
+The toolchain-to-kernel chain is the case the e2e tier can only stand in for:
+`96-toolchain-kernel-handoff` hands a registered clang to `run kernel`, but whether the kernel is
+compiled by the toolchain sysforge just built, and recorded that way, shows only after a real
+build (`3.5.0-DEV26`). `tools/toolchain-kernel-provenance.sh` (`make release-provenance`, stage
+4c of the checklist, minor and major releases) runs `run toolchain` then `run kernel` on the
+workstation and checks provenance, never speed: the kernel's `.comment` names the clang version
+the toolchain stage recorded, the kernel record carries the expected `toolchain_variant`, and
+`update --dry-run --json` shows no toolchain drift for it, then shows drift once the stock LLVM
+suite is swapped in. An `EXIT` trap puts the sysforge suite back with `run toolchain
+--install-only` whether the checks pass or not.
+
 **CI** (`.github/workflows/ci.yml`, `3.4.0-DEV1`) runs every `pre-release` gate on each pull request (a newer push to
 it cancels the superseded run) and on each push to `main`, in a fresh `archlinux:base-devel` container, as an unprivileged user, with only the
 core dev tier (`make dev-deps-core`) installed. Its job is
