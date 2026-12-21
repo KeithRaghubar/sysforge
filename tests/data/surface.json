@@ -249,6 +249,13 @@
    },
    "positionals": {}
   },
+  "graphics drivers": {
+   "flags": {
+    "--json": null,
+    "--state-dir": null
+   },
+   "positionals": {}
+  },
   "graphics list": {
    "flags": {
     "--json": null,
@@ -909,6 +916,24 @@
    "kind",
    "schema",
    "scope"
+  ],
+  "graphics-drivers": [
+   "filter_drivers",
+   "gallium",
+   "gallium.baseline",
+   "gallium.drivers",
+   "gallium.source",
+   "installed",
+   "installed[].gallium",
+   "installed[].pkgbase",
+   "installed[].version",
+   "installed[].vulkan",
+   "kind",
+   "schema",
+   "vulkan",
+   "vulkan.baseline",
+   "vulkan.drivers",
+   "vulkan.source"
   ],
   "graphics-list": [
    "kind",

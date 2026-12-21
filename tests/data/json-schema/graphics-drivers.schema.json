@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sysforge/graphics-drivers.schema.json",
+  "title": "sysforge graphics drivers --json (schema 1)",
+  "type": "object",
+  "required": [
+    "schema",
+    "kind",
+    "filter_drivers",
+    "gallium",
+    "vulkan",
+    "installed"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": 1
+    },
+    "kind": {
+      "const": "graphics-drivers"
+    },
+    "filter_drivers": {
+      "type": "boolean"
+    },
+    "gallium": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "drivers",
+        "source",
+        "baseline"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "drivers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "source": {
+          "enum": [
+            "override",
+            "hardware profile",
+            "detected"
+          ]
+        },
+        "baseline": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "vulkan": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "drivers",
+        "source",
+        "baseline"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "drivers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "source": {
+          "enum": [
+            "override",
+            "hardware profile",
+            "detected"
+          ]
+        },
+        "baseline": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "installed": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "pkgbase",
+          "version",
+          "gallium",
+          "vulkan"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "pkgbase": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "gallium": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "vulkan": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

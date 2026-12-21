@@ -28,6 +28,8 @@ sysforge graphics list </dev/null
 json_report 0 sysforge graphics list --json </dev/null
 expect_exit_in "0 1" sysforge graphics check --findings-only </dev/null
 json_report "0 1" sysforge graphics check --json </dev/null
+output_has "mesa driver filtering is" sysforge graphics drivers </dev/null
+json_report 0 sysforge graphics drivers --json </dev/null
 
 step "env and fetch"
 sysforge env </dev/null >/dev/null

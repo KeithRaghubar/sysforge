@@ -68,6 +68,7 @@ sysforge graphics                       # list them: version, built by SysForge 
 sysforge graphics list --source-built   # only the ones SysForge built
 sysforge graphics check                 # graphics checks plus each graphics package's linkage
 sysforge graphics check --perf          # ... and the advisory graphics-performance checks
+sysforge graphics drivers               # mesa drivers the next build keeps ([mesa] filter_drivers)
 sysforge graphics revert-to-stock       # every source-built graphics package back to the repo
 ```
 
@@ -87,7 +88,7 @@ a failure changes nothing, set this in `sysforge.toml`:
 transaction = "single"
 ```
 
-For scripts, status bars and timers, `state list`, `graphics list`, `graphics check`, `doctor` and
+For scripts, status bars and timers, `state list`, `graphics list`, `graphics check`, `graphics drivers`, `doctor` and
 `update --dry-run` take `--json`:
 stdout then carries one JSON document with a top-level `"schema"` version and nothing else.
 Fields may be added in a minor release; a renamed or removed field bumps `"schema"`.

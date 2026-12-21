@@ -529,6 +529,7 @@ _sysforge_graphics() {
       case $words[1] in
         list)            _sysforge_graphics_list   ;;
         check)           _sysforge_graphics_check  ;;
+        drivers)         _sysforge_graphics_drivers ;;
         revert-to-stock) _sysforge_graphics_revert_to_stock ;;
       esac
       ;;
@@ -539,6 +540,7 @@ _sysforge_graphics_subcommands() {
   local subcommands=(
     'list:list installed graphics packages and their roles'
     'check:graphics checks plus the linkage of every graphics package'
+    'drivers:mesa drivers the next build keeps, vs the installed one'
     'revert-to-stock:revert every source-built graphics package to stock'
   )
   _describe 'subcommand' subcommands
@@ -556,6 +558,12 @@ _sysforge_graphics_check() {
     '--perf[also run the advisory graphics-performance checks]' \
     '--findings-only[suppress clean lines; print only findings]' \
     '--json[print one JSON document on stdout instead of the report]'
+}
+
+_sysforge_graphics_drivers() {
+  _arguments \
+    '--json[print one JSON document on stdout instead of the report]' \
+    '--state-dir[override state directory]:dir:_directories'
 }
 
 _sysforge_graphics_revert_to_stock() {

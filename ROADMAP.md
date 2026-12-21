@@ -120,7 +120,6 @@ canonical ordering.
 | `3.5.0-DEV33` | an end-to-end scenario for unattended runs | low | small | patch |
 | `3.5.0-DEV34` | an end-to-end scenario for the --frozen and --thaw flags | low | small | patch |
 | `4.0.1-DEV3` | make vm-fetch-iso downloads the current Arch installer ISO into the VM directory | low | small | patch |
-| `4.1.0-F3` | sysforge graphics drivers shows the mesa driver selection | low | small | minor |
 | `3.5.0-DEV26` | a release-time run of the real toolchain → kernel chain on real hardware | low | medium | patch |
 | `3.5.0-DEV32` | an end-to-end scenario for package PGO (build --pgo) | low | medium | patch |
 | `4.0.1-DEV5` | the VM boots with a chosen CPU model and disk bus, so the smoke and e2e runs cover CPUs and storage other than the host's | low | medium | patch |
@@ -169,21 +168,6 @@ canonical ordering.
   Closes `4.0.0-B20`, whose code goes with it.
   *Priority: low · Effort: large · Bump: major* — it removes config keys and flags, so it can only
   ship in 5.0.0.
-
----
-
-- **`4.1.0-F3` — `sysforge graphics drivers` shows the mesa driver selection.** With `[mesa]
-  filter_drivers` on, the gallium and Vulkan drivers a mesa build keeps are resolved only inside
-  that build (`mesa_drivers.resolve_or_detect_mesa_drivers`, called by `build_inputs` and the
-  PKGBUILD patch) and recorded as the `mesa_gallium`/`mesa_vulkan` build inputs; no command shows
-  what the next build would keep, or whether the installed mesa was built with the same set. Add a
-  read-only `graphics drivers` sub-verb (beside `list`, `check` and `revert-to-stock`, `4.1.0-F2`)
-  that prints both lists, whether they come from a `[mesa]` override or from the GPUs detected,
-  the software baseline (`_ensure_mesa_software_baseline`) marked as always kept, and, when the
-  installed mesa is source-built, the recorded lists beside them with any difference named. With
-  filtering off it says so and that every driver is built. `--json` like `graphics list`.
-  *Priority: low · Effort: small · Bump: minor* — a view of a decision sysforge already makes,
-  useful mainly when choosing whether to turn filtering on; nothing breaks without it.
 
 ---
 

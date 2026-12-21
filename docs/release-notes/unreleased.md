@@ -41,6 +41,10 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
+- **`4.1.0-F3` — `sysforge graphics drivers` shows which mesa drivers the next build keeps.** **Before:** with `[mesa] filter_drivers` on, the gallium and Vulkan drivers a mesa build keeps were decided inside the build, and no command showed what the next build would keep or whether the installed mesa had the same set. **Now:** `sysforge graphics drivers` prints both lists and where each comes from (a `[mesa]` override, the GPUs the hardware stage recorded, or the GPUs detected now), with the software drivers that are always kept marked. For each source-built mesa it also prints the lists that build was made with, and which drivers the next build adds or drops. With filtering off it says that every driver is built. `--json` prints one document with `schema`, `kind` (`graphics-drivers`), `filter_drivers`, `gallium` and `vulkan` (each `null` with filtering off, else carrying `drivers`, `source` and `baseline`) and `installed`, one entry per source-built mesa with its `pkgbase`, `version` and recorded `gallium` and `vulkan` lists. Surface: new sub-command `graphics drivers` with `--json` and `--state-dir`.
+
+---
+
 - **`4.1.0-F4` — reverts can run as one pacman transaction.** **Before:** `revert-to-stock` and `graphics revert-to-stock` ran one `pacman -S` per package and stopped at the first failure, leaving the packages before it reverted. **Now:** that is still the default, and `sysforge.toml` has a new `[revert]` section whose `transaction` key chooses it: `"per-package"` (the default) or `"single"`, which reverts every package in one `pacman -S`, so a failure changes nothing. A kernel build that sysforge renamed still reverts on its own, after the others. Without the section, reverts stay per-package.
 
 ---

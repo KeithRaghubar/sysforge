@@ -249,7 +249,7 @@ Used by: \fBbuild\fR, \fBupdate\fR.\&
 \fB\-\-state\-dir\fR \fIDIR\fR
 .RS 4
 Override state directory.\&
-Used by: \fBbuild\fR, \fBupdate\fR, \fBstate list\fR, \fBstate repair\fR, \fBstate failed\fR, \fBstate forget\fR, \fBgraphics list\fR, \fBgraphics revert\-to\-stock\fR, \fBrun pipeline\fR, \fBrun hardware\fR, \fBrun reconfigure\fR, \fBrun toolchain\fR, \fBrun packages\fR, \fBrun kernel\fR, \fBrevert\-to\-stock\fR, \fBuninstall\fR, \fBself\-uninstall\fR.\&
+Used by: \fBbuild\fR, \fBupdate\fR, \fBstate list\fR, \fBstate repair\fR, \fBstate failed\fR, \fBstate forget\fR, \fBgraphics list\fR, \fBgraphics drivers\fR, \fBgraphics revert\-to\-stock\fR, \fBrun pipeline\fR, \fBrun hardware\fR, \fBrun reconfigure\fR, \fBrun toolchain\fR, \fBrun packages\fR, \fBrun kernel\fR, \fBrevert\-to\-stock\fR, \fBuninstall\fR, \fBself\-uninstall\fR.\&
 .PP
 .RE
 \fB\-\-yes\fR
@@ -978,6 +978,19 @@ Print only warnings and errors; a clean check shows its header alone.\&
 Print one doctor JSON document (schema 1, scope "graphics") on stdout instead of the report.\& The exit code is unchanged.\&
 .PP
 .RE
+.SS graphics drivers
+.PP
+\fBsysforge graphics drivers\fR [\fIOPTIONS\fR]
+.PP
+Show the gallium and Vulkan drivers the next mesa build keeps under [mesa] filter_drivers, where each list comes from, and how the installed source\-built mesa'\&s drivers differ.\&
+.PP
+\fB\-\-json\fR
+.RS 4
+Print one JSON document (schema 1) on stdout instead of the report: whether filtering is on, each axis'\&s drivers, source and software baseline, and the installed builds'\& recorded lists.\&
+.PP
+.RE
+\fBShared options:\fR \fB\-\-state\-dir\fR (see SHARED OPTIONS)
+.PP
 .SS graphics revert\-to\-stock
 .PP
 \fBsysforge graphics revert\-to\-stock\fR [\fIOPTIONS\fR]

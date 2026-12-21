@@ -384,7 +384,7 @@ _sysforge_bench() {
 _sysforge_graphics() {
     _sysforge_flag_arg && return
     if [[ -z $subverb ]]; then
-        COMPREPLY=( $(compgen -W "list check revert-to-stock" -- "$cur") )
+        COMPREPLY=( $(compgen -W "list check drivers revert-to-stock" -- "$cur") )
         return
     fi
     case "$subverb" in
@@ -393,6 +393,9 @@ _sysforge_graphics() {
             ;;
         check)
             [[ $cur == -* ]] && COMPREPLY=( $(compgen -W "--perf --findings-only --json" -- "$cur") )
+            ;;
+        drivers)
+            [[ $cur == -* ]] && COMPREPLY=( $(compgen -W "--json --state-dir" -- "$cur") )
             ;;
         revert-to-stock)
             [[ $cur == -* ]] && COMPREPLY=( $(compgen -W "--yes --dry-run --state-dir" -- "$cur") )
@@ -537,7 +540,7 @@ _sysforge_help() {
         packages) subs="list add add-group remove" ;;
         run)      subs="pipeline hardware reconfigure toolchain packages kernel" ;;
         state)    subs="list repair orphans profiles boot-entries failed forget" ;;
-        graphics) subs="list check revert-to-stock" ;;
+        graphics) subs="list check drivers revert-to-stock" ;;
         bench)    subs="toolchain package" ;;
     esac
     COMPREPLY=( $(compgen -W "$subs" -- "$cur") )
