@@ -17,6 +17,11 @@ sysforge revert-to-stock tree --dry-run </dev/null
 assert_built_here tree
 assert_recorded tree
 
+step "graphics revert-to-stock leaves a package without a graphics role alone"
+sysforge graphics revert-to-stock --yes </dev/null
+assert_built_here tree
+assert_recorded tree
+
 step "revert installs the repo's tree"
 sysforge revert-to-stock tree --yes </dev/null
 assert_installed tree
