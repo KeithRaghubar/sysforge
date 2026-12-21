@@ -1787,3 +1787,67 @@ def test_collect_builddeps_keeps_a_name_whose_version_is_unresolved(tmp_path):
         "makedepends_x86_64=(\"llvm-pgo-data>=${pkgver%%.*}\" "
         "\"llvm-pgo-data<$((${pkgver%%.*} + 1))\")\n")
     assert collect_builddeps([pb]) == ["cmake", "llvm-pgo-data"]
+
+
+# ---------------------------------------------------------------------------
+# sysupgrade_preview (4.1.0-F5)
+# ---------------------------------------------------------------------------
+
+class TestSysupgradePreview:
+
+    def _run(self, monkeypatch, tmp_path, *, sy_rc=0, up_rc=0, up_out=""):
+        monkeypatch.setattr(pacman, "_sysupgrade_preview_db", lambda: tmp_path / "side-db")
+        local = tmp_path / "local-db"
+        local.mkdir()
+        monkeypatch.setattr(pacman, "_LOCAL_DB_ROOT", local)
+        calls = []
+
+        def capture(argv, **kw):
+            calls.append(argv)
+            if "-Sy" in argv:
+                return SimpleNamespace(returncode=sy_rc, stdout="", stderr="")
+            return SimpleNamespace(returncode=up_rc, stdout=up_out, stderr="")
+
+        monkeypatch.setattr(pacman.run, "capture", capture)
+        return pacman.sysupgrade_preview(), calls
+
+    def test_names_come_from_a_side_db_never_the_live_one(self, monkeypatch, tmp_path):
+        names, calls = self._run(monkeypatch, tmp_path,
+                                 up_out="libfoo\napp\n :: warning\nother\n")
+        assert names == ["libfoo", "app", "other"]
+        sy, up = calls
+        assert sy[:3] == ["fakeroot", "--", "pacman"]
+        for argv in (sy, up):
+            db = argv[argv.index("--dbpath") + 1]
+            assert db.startswith(str(tmp_path)) and "/var/lib/pacman" not in db
+        assert (Path(sy[sy.index("--dbpath") + 1]) / "local").is_symlink()
+        assert "--print-format" in up and "-Sup" in up
+
+    def test_a_failed_refresh_is_no_preview(self, monkeypatch, tmp_path):
+        names, _ = self._run(monkeypatch, tmp_path, sy_rc=1)
+        assert names is None
+
+    def test_a_failed_resolution_is_no_preview(self, monkeypatch, tmp_path):
+        names, _ = self._run(monkeypatch, tmp_path, up_rc=1)
+        assert names is None
+
+    def test_nothing_to_do_is_an_empty_list(self, monkeypatch, tmp_path):
+        names, _ = self._run(monkeypatch, tmp_path, up_out=" there is nothing to do\n")
+        assert names == []
+
+    def test_a_side_db_that_is_a_symlink_is_refused(self, monkeypatch, tmp_path):
+        """A planted symlink (or someone else's dir) must not feed the preview."""
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        db = tmp_path / "side-db"
+        db.symlink_to(elsewhere)
+        monkeypatch.setattr(pacman, "_sysupgrade_preview_db", lambda: db)
+        monkeypatch.setattr(pacman.run, "capture", lambda *a, **k: pytest.fail("ran pacman"))
+        assert pacman.sysupgrade_preview() is None
+
+    def test_the_side_db_is_private(self, monkeypatch, tmp_path):
+        db = tmp_path / "side-db"
+        db.mkdir(mode=0o755)
+        db.chmod(0o755)
+        self._run(monkeypatch, tmp_path, up_out="")
+        assert db.stat().st_mode & 0o777 == 0o700

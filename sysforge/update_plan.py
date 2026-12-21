@@ -86,7 +86,7 @@ def _pair(r) -> str:
 
 
 def build_plan(*, to_build, pending_pacman_upgrade, sysupgrade_pending, promoted,
-               review_marks, sandbox_marks, posture) -> Plan:
+               review_marks, sandbox_marks, posture, sysupgrade_deferred=None) -> Plan:
     rows: list[PlanRow] = []
     for r in to_build:
         detail = promoted.get(r.pkgbase) or _pair(r)
@@ -96,9 +96,13 @@ def build_plan(*, to_build, pending_pacman_upgrade, sysupgrade_pending, promoted
     for r in pending_pacman_upgrade:
         rows.append(PlanRow("upgrade", r.pkgbase, _pair(r)))
     if sysupgrade_pending:
-        # No count: before -Sy the local sync databases are stale.
+        # No count: before -Sy the local sync databases are stale. A pending
+        # upgrade in a real run is one the early phase left for the end
+        # (4.1.0-F5); in a dry run it says where it would run.
+        when = (f"after the builds: {sysupgrade_deferred}" if sysupgrade_deferred
+                else "before the builds")
         rows.append(PlanRow("sysupgrade", "pacman -Syu",
-                            "repo packages; pacman lists them as it runs"))
+                            f"repo packages, {when}; pacman lists them as it runs"))
     return Plan(posture=posture, rows=tuple(rows))
 
 

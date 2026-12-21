@@ -1479,6 +1479,76 @@ def is_installed_repo_pkgbase(pkgbase: str) -> bool:
 CHECKUPDATES_UNAVAILABLE = None
 
 
+def _sysupgrade_preview_db() -> Path:
+    """The side copy of the sync DBs the upgrade preview refreshes (never the
+    live sync DB): in the user's own cache dir, not a shared temp dir, where
+    another local user could plant a directory or symlink in its place and
+    forge the preview."""
+    from sysforge.primitives.paths import USER_CACHE_DIR
+    return USER_CACHE_DIR / "sysupgrade-db"
+
+
+def _private_dir(path: Path) -> bool:
+    """Create *path* mode 0700, or accept it if it is a real directory this
+    user owns; tighten its mode. False for a symlink or someone else's."""
+    import stat
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    import contextlib
+    with contextlib.suppress(FileExistsError):
+        path.mkdir(mode=0o700)
+    st = path.lstat()
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+        return False
+    if st.st_mode & 0o077:
+        path.chmod(0o700)
+    return True
+
+
+def sysupgrade_preview(timeout: float = 120.0) -> list[str] | None:
+    """The packages ``pacman -Syu`` would install or upgrade now (4.1.0-F5).
+
+    Refreshes a side copy of the sync DBs (``fakeroot pacman -Sy --dbpath``, as
+    ``checkupdates`` does, so the live sync DB is untouched and nothing is
+    partially upgraded) and asks ``pacman -Sup`` for the transaction. Unlike
+    ``checkupdates``, which drops ``[ignored]`` lines, this is pacman's own
+    resolution: an ``IgnoreGroup`` member a newer repo package depends on is
+    pulled into the transaction, and it is listed here.
+
+    ``None`` when the preview could not be made (no fakeroot, a refresh or
+    resolution error, a timeout): the caller must not assume an empty upgrade.
+    """
+    db = _sysupgrade_preview_db()
+    try:
+        if not _private_dir(db):
+            _log.warn(f"sysupgrade preview: {db} is not a directory this user owns; "
+                      "not using it")
+            return None
+        (db / "db.lck").unlink(missing_ok=True)  # ours: a killed run left it
+        local = db / "local"
+        if local.is_symlink() and local.readlink() != _LOCAL_DB_ROOT:
+            local.unlink()
+        if not local.is_symlink():
+            local.symlink_to(_LOCAL_DB_ROOT)
+    except OSError as e:
+        _log.debug(f"sysupgrade preview: side DB unusable: {e}")
+        return None
+    side = ["--dbpath", str(db), "--logfile", "/dev/null"]
+    try:
+        sy = run.capture(["fakeroot", "--", "pacman", "-Sy", "--disable-sandbox-filesystem",
+                          *side], timeout=timeout)
+        if sy is None or sy.returncode != 0:
+            _log.debug(f"sysupgrade preview: refresh failed: {sy and sy.stderr.strip()}")
+            return None
+        up = run.capture(["pacman", "-Sup", *side, "--print-format", "%n"], timeout=timeout)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        _log.debug(f"sysupgrade preview: {e}")
+        return None
+    if up is None or up.returncode != 0:
+        _log.debug(f"sysupgrade preview: resolution failed: {up and up.stderr.strip()}")
+        return None
+    return [ln.strip() for ln in up.stdout.splitlines() if _PKGNAME_RE.fullmatch(ln.strip())]
+
+
 def checkupdates_map(timeout: float = 60.0) -> dict[str, str] | None:
     """Run ``checkupdates`` once and return ``{pkgname: new_version}``.
 

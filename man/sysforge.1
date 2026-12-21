@@ -455,17 +455,17 @@ Skip the PKGBUILD review gate entirely.\& Also configurable via [build] review =
 .RE
 \fB\-\-sysupgrade\fR
 .RS 4
-Finish the run with a single `pacman \-Syu` system upgrade, after source\-built artifacts are installed (they stay protected by the `IgnoreGroup = sf\-build` line `sysforge setup` adds).\& Independent of repo_mode: no extra packages enter the version\-check walk.\& Also settable via [build] system_upgrade = true in packages.\&toml.\&
+Run a single `pacman \-Syu` system upgrade before anything is built, so the builds compile and link against the upgraded system.\& When the upgrade would replace a package sysforge builds (a repo package needs a newer one), it runs after the builds instead.\& Independent of repo_mode: no extra packages enter the version\-check walk.\& Also settable via [build] system_upgrade = true in packages.\&toml.\&
 .PP
 .RE
 \fB\-\-no\-sysupgrade\fR
 .RS 4
-Skip the trailing system upgrade even when [build] system_upgrade = true is set in packages.\&toml.\&
+Skip the system upgrade even when [build] system_upgrade = true is set in packages.\&toml.\&
 .PP
 .RE
 \fB\-\-no\-sysupgrade\-report\fR
 .RS 4
-Skip the version\-change report for the trailing system upgrade.\& The report is on by default and applies only to the \-\-sysupgrade / [build] system_upgrade route (the classified pacman\-class list already itemizes itself); it snapshots the local package DB either side of the transaction and prints one `pkg: old \-> new` line per change, capped at the default verbosity and printed in full under \-v.\&
+Skip the version\-change report for the system upgrade.\& The report is on by default and applies only to the \-\-sysupgrade / [build] system_upgrade route (the classified pacman\-class list already itemizes itself); it snapshots the local package DB either side of the transaction and prints one `pkg: old \-> new` line per change, capped at the default verbosity and printed in full under \-v.\&
 .PP
 .RE
 \fB\-\-no\-toolchain\-preflight\fR

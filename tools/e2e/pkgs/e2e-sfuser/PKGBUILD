@@ -1,0 +1,15 @@
+# A program that needs a given version of e2e-sfapp (4.1.0-F5). The sysupgrade
+# scenario publishes a version that needs a newer e2e-sfapp than the one
+# installed, the way a repo package pins a library sysforge builds from source.
+pkgname=e2e-sfuser
+_needs=1.0
+pkgver=1.0
+pkgrel=1
+pkgdesc="sysforge end-to-end test package depending on e2e-sfapp"
+arch=('any')
+license=('MIT')
+depends=("e2e-sfapp>=$_needs")
+
+package() {
+    install -dm755 "$pkgdir/usr/share/e2e-sfuser"
+}

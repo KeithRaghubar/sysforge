@@ -57,6 +57,7 @@ running `make e2e`.
 | `60-revert-to-stock` | a source-built repo package replaced by the stock one, its record dropped |
 | `70-config` | `config check`, `clean` and `reset`, and `setup --preset` undone by `config reset` |
 | `65-external-install` | a source-built package reinstalled with `pacman -S` is demoted by `update`, not rebuilt; a toolchain package changed outside sysforge leaves one reminder |
+| `67-sysupgrade-order` | `update --sysupgrade` upgrades a repo library before it builds the program that links it; a repo package needing a newer version of a sysforge build waits for the run's own build instead of taking the repo's |
 | `75-config-merge` | a `.sfnew` beside an edited config merged by the `[ui] merge` tool, the user's edit kept, the `.sfnew` removed |
 | `80-inspect` | the read-only commands (`state` reports, `doctor`, `env`, `fetch`) change nothing |
 | `85-artifacts` | a user script discovered, adopted, reviewed, edited, deployed and removed |

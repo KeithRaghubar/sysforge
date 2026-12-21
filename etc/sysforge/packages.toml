@@ -80,13 +80,13 @@
 #   pacman-class packages are reported as SKIPPED_NO_CHECKUPDATES.
 #repo_mode = "pacman"
 #
-# system_upgrade — false (default) | true — finish every `sysforge update`
-#   run with a single `sudo pacman -Syu`. Independent of repo_mode: no extra
-#   packages enter the version-check walk and no `checkupdates` probe runs —
-#   pacman resolves the transaction itself. It fires after the source-built
-#   artifacts are installed, so the `IgnoreGroup = sf-build` line from
-#   `sysforge setup` protects them. --sysupgrade / --no-sysupgrade override
-#   per run.
+# system_upgrade — false (default) | true — start every `sysforge update`
+#   run with a single `sudo pacman -Syu`, so the builds compile and link
+#   against the upgraded system. Independent of repo_mode: no extra packages
+#   enter the version-check walk — pacman resolves the transaction itself.
+#   When it would replace a package sysforge builds (a repo package needs a
+#   newer version of it), it runs after the builds instead, once the run's
+#   own build is installed. --sysupgrade / --no-sysupgrade override per run.
 #system_upgrade = false
 #
 # review — PKGBUILD review gate, run before building a package whose source

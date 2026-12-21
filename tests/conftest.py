@@ -966,6 +966,15 @@ def update_scenario(fake_run, state_dir, tmp_path, monkeypatch):
     # non-deterministically pick up the developer machine's actual PKGDEST.
     monkeypatch.setattr(
         "sysforge.primitives.config.parse_system_makepkg_conf", lambda: {})
+    # 4.1.0-F5: the early system upgrade previews the transaction first. By
+    # default the preview is unavailable, so a --sysupgrade run takes the
+    # trailing -Syu the older tests describe; set_preview() drives the early
+    # path (a list of package names, [] for nothing to upgrade).
+    preview_holder: dict = {"names": None, "group": set()}
+    monkeypatch.setattr("sysforge.primitives.pacman.sysupgrade_preview",
+                        lambda timeout=120.0: preview_holder["names"])
+    monkeypatch.setattr("sysforge.primitives.pacman.get_group_members",
+                        lambda group, root=None: set(preview_holder["group"]))
 
     class _Scenario:
         def __init__(self):
@@ -977,6 +986,12 @@ def update_scenario(fake_run, state_dir, tmp_path, monkeypatch):
             self.exit_code: int | None = None  # set by run() (3.0.0-B4)
             self._build_cfg = {}
             self._overrides = []
+
+        def set_preview(self, names, sf_build=()):
+            """What ``pacman -Syu`` would change (4.1.0-F5), and the installed
+            ``sf-build`` members."""
+            preview_holder["names"] = list(names) if names is not None else None
+            preview_holder["group"] = set(sf_build)
 
         def add_pkg(self, pkgbase, body):
             d = src_root / pkgbase
@@ -1036,6 +1051,10 @@ def update_scenario(fake_run, state_dir, tmp_path, monkeypatch):
                 raise AlreadyBuilt(pkgbuild)
 
             build_behaviors[pkgbase] = _raise
+
+        def on_build(self, pkgbase, fn):
+            """Run ``fn()`` when the faked build of ``pkgbase`` starts."""
+            build_behaviors[pkgbase] = fn
 
         def build_produces(self, pkgbase, artifacts, *, in_dir=None):
             """Make the faked build emit ``artifacts`` ({filename: pkgname}) on

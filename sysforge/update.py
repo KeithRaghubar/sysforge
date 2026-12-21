@@ -850,6 +850,16 @@ class UpdateRun:
     overrides_by_name: dict[str, dict] = field(default_factory=dict)
     review_policy: ReviewPolicy = field(default_factory=ReviewPolicy)
     system_upgrade: bool = False
+    # Phase 0.5: the system upgrade, run before anything is built (4.1.0-F5).
+    # ``sysupgrade_early`` is True once it ran (whatever its exit); False
+    # leaves the upgrade to the trailing Phase 6.5 -Syu, as before.
+    sysupgrade_early: bool = False
+    sysupgrade_early_failed: bool = False
+    sysupgrade_early_changes: dict = field(default_factory=dict)
+    # What it changed, for the mesa smoke trigger; None when unknown.
+    sysupgrade_early_changed: set[str] | None = field(default_factory=set)
+    # Why it was left for the end, for the plan; None when it was not.
+    sysupgrade_deferred: str | None = None
     # Phase 1-2: package set and source sync
     stage_owned_packages: Any = None
     unrecorded_names: set[str] = field(default_factory=set)
@@ -917,35 +927,7 @@ def _phase_init(run: UpdateRun) -> int | None:
     # so this run doesn't rebuild it from source and undo the user's switch.
     _reconcile_external_demotions(run.bs, read_only=_read_only_run(run.args))
 
-    # Active toolchain variant — stamped onto every rebuild via BuildOptions
-    # and used below to surface drift between installed packages' recorded
-    # variant and what's active now. ``"system"`` means the toolchain stage
-    # has never run on this state dir; treat as a benign no-op (no stamp).
-    _pstate = PipelineState(run.state_dir)
-    run.active_variant = get_toolchain_variant(_pstate)
-    # Companion to active_variant (Q9): identity of the active toolchain's
-    # compiler, computed once. Stamped onto every rebuild below and compared
-    # against each package's recorded fingerprint to catch a same-variant
-    # toolchain rebuild (fresh codegen, unchanged soname). None when variant is
-    # "system" (no toolchain stage run — nothing to compare).
-    run.active_fingerprint = get_toolchain_fingerprint(_pstate)
-
-    # Superset sync: build_state.toml carries an entry for every installed
-    # package (pacman-mode marker for those sysforge didn't build), so that
-    # every `pacman -Q` name has a known state and zombie entries left by
-    # prior parser runs (e.g. literal ``$_pkgname`` keys) are pruned.
-    run.all_installed = get_all_installed_packages()
-    try:
-        sync_result = run.bs.sync_with_installed(run.all_installed)
-    except OSError as e:
-        _log.warn(f"build_state sync failed: {e}")
-    else:
-        added, removed = sync_result
-        # A preview never rewrites build_state (3.5.0-B97); the in-memory
-        # sync still feeds its plan.
-        if (added or removed) and not _read_only_run(run.args):
-            run.bs.save()
-            _log.info(f"build_state sync: +{added} pacman-mode, -{removed} stale")
+    _read_installed_state(run)
 
     # Unified log — always on, always truncate.
     run.unified_log_active = not getattr(run.args, "dry_run", False)
@@ -986,6 +968,155 @@ def _phase_init(run: UpdateRun) -> int | None:
     else:
         run.system_upgrade = resolve_flag_default(
             run.args, "sysupgrade", run.build_cfg, "system_upgrade")
+
+
+
+def _run_syu(run: UpdateRun, *, noconfirm: bool
+             ) -> tuple[int, dict | None, set[str] | None]:
+    """One ``pacman -Syu``: its exit code, what it changed (name → (old, new))
+    and the changed names, both ``None`` when the local-DB snapshot failed.
+
+    The before/after snapshot (3.0.0-F5) is reporting-only and best-effort: a
+    failed probe never fails an otherwise-successful upgrade. It feeds the
+    flag route's change report and the mesa smoke trigger (3.2.0-F10).
+    """
+    # 3.4.0-B1: unattended like the rest of update — pacman's defaults answer
+    # its prompts (a package conflict defaults to No and aborts the
+    # transaction). --interactive hands the questions to the operator.
+    cmd = privileged_argv(["pacman", "-Syu"])
+    if noconfirm:
+        cmd.append("--noconfirm")
+    before: dict[str, str] | None = None
+    try:
+        before = get_all_installed_packages()
+    except Exception:  # noqa: BLE001 — reporting only, never fatal
+        _log.debug("system-upgrade report: pre-transaction snapshot failed")
+    import subprocess as _subprocess
+    with run.timer.phase("pacman -Syu"):
+        rc = _subprocess.run(cmd, preexec_fn=lift_for_child).returncode  # noqa: TID251 — pacman -Syu is interactive and owns the TTY
+    changes = None
+    if before is not None:
+        try:
+            changes = diff_installed(before, get_all_installed_packages())
+            _log.debug(f"system-upgrade report: {len(changes)} package(s) changed")
+        except Exception:  # noqa: BLE001 — reporting only, never fatal
+            _log.debug("system-upgrade report: post-transaction snapshot failed")
+    return rc, changes, (set(changes) if changes is not None else None)
+
+
+def _phase_sysupgrade(run: UpdateRun) -> int | None:
+    """Phase 0.5: the system upgrade, before anything is built (4.1.0-F5).
+
+    Run last, it left every build of the run compiled and linked against the
+    repo state it was about to replace: a toolchain bump stamped them all with
+    the old compiler (reported as drift by the next run), a soname bump left
+    them linked against the removed library. Run first, the LLVM pre-flight,
+    the drift and version checks and the plan all see the upgraded system,
+    and the identity is re-read before any build is stamped.
+
+    It stays at the end when it would touch a package sysforge builds (an
+    ``IgnoreGroup = sf-build`` member that a newer repo package depends on):
+    pacman pulls such a package into the transaction even under IgnoreGroup,
+    and ``--noconfirm`` takes the stock build over the source-built one.
+    After the builds, the run's own newer build satisfies the dependency
+    instead. It also stays at the end when the transaction cannot be
+    previewed. Nothing runs for ``--dry-run``, ``--offline`` or a report.
+
+    At a terminal that confirms the plan (3.1.0-F4), this asks first, since
+    the upgrade now happens before the plan is shown; declining changes
+    nothing. ``--interactive`` leaves the questions to pacman, as before.
+    """
+    if not run.system_upgrade or run.offline or _read_only_run(run.args):
+        return None
+    _ui_progress.phase("previewing the system upgrade")
+    from sysforge.primitives import pacman as _pacman
+    preview = _pacman.sysupgrade_preview()
+    if preview is None:
+        _log.warn("system upgrade: could not preview the transaction; it runs "
+                  "after the builds instead")
+        run.sysupgrade_deferred = "no preview of the transaction"
+        return None
+    if not preview:
+        _log.info("system upgrade: nothing to upgrade")
+        run.sysupgrade_early = True
+        return None
+    touched = sorted(set(preview) & _pacman.get_group_members(_pacman.IGNORE_GROUP))
+    if touched:
+        _log.warn(
+            f"system upgrade: it would replace {', '.join(touched)}, which sysforge "
+            f"builds ({_pacman.IGNORE_GROUP}), with the repo build; it runs after "
+            "the builds instead, so this run's own build satisfies what needs it")
+        run.sysupgrade_deferred = f"it would replace {', '.join(touched)} (sysforge builds)"
+        return None
+    interactive = getattr(run.args, "interactive", False)
+    if not interactive and _asks_before_changes(run):
+        _ui_progress.phase(None)
+        more = f", +{len(preview) - 8} more" if len(preview) > 8 else ""
+        shown = ", ".join(preview[:8]) + more
+        _log.ui(f":: The system upgrade runs first: {len(preview)} package(s) ({shown}).")
+        answer = prompt_choice(":: Upgrade the system now? [Y/n] ", ("y", "yes", "n", "no"),
+                               default="y", eof_default="n")
+        if answer not in ("y", "yes"):
+            print("[SYSFORGE] Nothing changed.")
+            _emit_timings(run.timer, run.args)
+            return 0
+    _ui_progress.phase(None)
+    _log.info(f"Running pacman -Syu before the builds ({len(preview)} package(s))")
+    with contextlib.ExitStack() as credentials:
+        _hold_credentials(credentials)
+        rc, changes, changed = _run_syu(run, noconfirm=not interactive)
+    run.sysupgrade_early = True
+    run.sysupgrade_early_changes = changes or {}
+    run.sysupgrade_early_changed = changed
+    if rc != 0:
+        _log.error(f"pacman -Syu exited {rc}; building against the system as it is")
+        run.sysupgrade_early_failed = True
+        return None
+    _reconcile_external_demotions(run.bs, read_only=False)
+    _read_installed_state(run)
+    return None
+
+
+def _asks_before_changes(run: UpdateRun) -> bool:
+    """Whether this run confirms before changing anything (3.1.0-F4): a
+    terminal, no ``--yes``, ``[build] confirm_plan`` not false."""
+    if getattr(run.args, "yes", False) or run.build_cfg.get("confirm_plan", True) is False:
+        return False
+    return bool(is_interactive() and sys.stdout.isatty())
+
+
+def _read_installed_state(run: UpdateRun) -> None:
+    """The toolchain identity and the installed set, read in Phase 0 and again
+    after an early system upgrade (4.1.0-F5) changed both."""
+    # Active toolchain variant — stamped onto every rebuild via BuildOptions
+    # and used below to surface drift between installed packages' recorded
+    # variant and what's active now. ``"system"`` means the toolchain stage
+    # has never run on this state dir; treat as a benign no-op (no stamp).
+    _pstate = PipelineState(run.state_dir)
+    run.active_variant = get_toolchain_variant(_pstate)
+    # Companion to active_variant (Q9): identity of the active toolchain's
+    # compiler, computed once. Stamped onto every rebuild below and compared
+    # against each package's recorded fingerprint to catch a same-variant
+    # toolchain rebuild (fresh codegen, unchanged soname). None when variant is
+    # "system" (no toolchain stage run — nothing to compare).
+    run.active_fingerprint = get_toolchain_fingerprint(_pstate)
+
+    # Superset sync: build_state.toml carries an entry for every installed
+    # package (pacman-mode marker for those sysforge didn't build), so that
+    # every `pacman -Q` name has a known state and zombie entries left by
+    # prior parser runs (e.g. literal ``$_pkgname`` keys) are pruned.
+    run.all_installed = get_all_installed_packages()
+    try:
+        sync_result = run.bs.sync_with_installed(run.all_installed)
+    except OSError as e:
+        _log.warn(f"build_state sync failed: {e}")
+    else:
+        added, removed = sync_result
+        # A preview never rewrites build_state (3.5.0-B97); the in-memory
+        # sync still feeds its plan.
+        if (added or removed) and not _read_only_run(run.args):
+            run.bs.save()
+            _log.info(f"build_state sync: +{added} pacman-mode, -{removed} stale")
 
 
 def _phase_assemble(run: UpdateRun) -> int | None:
@@ -1538,7 +1669,8 @@ def _build_run_plan(run: UpdateRun) -> update_plan.Plan:
     return update_plan.build_plan(
         to_build=run.to_build, pending_pacman_upgrade=run.pending_pacman_upgrade,
         sysupgrade_pending=run.sysupgrade_pending, promoted=run.promoted,
-        review_marks=review_marks, sandbox_marks=sandbox_marks,
+        sysupgrade_deferred=run.sysupgrade_deferred, review_marks=review_marks,
+        sandbox_marks=sandbox_marks,
         posture=update_plan.posture_line(pol, sandbox, net_policy.get_policy()),
     )
 
@@ -1639,7 +1771,8 @@ def _phase_plan(run: UpdateRun) -> int | None:
     # otherwise-idle run must fall through to Phase 6.5 rather than print
     # "Nothing to rebuild." and exit. Offline runs never dispatch it, so the
     # early exit still applies there.
-    run.sysupgrade_pending = run.system_upgrade and not run.offline
+    run.sysupgrade_pending = (run.system_upgrade and not run.offline
+                              and not run.sysupgrade_early)
 
     run.plan = _build_run_plan(run)
     if getattr(run.args, "dry_run", False):
@@ -1663,10 +1796,10 @@ def _phase_confirm(run: UpdateRun) -> int | None:
     """
     if run.plan is None or run.plan.is_empty():
         return None
-    if getattr(run.args, "yes", False) or run.build_cfg.get("confirm_plan", True) is False:
-        return None
-    if not (is_interactive() and sys.stdout.isatty()):
-        _log.info(f"plan confirmation skipped: {no_prompt_reason()}")
+    if not _asks_before_changes(run):
+        if not (getattr(run.args, "yes", False)
+                or run.build_cfg.get("confirm_plan", True) is False):
+            _log.info(f"plan confirmation skipped: {no_prompt_reason()}")
         return None
     _ui_progress.phase(None)
     for line in update_plan.render_plan(run.plan):
@@ -1684,8 +1817,11 @@ def _phase_build(run: UpdateRun) -> int | None:
     """Phase 5: Build."""
     # A purge refusal is a failure like a freeze denial: fall through to the
     # summary and its non-zero exit rather than report success (3.5.0-B51).
+    # A system upgrade that already ran (4.1.0-F5) still reaches Phase 6.5,
+    # which reports it and runs the mesa smoke check on what it changed.
     if (not run.to_build and not run.pending_pacman_upgrade and not run.frozen_sync_pkgs
-            and not run.cleansrc_failures and not run.sysupgrade_pending):
+            and not run.cleansrc_failures and not run.sysupgrade_pending
+            and not run.sysupgrade_early):
         _ui_progress.phase(None)
         print("[SYSFORGE] Nothing to rebuild.")
         _emit_timings(run.timer, run.args)
@@ -1875,12 +2011,6 @@ def _install_and_report(run: UpdateRun, credentials: contextlib.ExitStack) -> in
     # when pacman did not run; None when it ran but the snapshot failed.
     pacman_changed: set[str] | None = set()
     if (pacman_upgrade_pkgs or run.sysupgrade_pending) and not run.offline:
-        # 3.4.0-B1: unattended like the rest of update — pacman's defaults
-        # answer its prompts (a package conflict defaults to No and aborts the
-        # transaction). --interactive hands the questions to the operator.
-        cmd = privileged_argv(["pacman", "-Syu"])
-        if not getattr(run.args, "interactive", False):
-            cmd.append("--noconfirm")
         if pacman_upgrade_pkgs:
             _log.info(
                 f"Running pacman -Syu for {len(pacman_upgrade_pkgs)} repo "
@@ -1892,42 +2022,23 @@ def _install_and_report(run: UpdateRun, credentials: contextlib.ExitStack) -> in
             # widened walk and no checkupdates probe.
             system_upgrade_ran = True
             _log.info("Running pacman -Syu (system upgrade requested)")
-        # 3.0.0-F5: reporting-only local-DB snapshot for the flag route, which
-        # has no classified package list to render from. Diffed after the
-        # transaction so the summary reports what pacman actually did rather
-        # than what a second resolver predicted. Best-effort by construction —
-        # a failed probe must never fail an otherwise-successful upgrade.
-        capture_report = system_upgrade_ran and not getattr(
-            run.args, "no_sysupgrade_report", False
-        )
-        # Taken whenever pacman runs: the summary's change report reads it only
-        # on the flag route, the mesa smoke trigger (3.2.0-F10) on every route.
-        before_snapshot: dict[str, str] | None = None
-        try:
-            before_snapshot = get_all_installed_packages()
-        except Exception:  # noqa: BLE001 — reporting only, never fatal
-            _log.debug("system-upgrade report: pre-transaction snapshot failed")
         _hold_credentials(credentials)
-        import subprocess as _subprocess
-        with run.timer.phase("pacman -Syu"):
-            rc = _subprocess.run(cmd, preexec_fn=lift_for_child).returncode  # noqa: TID251 — pacman -Syu is interactive and owns the TTY
-        pacman_changed = None
-        if before_snapshot is not None:
-            try:
-                changes = diff_installed(
-                    before_snapshot, get_all_installed_packages()
-                )
-                pacman_changed = set(changes)
-                if capture_report:
-                    sysupgrade_changes = changes
-                    _log.debug(
-                        f"system-upgrade report: {len(sysupgrade_changes)} package(s) changed"
-                    )
-            except Exception:  # noqa: BLE001 — reporting only, never fatal
-                _log.debug("system-upgrade report: post-transaction snapshot failed")
+        rc, changes, pacman_changed = _run_syu(run, noconfirm=not getattr(
+            run.args, "interactive", False))
+        if system_upgrade_ran and not getattr(run.args, "no_sysupgrade_report", False):
+            sysupgrade_changes = changes or {}
         if rc != 0:
             _log.error(f"pacman -Syu exited {rc}")
             pacman_upgrade_failed = True
+    if run.sysupgrade_early:
+        # 4.1.0-F5: the upgrade ran before the builds; report it here as the
+        # trailing one would have been.
+        system_upgrade_ran = True
+        if not getattr(run.args, "no_sysupgrade_report", False):
+            sysupgrade_changes = {**run.sysupgrade_early_changes, **sysupgrade_changes}
+        pacman_upgrade_failed = pacman_upgrade_failed or run.sysupgrade_early_failed
+        pacman_changed = (None if pacman_changed is None or run.sysupgrade_early_changed is None
+                          else pacman_changed | run.sysupgrade_early_changed)
 
     # 3.2.0-F10: one mesa smoke check per update, after everything is installed.
     built_names = {
@@ -2038,6 +2149,7 @@ def _install_and_report(run: UpdateRun, credentials: contextlib.ExitStack) -> in
 # "which phase did this fail in" is a stack frame, not a comment search.
 _PHASES: tuple[Callable[[UpdateRun], int | None], ...] = (
     _phase_init,
+    _phase_sysupgrade,
     _phase_assemble,
     _phase_llvm_preflight,
     _phase_source_sync,
@@ -2189,17 +2301,18 @@ class UpdateVerb(Verb):
                  "Also configurable via [build] review = false in packages.toml.")
         sysupgrade_group = p.add_mutually_exclusive_group()
         sysupgrade_group.add_argument("--sysupgrade", action="store_true", dest="sysupgrade",
-            help="Finish the run with a single `pacman -Syu` system upgrade, after "
-                 "source-built artifacts are installed (they stay protected by the "
-                 "`IgnoreGroup = sf-build` line `sysforge setup` adds). Independent "
-                 "of repo_mode: no extra packages enter the version-check walk. "
-                 "Also settable via [build] system_upgrade = true in packages.toml.")
+            help="Run a single `pacman -Syu` system upgrade before anything is "
+                 "built, so the builds compile and link against the upgraded system. "
+                 "When the upgrade would replace a package sysforge builds (a repo "
+                 "package needs a newer one), it runs after the builds instead. "
+                 "Independent of repo_mode: no extra packages enter the version-check "
+                 "walk. Also settable via [build] system_upgrade = true in packages.toml.")
         sysupgrade_group.add_argument("--no-sysupgrade", action="store_true", dest="no_sysupgrade",
-            help="Skip the trailing system upgrade even when "
+            help="Skip the system upgrade even when "
                  "[build] system_upgrade = true is set in packages.toml.")
         p.add_argument("--no-sysupgrade-report", action="store_true",
             dest="no_sysupgrade_report",
-            help="Skip the version-change report for the trailing system upgrade. "
+            help="Skip the version-change report for the system upgrade. "
                  "The report is on by default and applies only to the "
                  "--sysupgrade / [build] system_upgrade route (the classified "
                  "pacman-class list already itemizes itself); it snapshots the "

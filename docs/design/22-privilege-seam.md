@@ -184,7 +184,10 @@ consume, whose stale boot-entry prune needs sudo when the upgrade touched a
 kernel package; the build's keepalive has ended by then and a long `-Syu` (a big
 download, a DKMS rebuild) would otherwise leave that prune prompting. The phase
 function owns an `ExitStack` that `_hold_credentials` enters only when a `-Syu`
-runs. The daemon began life private to
+runs. When the upgrade runs before the builds (`4.1.0-F5`), `_phase_sysupgrade`
+holds its own `ExitStack` around that `-Syu` alone: the build takes its own
+keepalive afterwards, and the end-of-run window still gets the second one
+whenever the classified route's trailing `-Syu` runs. The daemon began life private to
 the toolchain stage; a second copy in the kernel stage is exactly the drift the
 one-home invariants exist to prevent.
 
