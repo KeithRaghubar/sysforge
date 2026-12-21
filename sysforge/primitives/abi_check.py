@@ -47,6 +47,7 @@ Public API:
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import tempfile
@@ -220,6 +221,72 @@ def needed_sonames(so_path: Path) -> list[str]:
     if result.returncode != 0:
         return []
     return _RE_NEEDED.findall(result.stdout)
+
+
+_RE_RUNPATH = re.compile(r"\(RUNPATH\)\s+Library runpath: \[([^\]]*)\]")
+_RE_RPATH = re.compile(r"\(RPATH\)\s+Library rpath: \[([^\]]*)\]")
+
+
+def _dynamic_deps(so_path: Path) -> tuple[list[str], list[str]]:
+    """(NEEDED sonames, search dirs) from one ``readelf -d`` of so_path.
+
+    The dirs are DT_RUNPATH, else DT_RPATH (the loader ignores RPATH when
+    RUNPATH is set), with ``$ORIGIN`` expanded to so_path's directory: the
+    loader searches them before the ldconfig cache (4.1.0-B4). systemd keeps
+    ``libsystemd-shared-*.so`` in ``/usr/lib/systemd``, reachable only this way.
+    """
+    result = run.probe(["readelf", "-d", str(so_path)], stdin=subprocess.DEVNULL)
+    if result.returncode != 0:
+        return [], []
+    m = _RE_RUNPATH.search(result.stdout) or _RE_RPATH.search(result.stdout)
+    origin = str(Path(so_path).parent)
+    dirs = [d.replace("${ORIGIN}", origin).replace("$ORIGIN", origin)
+            for d in (m.group(1).split(":") if m else []) if d]
+    return _RE_NEEDED.findall(result.stdout), dirs
+
+
+def _resolve_soname(soname: str, so_class: str, dirs: list[str],
+                    ldconfig_map: dict[tuple[str, str], str],
+                    own_dir: str | None = None) -> str | None:
+    """Where the loader finds *soname*: a RUNPATH dir first, then the cache,
+    then *own_dir*, the needing library's own directory. A library in a
+    private dir (``/usr/lib/systemd``) is loaded by programs whose RUNPATH
+    already loaded its siblings, and the loader matches a loaded soname by
+    name (``libsystemd-core`` has no RUNPATH of its own, 4.1.0-B4)."""
+    def _at(d: str) -> str | None:
+        cand = Path(os.path.normpath(Path(d) / soname))
+        if cand.is_file() and _elf_class(cand) in ("", so_class):
+            return str(cand)
+        return None
+
+    for d in dirs:
+        if found := _at(d):
+            return found
+    return ldconfig_map.get((soname, so_class)) or (_at(own_dir) if own_dir else None)
+
+
+def _dependency_closure(lib_paths: list[str], so_class: str,
+                        ldconfig_map: dict[tuple[str, str], str],
+                        deps_cache: dict[str, list[str]]) -> list[str]:
+    """*lib_paths* plus every lib they load in turn, resolved as the loader
+    would. A versioned reference binds to the first lib in the whole load
+    scope that defines it, not only the NEEDED lib Verneed names: glibc's
+    ``libdl.so.2`` stub defines ``GLIBC_2.2.5`` but ``dlopen`` lives in the
+    ``libc.so.6`` it NEEDs (4.1.0-B4)."""
+    seen: list[str] = []
+    queue = list(lib_paths)
+    while queue:
+        lib = queue.pop(0)
+        if lib in seen:
+            continue
+        seen.append(lib)
+        if lib not in deps_cache:
+            needed, dirs = _dynamic_deps(Path(lib))
+            deps_cache[lib] = [r for r in (_resolve_soname(n, so_class, dirs, ldconfig_map,
+                                                           str(Path(lib).parent))
+                                           for n in needed) if r]
+        queue.extend(deps_cache[lib])
+    return seen
 
 
 def _parse_verneed(version_info: str) -> dict[str, set[str]]:
@@ -456,7 +523,9 @@ def find_abi_issues(so_paths: list[Path], *,
       the specific NEEDED soname that provides it (readelf --version-info /
       ``.gnu.version_r``); falls back to the union of NEEDED exports when the
       Verneed section can't be parsed
-    - Resolves bound sonames to on-disk libs (ldconfig -p), arch-matched
+    - Resolves bound sonames to on-disk libs the way the loader does: the
+      library's RUNPATH (``$ORIGIN`` expanded), then ``ldconfig -p``,
+      arch-matched; a symbol may come from any lib in that load closure
     - Captures both default (``sym@@VER``) and non-default (``sym@VER``) exports
 
     A requirement is reported as a hard finding only when the bound NEEDED lib
@@ -479,6 +548,7 @@ def find_abi_issues(so_paths: list[Path], *,
     issues: list[AbiFinding] = []
     ldconfig_map = _build_ldconfig_map()
     export_cache: dict[str, set[tuple[str, str]]] = {}
+    deps_cache: dict[str, list[str]] = {}
 
     for so_path in so_paths:
         if _is_shim_lib(so_path):
@@ -488,7 +558,7 @@ def find_abi_issues(so_paths: list[Path], *,
         if not undef:
             continue
 
-        needed = needed_sonames(so_path)
+        needed, search_dirs = _dynamic_deps(so_path)
         if not needed:
             continue
 
@@ -499,7 +569,8 @@ def find_abi_issues(so_paths: list[Path], *,
         needed_paths: dict[str, str] = {}
         missing_libs: set[str] = set()
         for soname in needed:
-            lib_path = ldconfig_map.get((soname, so_class))
+            lib_path = _resolve_soname(soname, so_class, search_dirs, ldconfig_map,
+                                       str(Path(so_path).parent))
             if lib_path is None:
                 missing_libs.add(soname)
             else:
@@ -516,7 +587,8 @@ def find_abi_issues(so_paths: list[Path], *,
         union_exports: set[tuple[str, str]] = set()
         union_versions: set[str] = set()
         lib_versions: dict[str, set[str]] = {}
-        for lib_path in needed_paths.values():
+        for lib_path in _dependency_closure(list(needed_paths.values()), so_class,
+                                            ldconfig_map, deps_cache):
             exp = _exported_versioned(lib_path, export_cache)
             union_exports |= exp
             lib_versions[lib_path] = {ver for _, ver in exp}
