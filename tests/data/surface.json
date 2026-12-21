@@ -241,6 +241,30 @@
     "PKG": null
    }
   },
+  "graphics check": {
+   "flags": {
+    "--findings-only": null,
+    "--json": null,
+    "--perf": null
+   },
+   "positionals": {}
+  },
+  "graphics list": {
+   "flags": {
+    "--json": null,
+    "--source-built": null,
+    "--state-dir": null
+   },
+   "positionals": {}
+  },
+  "graphics revert-to-stock": {
+   "flags": {
+    "--dry-run": null,
+    "--state-dir": null,
+    "--yes": null
+   },
+   "positionals": {}
+  },
   "help": {
    "flags": {},
    "positionals": {
@@ -259,6 +283,7 @@
      "config-reset",
      "doctor",
      "fetch",
+     "graphics-revert-to-stock",
      "revert-to-stock",
      "run-hardware",
      "run-kernel",
@@ -870,6 +895,16 @@
    "schema",
    "scope"
   ],
+  "graphics-list": [
+   "kind",
+   "packages",
+   "packages[].build_mode",
+   "packages[].lib32",
+   "packages[].name",
+   "packages[].roles",
+   "packages[].version",
+   "schema"
+  ],
   "state-list": [
    "kind",
    "opted_out",
@@ -930,6 +965,7 @@
   "config-reset",
   "doctor",
   "fetch",
+  "graphics-revert-to-stock",
   "revert-to-stock",
   "run-hardware",
   "run-kernel",

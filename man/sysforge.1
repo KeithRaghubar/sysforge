@@ -5,7 +5,7 @@
 .nh
 .ad l
 .\" Begin generated content:
-.TH "sysforge" "1" "2026\-12\-19"
+.TH "sysforge" "1" "2026\-12\-21"
 .PP
 .PP
 .SH NAME
@@ -249,13 +249,13 @@ Used by: \fBbuild\fR, \fBupdate\fR.\&
 \fB\-\-state\-dir\fR \fIDIR\fR
 .RS 4
 Override state directory.\&
-Used by: \fBbuild\fR, \fBupdate\fR, \fBstate list\fR, \fBstate repair\fR, \fBstate failed\fR, \fBstate forget\fR, \fBrun pipeline\fR, \fBrun hardware\fR, \fBrun reconfigure\fR, \fBrun toolchain\fR, \fBrun packages\fR, \fBrun kernel\fR, \fBrevert\-to\-stock\fR, \fBuninstall\fR, \fBself\-uninstall\fR.\&
+Used by: \fBbuild\fR, \fBupdate\fR, \fBstate list\fR, \fBstate repair\fR, \fBstate failed\fR, \fBstate forget\fR, \fBgraphics list\fR, \fBgraphics revert\-to\-stock\fR, \fBrun pipeline\fR, \fBrun hardware\fR, \fBrun reconfigure\fR, \fBrun toolchain\fR, \fBrun packages\fR, \fBrun kernel\fR, \fBrevert\-to\-stock\fR, \fBuninstall\fR, \fBself\-uninstall\fR.\&
 .PP
 .RE
 \fB\-\-yes\fR
 .RS 4
-Write without asking (needed without a terminal or with \-\-unattended).\&
-Used by: \fBconfig clean\fR, \fBconfig reset\fR.\&
+Skip the confirmation prompt.\&
+Used by: \fBgraphics revert\-to\-stock\fR, \fBrevert\-to\-stock\fR.\&
 .PP
 .RE
 .SH COMMANDS
@@ -714,7 +714,7 @@ Target every non\-foreign (native repo) package.\& Narrower than \-\-all; suppre
 .RE
 \fB\-\-graphics\fR
 .RS 4
-Target the installed graphics stack (mesa, vulkan, libglvnd, wayland, libdrm, libva, libvdpau, egl\-wayland, xwayland, gamescope, plus per\-vendor drivers from the hardware overlay'\&s gpu_vendors).\& A peer of \-\-all / \-\-repo.\& For graphics system\-state probes use `doctor system \-\-graphics`.\&
+Target the installed graphics stack: every package with a graphics role (compositor, Wayland/XWayland, OpenGL/EGL, Vulkan, VA\-API/VDPAU, kernel driver), found from the files it installs.\& See `sysforge graphics list`.\& A peer of \-\-all / \-\-repo.\& For graphics system\-state probes use `doctor system \-\-graphics`.\&
 .PP
 .RE
 \fB\-\-shallow\fR
@@ -943,6 +943,64 @@ Package name(s) or pkgbase(s) to stop tracking.\& A pkgbase forgets every split\
 .RE
 \fBShared options:\fR \fB\-\-state\-dir\fR (see SHARED OPTIONS)
 .PP
+.SS graphics
+.PP
+\fBsysforge graphics\fR \fISUBCOMMAND\fR
+.PP
+List, check, or revert the installed graphics stack (compositor, mesa, Vulkan, EGL, drivers).\&
+.PP
+.SS graphics list
+.PP
+\fBsysforge graphics list\fR [\fIOPTIONS\fR]
+.PP
+List the installed graphics packages: version, whether sysforge built them, and the role each plays (compositor, OpenGL/EGL or Vulkan driver, kernel driver, .\&.\&.\&).\&
+.PP
+\fB\-\-source\-built\fR
+.RS 4
+Show only the packages sysforge built from source.\&
+.PP
+.RE
+\fB\-\-json\fR
+.RS 4
+Print one JSON document (schema 1) on stdout instead of the table: each package'\&s name, version, build mode, roles and whether it is a 32\-bit (lib32) build.\&
+.PP
+.RE
+\fBShared options:\fR \fB\-\-state\-dir\fR (see SHARED OPTIONS)
+.PP
+.SS graphics check
+.PP
+\fBsysforge graphics check\fR [\fIOPTIONS\fR]
+.PP
+Check graphics health in one report: doctor'\&s graphics checks, then the depends + ABI linkage of every graphics package (`doctor system \-\-graphics` plus `doctor pkg \-\-graphics`).\&
+.PP
+\fB\-\-perf\fR
+.RS 4
+Also run the advisory graphics\-performance checks (`doctor system \-\-gfxperf`).\&
+.PP
+.RE
+\fB\-\-findings\-only\fR
+.RS 4
+Print only warnings and errors; a clean check shows its header alone.\&
+.PP
+.RE
+\fB\-\-json\fR
+.RS 4
+Print one doctor JSON document (schema 1, scope "graphics") on stdout instead of the report.\& The exit code is unchanged.\&
+.PP
+.RE
+.SS graphics revert\-to\-stock
+.PP
+\fBsysforge graphics revert\-to\-stock\fR [\fIOPTIONS\fR]
+.PP
+Revert every source\-built graphics package (lib32 builds included) to the repo version; `graphics list \-\-source\-built` shows which.\& Packages without a graphics role are untouched.\&
+.PP
+\fB\-\-dry\-run\fR
+.RS 4
+Show the planned revert without making changes.\&
+.PP
+.RE
+\fBShared options:\fR \fB\-\-yes\fR, \fB\-\-state\-dir\fR (see SHARED OPTIONS)
+.PP
 .SS bench
 .PP
 \fBsysforge bench\fR \fISUBCOMMAND\fR
@@ -1154,7 +1212,12 @@ Also remove settings sysforge does not know (see `config check`).\&
 Show the diff without writing anything.\&
 .PP
 .RE
-\fBShared options:\fR \fB\-\-config\-dir\fR, \fB\-\-yes\fR (see SHARED OPTIONS)
+\fB\-\-yes\fR
+.RS 4
+Write without asking (needed without a terminal or with \-\-unattended).\&
+.PP
+.RE
+\fBShared options:\fR \fB\-\-config\-dir\fR (see SHARED OPTIONS)
 .PP
 .SS config reset
 .PP
@@ -1177,7 +1240,12 @@ Keys to reset, such as build.\&jobs; omit to reset the whole file.\&
 Show the diff without writing anything.\&
 .PP
 .RE
-\fBShared options:\fR \fB\-\-config\-dir\fR, \fB\-\-yes\fR (see SHARED OPTIONS)
+\fB\-\-yes\fR
+.RS 4
+Write without asking (needed without a terminal or with \-\-unattended).\&
+.PP
+.RE
+\fBShared options:\fR \fB\-\-config\-dir\fR (see SHARED OPTIONS)
 .PP
 .SS config merge
 .PP
@@ -1561,17 +1629,12 @@ Undo a source\-built/optimized package back to the repo version; update will not
 Package name(s) to revert (stock or \-sysforge name).\&
 .PP
 .RE
-\fB\-\-yes\fR
-.RS 4
-Skip the confirmation prompt.\&
-.PP
-.RE
 \fB\-\-dry\-run\fR
 .RS 4
 Show the planned revert without making changes.\&
 .PP
 .RE
-\fBShared options:\fR \fB\-\-state\-dir\fR (see SHARED OPTIONS)
+\fBShared options:\fR \fB\-\-yes\fR, \fB\-\-state\-dir\fR (see SHARED OPTIONS)
 .PP
 .SS uninstall
 .PP

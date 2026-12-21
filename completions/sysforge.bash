@@ -26,7 +26,7 @@ _sysforge() {
 
     # Ordered by usage tier to mirror `sysforge --help` (2.5.0-F1):
     # Everyday, then Inspect, then Maintain.
-    local commands="build update fetch search help doctor resolve env log state bench artifact setup config packages run revert-to-stock uninstall self-uninstall"
+    local commands="build update fetch search help doctor resolve env log state graphics bench artifact setup config packages run revert-to-stock uninstall self-uninstall"
 
     # Locate the top-level verb (first non-flag arg after `sysforge`) and an
     # optional subverb (first non-flag arg after the verb).
@@ -74,6 +74,7 @@ _sysforge() {
         doctor)      _sysforge_doctor      ;;
         packages)    _sysforge_packages    ;;
         state)       _sysforge_state       ;;
+        graphics)    _sysforge_graphics    ;;
         bench)       _sysforge_bench       ;;
         revert-to-stock) _sysforge_revert  ;;
         run)         _sysforge_run         ;;
@@ -132,7 +133,7 @@ _sysforge_flag_arg() {
             ;;
         --verb)
             # sysforge log: every verb_log_names() entry (test_log_cmd checks).
-            COMPREPLY=( $(compgen -W "build config-clean config-merge config-reset doctor fetch revert-to-stock run-hardware run-kernel run-packages run-reconfigure run-toolchain setup state-forget state-repair uninstall update" -- "$cur") )
+            COMPREPLY=( $(compgen -W "build config-clean config-merge config-reset doctor fetch graphics-revert-to-stock revert-to-stock run-hardware run-kernel run-packages run-reconfigure run-toolchain setup state-forget state-repair uninstall update" -- "$cur") )
             return 0
             ;;
         --bootloader)
@@ -380,6 +381,25 @@ _sysforge_bench() {
     esac
 }
 
+_sysforge_graphics() {
+    _sysforge_flag_arg && return
+    if [[ -z $subverb ]]; then
+        COMPREPLY=( $(compgen -W "list check revert-to-stock" -- "$cur") )
+        return
+    fi
+    case "$subverb" in
+        list)
+            [[ $cur == -* ]] && COMPREPLY=( $(compgen -W "--source-built --json --state-dir" -- "$cur") )
+            ;;
+        check)
+            [[ $cur == -* ]] && COMPREPLY=( $(compgen -W "--perf --findings-only --json" -- "$cur") )
+            ;;
+        revert-to-stock)
+            [[ $cur == -* ]] && COMPREPLY=( $(compgen -W "--yes --dry-run --state-dir" -- "$cur") )
+            ;;
+    esac
+}
+
 _sysforge_state() {
     _sysforge_flag_arg && return
     if [[ -z $subverb ]]; then
@@ -517,6 +537,7 @@ _sysforge_help() {
         packages) subs="list add add-group remove" ;;
         run)      subs="pipeline hardware reconfigure toolchain packages kernel" ;;
         state)    subs="list repair orphans profiles boot-entries failed forget" ;;
+        graphics) subs="list check revert-to-stock" ;;
         bench)    subs="toolchain package" ;;
     esac
     COMPREPLY=( $(compgen -W "$subs" -- "$cur") )
