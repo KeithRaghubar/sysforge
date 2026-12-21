@@ -600,7 +600,7 @@ def resolve_repo_stock(plans: list[RevertPlan], *, in_repo=None,
     return out
 
 
-def apply_reverts(actionable: list, state_dir) -> int:
+def apply_reverts(actionable: list, state_dir, *, single: bool = False) -> int:
     """Carry out ``actionable`` plans (none ``skip``); return an exit code.
 
     The one home for a revert's pacman steps, forget and reconcile, shared by
@@ -608,9 +608,20 @@ def apply_reverts(actionable: list, state_dir) -> int:
     (exit 1, nothing changed for that target); raises ``RuntimeError`` when a
     derename removed a package but could not reinstall its stock one, so a
     caller's sentinel keeps its recovery.
+
+    *single* (``[revert] transaction = "single"``, 4.1.0-F4) puts every
+    ``reinstall``/``replace`` plan in one ``pacman -S --ask=4``, so pacman
+    resolves pins between the targets and a failure changes nothing. A
+    ``derename`` must remove before it installs, so it still runs on its own,
+    after.
     """
     store_names = profile_store_names(
         state_dir, [p.pkgname for p in actionable if p.pkgname])
+    if single:
+        batch = [p for p in actionable if p.action in ("reinstall", "replace")]
+        if batch and not _apply_one_transaction(batch, state_dir):
+            return 1
+        actionable = [p for p in actionable if p not in batch]
     for p in actionable:
         if p.action == "derename":
             # Coexist rename: remove the renamed build first, then reinstall
@@ -681,6 +692,24 @@ def apply_reverts(actionable: list, state_dir) -> int:
     return 0
 
 
+def _apply_one_transaction(batch: list, state_dir) -> bool:
+    """One ``pacman -S`` over every stock package *batch* puts back; on
+    success forget each plan's packages. False (nothing changed) on failure."""
+    pairs = [pair for p in batch for pair in (p.members or [(p.pkgname, p.stock_pkg)])]
+    stocks = list(dict.fromkeys(st for _, st in pairs))
+    swap = any(p.action == "replace" for p in batch) or any(n != st for n, st in pairs)
+    try:
+        pacman.reinstall_repo_pkgs(stocks, replace=swap)
+    except subprocess.CalledProcessError as exc:
+        _revert_log.error(f"[revert] reinstall of {', '.join(stocks)} in one transaction "
+                          f"failed ({exc}); nothing changed")
+        return False
+    for p in batch:
+        forget_packages(state_dir, [n for n, _ in p.members] or [p.pkgname],
+                        opt_out=VIA_REVERT)
+    return True
+
+
 def revert_recovery(plans: list) -> "Recovery | None":
     """The sentinel recovery for a revert: reinstall every stock package it was
     putting back, since an interrupted or failed derename leaves the package
@@ -692,10 +721,12 @@ def revert_recovery(plans: list) -> "Recovery | None":
     return Recovery.pacman_sync(stocks) if stocks else None
 
 
-def run_revert(plans: list, state_dir, *, dry_run: bool, yes: bool) -> int:
+def run_revert(plans: list, state_dir, *, dry_run: bool, yes: bool,
+               single: bool = False) -> int:
     """Narrate *plans*, stop at ``--dry-run``, confirm unless ``--yes``, then
-    :func:`apply_reverts`; return the exit code. The one home for the flow
-    behind ``revert-to-stock`` and ``graphics revert-to-stock``."""
+    :func:`apply_reverts` (*single*: one transaction, 4.1.0-F4); return the
+    exit code. The one home for the flow behind ``revert-to-stock`` and
+    ``graphics revert-to-stock``."""
     actionable = [p for p in plans if p.action != "skip"]
     for p in plans:
         if p.action == "skip":
@@ -704,6 +735,9 @@ def run_revert(plans: list, state_dir, *, dry_run: bool, yes: bool) -> int:
             _revert_log.ui(f"[revert] {p.target}: {p.reason}")
     if not actionable:
         return 0
+    if single and sum(p.action != "derename" for p in actionable) > 1:
+        _revert_log.ui("[revert] one transaction ([revert] transaction = \"single\"): "
+                       "a failure changes nothing")
     if dry_run:
         _revert_log.ui("[revert] dry-run: no changes made")
         return 0
@@ -717,7 +751,7 @@ def run_revert(plans: list, state_dir, *, dry_run: bool, yes: bool) -> int:
         if ans != "y":
             _revert_log.ui("[revert] aborted")
             return 2
-    return apply_reverts(actionable, state_dir)
+    return apply_reverts(actionable, state_dir, single=single)
 
 
 # ---------------------------------------------------------------------------

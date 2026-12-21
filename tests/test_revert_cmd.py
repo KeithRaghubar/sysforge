@@ -517,3 +517,72 @@ def test_a_dependency_between_two_reverted_packages_blocks_nothing():
     plans = [_swap("lib32-x-git", "lib32-x"), _swap("x-git", "x")]
     depends = {"lib32-x-git": ["x-git=1"], "x-git": []}
     assert [p.action for p in skip_blocked_reverts(plans, depends)] == ["reinstall", "reinstall"]
+
+
+# ---- [revert] transaction = "per-package" | "single" (4.1.0-F4) ----
+
+def test_revert_transaction_defaults_to_per_package():
+    from sysforge.primitives import config
+    assert config.revert_transaction({}) == "per-package"
+    assert config.revert_transaction({"revert": {"transaction": "single"}}) == "single"
+
+
+def test_revert_transaction_unknown_value_warns_and_keeps_the_default(capsys):
+    from sysforge.primitives import config
+    assert config.revert_transaction({"revert": {"transaction": "atomic"}}) == "per-package"
+    assert "'atomic'" in capsys.readouterr().err
+
+
+def _mixed_plans():
+    from sysforge.verbs.shared import RevertPlan
+    return [
+        RevertPlan("egl-wayland-git", "reinstall", "egl-wayland-git", "egl-wayland", "swap",
+                   members=[("egl-wayland-git", "egl-wayland")]),
+        RevertPlan("mesa", "reinstall", "mesa", "mesa", "source-built",
+                   members=[("mesa", "mesa")]),
+        RevertPlan("llvm-sysforge", "replace", "llvm-sysforge", "llvm", "pgo",
+                   members=[("llvm-sysforge", "llvm")]),
+        RevertPlan("linux-sysforge", "derename", "linux-sysforge", "linux", "fdo"),
+    ]
+
+
+def test_single_transaction_reverts_every_swap_in_one_pacman_call(tmp_path):
+    from unittest.mock import call
+    with patch.object(shared.pacman, "reinstall_repo_pkgs") as reinstall, \
+         patch.object(shared.pacman, "remove_pkgs") as remove, \
+         patch.object(shared, "forget_packages") as forget:
+        assert shared.apply_reverts(_mixed_plans(), tmp_path, single=True) == 0
+    # the derename still needs its remove first, so it runs on its own after
+    assert reinstall.call_args_list == [
+        call(["egl-wayland", "mesa", "llvm"], replace=True), call(["linux"])]
+    remove.assert_called_once_with(["linux-sysforge"])
+    forgotten = sorted(n for c in forget.call_args_list for n in c.args[1])
+    assert forgotten == ["egl-wayland-git", "linux-sysforge", "llvm-sysforge", "mesa"]
+
+
+def test_single_transaction_failure_changes_nothing(tmp_path):
+    import subprocess
+    with patch.object(shared.pacman, "reinstall_repo_pkgs",
+                      side_effect=subprocess.CalledProcessError(1, "pacman")), \
+         patch.object(shared.pacman, "remove_pkgs") as remove, \
+         patch.object(shared, "forget_packages") as forget:
+        assert shared.apply_reverts(_mixed_plans(), tmp_path, single=True) == 1
+    remove.assert_not_called()
+    forget.assert_not_called()
+
+
+def test_revert_to_stock_reads_the_transaction_setting(tmp_path, monkeypatch):
+    from sysforge.primitives import config
+    monkeypatch.setattr(config, "load_sysforge_toml",
+                        lambda *a, **k: {"revert": {"transaction": "single"}})
+    verb = revert_cmd.RevertToStockVerb()
+    monkeypatch.setattr(revert_cmd, "resolve_state_dir", lambda *a, **k: (tmp_path, "test"))
+    bs = BuildState(tmp_path)
+    for n in ("mesa", "nano"):
+        bs._data[n] = {"build_mode": "source_built", "pkgbase": n}
+    bs.save()
+    with patch.object(shared.pacman, "reinstall_repo_pkgs") as reinstall, \
+         patch.object(shared, "forget_packages"):
+        args = _args(packages=["mesa", "nano"])
+        verb.execute(args, verb.pre_check(args))
+    reinstall.assert_called_once_with(["mesa", "nano"], replace=False)

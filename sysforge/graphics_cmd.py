@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from sysforge import doctor, log
 from sysforge.pipeline.state import resolve_state_dir
-from sysforge.primitives import journal, json_out, pacman
+from sysforge.primitives import config, journal, json_out, pacman
 from sysforge.primitives.build_state import BuildState
 from sysforge.primitives.graphics_stack import GraphicsPackage, graphics_packages, sort_key
 from sysforge.verbs.base import ExecResult, PreCheckResult, Verb, VerbGroup
@@ -218,7 +218,8 @@ class GraphicsRevertVerb(Verb):
             depends = {name: f.get("%DEPENDS%", [])
                        for name, f in pacman.get_all_package_fields("%DEPENDS%").items()}
             plans = skip_blocked_reverts(resolve_repo_stock(plan_revert(bs, targets)), depends)
-        return PreCheckResult(ctx={"plans": plans, "state_dir": state_dir})
+        single = config.revert_transaction(config.load_sysforge_toml()) == config.REVERT_SINGLE
+        return PreCheckResult(ctx={"plans": plans, "state_dir": state_dir, "single": single})
 
     def execute(self, args, pre: PreCheckResult) -> ExecResult:
         if not pre.ctx["plans"]:
@@ -227,7 +228,8 @@ class GraphicsRevertVerb(Verb):
         return ExecResult(exit_code=run_revert(
             pre.ctx["plans"], pre.ctx["state_dir"],
             dry_run=bool(getattr(args, "dry_run", False)),
-            yes=bool(getattr(args, "yes", False))))
+            yes=bool(getattr(args, "yes", False)),
+            single=pre.ctx.get("single", False)))
 
 
 #: `sysforge graphics`: list / check / revert-to-stock. Bare `graphics` lists.

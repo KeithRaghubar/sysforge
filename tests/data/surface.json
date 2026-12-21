@@ -712,6 +712,9 @@
      "allow",
      "skew_warn_ratio"
     ],
+    "revert": [
+     "transaction"
+    ],
     "safety": [
      "llvm_preflight",
      "llvm_strict_toolchain"

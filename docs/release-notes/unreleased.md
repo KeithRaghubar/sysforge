@@ -39,6 +39,10 @@ https://keepachangelog.com/en/1.1.0/
 
   `doctor pkg --graphics` now checks the same stack. When the mesa check after an update fails, its hint names `sysforge graphics revert-to-stock`, plus `sysforge revert-to-stock` with any source-built package outside the stack.
 
+---
+
+- **`4.1.0-F4` — reverts can run as one pacman transaction.** **Before:** `revert-to-stock` and `graphics revert-to-stock` ran one `pacman -S` per package and stopped at the first failure, leaving the packages before it reverted. **Now:** that is still the default, and `sysforge.toml` has a new `[revert]` section whose `transaction` key chooses it: `"per-package"` (the default) or `"single"`, which reverts every package in one `pacman -S`, so a failure changes nothing. A kernel build that sysforge renamed still reverts on its own, after the others. Without the section, reverts stay per-package.
+
 ## Changed
 
 - **`4.1.0-F1` — every `doctor` section ends with a verdict, and the mesa checks say what they found.** **Before:** a section whose only finding was informational (`graphics`'s `session_type` line) printed neither its clean message nor anything about its checks, just `1 finding(s), 0 error(s)`. So `sysforge doctor system --graphics` on a healthy system read like a problem report, and the three mesa tests that passed were named only at `-vv`. **Now:** each section ends `<section>: N check(s) ran, S skipped; W warning(s), E error(s).`, and its clean message prints whenever nothing is a warning or an error. The mesa tests print what answered, for example `[OK] mesa_egl: llvmpipe (LLVM 23.1.7, 256 bits)` and `[OK] mesa_vulkan:` followed by the Vulkan devices mesa found. `doctor --json` adds them under each section's `roster.passed`, as `check` and `detail` pairs. `--findings-only` still shows a clean section as its header alone.
@@ -51,3 +55,7 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.1.0-B3` — `revert-to-stock` reverts every member of a split set when one member is named before its pkgbase.** **Before:** `sysforge revert-to-stock wayland-docs-git wayland-git` reverted `wayland-docs-git`, then skipped `wayland-git` as already reverted with it, so `wayland-git` stayed installed. **Now:** a package named on its own covers only itself, so the pkgbase named after it still reverts the rest of the set. Name the pkgbase first to revert the whole set in one transaction.
+
+---
+
+- **`4.1.0-B4` — the linkage check finds libraries where the system's loader finds them.** **Before:** `sysforge doctor pkg` and `sysforge graphics check` warned about healthy repo packages, and counted them as affected (exit 1): `systemd`'s libraries `NEEDED lib 'libsystemd-shared-*.so' not found in ldconfig cache`, though they load it from `/usr/lib/systemd`, and `nvidia-utils`'s pkcs11 libraries `undefined versioned symbol not found in any NEEDED lib: dlopen@GLIBC_2.2.5`, though `dlopen` is in the `libc.so.6` that `libdl.so.2` loads. **Now:** the check looks where the loader does: a library's own search path (`RUNPATH`), the system library cache, then the library's own directory, and accepts a symbol from any library loaded along with the one it names. A symbol none of them provides is still reported.

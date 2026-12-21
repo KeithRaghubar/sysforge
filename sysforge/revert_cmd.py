@@ -37,7 +37,7 @@ from __future__ import annotations
 
 
 from sysforge.pipeline.state import resolve_state_dir
-from sysforge.primitives import journal, pacman, prompt  # noqa: F401 — pacman, prompt: tests patch them here
+from sysforge.primitives import config, journal, pacman, prompt  # noqa: F401 — pacman, prompt: tests patch them here
 from sysforge.primitives.build_state import BuildState
 from sysforge.primitives.stage_sentinel import Recovery
 from sysforge.verbs.shared import (  # noqa: F401 — re-exported: callers and tests reach them here
@@ -94,10 +94,12 @@ class RevertToStockVerb(Verb):
         state_dir, _source = resolve_state_dir(getattr(args, "state_dir", None))
         bs = BuildState(state_dir)
         plans = resolve_repo_stock(plan_revert(bs, list(args.packages)))
-        return PreCheckResult(ctx={"plans": plans, "state_dir": state_dir})
+        single = config.revert_transaction(config.load_sysforge_toml()) == config.REVERT_SINGLE
+        return PreCheckResult(ctx={"plans": plans, "state_dir": state_dir, "single": single})
 
     def execute(self, args, pre: PreCheckResult) -> ExecResult:
         return ExecResult(exit_code=run_revert(
             pre.ctx["plans"], pre.ctx["state_dir"],
             dry_run=bool(getattr(args, "dry_run", False)),
-            yes=bool(getattr(args, "yes", False))))
+            yes=bool(getattr(args, "yes", False)),
+            single=pre.ctx.get("single", False)))

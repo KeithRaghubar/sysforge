@@ -244,6 +244,24 @@ def resolve_tristate_flag(value: bool | None, default) -> bool:
     return bool(default) if value is None else bool(value)
 
 
+REVERT_PER_PACKAGE = "per-package"
+REVERT_SINGLE = "single"
+
+
+def revert_transaction(sysforge_cfg: dict | None) -> str:
+    """``sysforge.toml [revert] transaction`` (4.1.0-F4): ``"per-package"`` (the
+    default: one ``pacman -S`` per target, stopping at the first failure) or
+    ``"single"`` (every reinstall in one ``pacman -S``, so a failure changes
+    nothing). Read by ``revert-to-stock`` and ``graphics revert-to-stock``; an
+    unknown value warns and keeps the default."""
+    value = ((sysforge_cfg or {}).get("revert") or {}).get("transaction", REVERT_PER_PACKAGE)
+    if value in (REVERT_PER_PACKAGE, REVERT_SINGLE):
+        return value
+    _log.warn(f"sysforge.toml [revert] transaction = {value!r} is not "
+              f"{REVERT_PER_PACKAGE!r} or {REVERT_SINGLE!r}; using {REVERT_PER_PACKAGE!r}")
+    return REVERT_PER_PACKAGE
+
+
 def load_sysforge_toml() -> dict:
     """Load /etc/sysforge/sysforge.toml (global sysforge settings).
 

@@ -78,6 +78,15 @@ stands in for none is left installed, and the plan says so. So is one that anoth
 package still needs by name (a `lib32-` build with no repo package pins its 64-bit sibling): the
 plan names the package to revert or uninstall first, rather than stopping halfway.
 
+Both revert commands run one `pacman -S` per package by default, and stop at the first one that
+fails, keeping the ones before it reverted. To revert everything in one transaction instead, so
+a failure changes nothing, set this in `sysforge.toml`:
+
+```toml
+[revert]
+transaction = "single"
+```
+
 For scripts, status bars and timers, `state list`, `graphics list`, `graphics check`, `doctor` and
 `update --dry-run` take `--json`:
 stdout then carries one JSON document with a top-level `"schema"` version and nothing else.
