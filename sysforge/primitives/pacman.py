@@ -41,6 +41,7 @@ Public API:
     reset_repo_candidate_cache()    → None
     get_local_db_entry(pkgname)     → Path | None
     get_package_files(pkgname)      → list[str]
+    get_all_package_files()         → dict[pkgname, list[str]]
     owners_of_paths(paths)          → dict[str, str]
     owners_of(candidates)           → dict[Path, str | None]
     get_package_depends(pkgname)    → list[str]
@@ -1811,6 +1812,32 @@ def get_all_package_fields(
         except OSError:
             continue
         out[parts[0]] = {s: _desc_array(text, s) for s in sections}
+    return out
+
+
+def get_all_package_files(root: Path | None = None) -> dict[str, list[str]]:
+    """``{pkgname: owned paths}`` for every installed package, in ONE pass over
+    the local DB's ``files`` entries.
+
+    Paths are as :func:`get_package_files` returns them (no leading slash,
+    directory entries dropped). Reads the DB files directly like
+    :func:`get_all_package_fields`: libalpm reads the same files to answer
+    ``pkg.files``, so going through pyalpm would cost the same and add a second
+    code path. Unreadable entries are skipped.
+    """
+    db_root = root or _LOCAL_DB_ROOT
+    if not db_root.is_dir():
+        return {}
+    out: dict[str, list[str]] = {}
+    for entry in db_root.iterdir():
+        parts = entry.name.rsplit("-", 2)
+        if len(parts) != 3:
+            continue
+        try:
+            text = (entry / "files").read_text()
+        except OSError:
+            continue
+        out[parts[0]] = [p for p in _desc_array(text, "%FILES%") if not p.endswith("/")]
     return out
 
 
