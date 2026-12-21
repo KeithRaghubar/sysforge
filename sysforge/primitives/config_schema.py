@@ -57,8 +57,8 @@ CONFIG_FILES: tuple[str, ...] = (
 # together (tools/check_shipped.py `configs` checks the shipped side).
 KNOWN_SECTIONS: dict[str, set[str]] = {
     "sysforge.toml":  {"ui", "log", "git", "aur", "build", "failure_handling",
-                       "safety", "mesa", "pgo", "update", "doctor", "artifacts",
-                       "security"},
+                       "safety", "mesa", "pgo", "update", "revert", "doctor",
+                       "artifacts", "security"},
     "profiles.toml":  {"paths", "defaults", "profiles", "rules",
                        "append_conflict_groups", "preserved_system_tokens",
                        "consumes_inference",

@@ -6,8 +6,7 @@ it via the `root=` parameter on pacman local-db helpers. Subprocess
 calls to pacman / ldconfig are patched at the module boundary.
 
 Covers:
-    _expand_graphics_targets — vendor expansion, installed filter,
-                               missing hardware overlay tolerated
+    _expand_graphics_targets — the role-based stack, filtered to installed
     _walk_closure            — BFS order, cycle dedup, --shallow cutoff
     _check_depends           — soname satisfied/missing, pacman -T path
     cmd_doctor               — clean pkg, missing depends, unsatisfied
@@ -58,51 +57,15 @@ def _mk_pkg(db_root: Path, name: str, version: str,
 # _expand_graphics_targets
 # ---------------------------------------------------------------------------
 
-def test_expand_graphics_no_hardware_profile():
-    """No hardware_profile → base stack, no vendor extras."""
-    installed = {"mesa": "25.0", "vulkan-icd-loader": "1.3", "libglvnd": "1.7"}
-    targets = doctor._expand_graphics_targets({}, installed)
-    # only base stack packages that are installed
-    assert "mesa" in targets
-    assert "vulkan-icd-loader" in targets
-    assert "libglvnd" in targets
-    # not installed → not in targets
-    assert "mesa-git" not in targets
-    # vendor-specific drivers shouldn't appear without gpu_vendors
-    assert "nvidia-open-dkms" not in targets
-
-
-def test_expand_graphics_nvidia_overlay(tmp_path):
-    """gpu_vendors=['nvidia'] adds installed nvidia driver to targets."""
-    hw = tmp_path / "hardware_profile.toml"
-    hw.write_text("[hardware]\ngpu_vendors = [\"nvidia\"]\n")
-    installed = {
-        "mesa-git": "25.0", "nvidia-open-dkms": "565.0", "lib32-nvidia-utils": "565.0",
-    }
-    targets = doctor._expand_graphics_targets(
-        {"hardware_profile": str(hw)}, installed,
-    )
-    assert "mesa-git" in targets
-    assert "nvidia-open-dkms" in targets
-    assert "lib32-nvidia-utils" in targets
-
-
-def test_expand_graphics_amd_overlay(tmp_path):
-    hw = tmp_path / "hardware_profile.toml"
-    hw.write_text("[hardware]\ngpu_vendors = [\"amd\"]\n")
-    installed = {"mesa": "25.0", "vulkan-radeon": "25.0"}
-    targets = doctor._expand_graphics_targets(
-        {"hardware_profile": str(hw)}, installed,
-    )
-    assert "vulkan-radeon" in targets
-    assert "nvidia-open-dkms" not in targets
-
-
-def test_expand_graphics_filters_uninstalled():
-    """Reference list contains -git variants; only installed ones surface."""
-    installed = {"mesa": "25.0"}  # neither mesa-git nor libglvnd installed
-    targets = doctor._expand_graphics_targets({}, installed)
-    assert targets == ["mesa"]
+def test_expand_graphics_is_the_role_based_stack_that_is_installed(monkeypatch):
+    """--graphics targets every installed package with a graphics role
+    (4.1.0-F2), not a hand-written name list."""
+    from sysforge.primitives import graphics_stack
+    monkeypatch.setattr(graphics_stack, "graphics_stack_names",
+                        lambda: {"wayland-git", "mesa", "cosmic-comp-git", "gone"})
+    installed = {"mesa": "26.3", "wayland-git": "1.26", "cosmic-comp-git": "1.0", "zstd": "1"}
+    assert doctor._expand_graphics_targets({}, installed) == [
+        "cosmic-comp-git", "mesa", "wayland-git"]
 
 
 # ---------------------------------------------------------------------------

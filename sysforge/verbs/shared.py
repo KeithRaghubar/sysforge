@@ -32,7 +32,10 @@ Two clusters live here:
 * **build_state demotion** — ``forget_packages``, the "hand it back to pacman"
   operation behind ``state forget``, ``revert`` and ``uninstall``.
 * **revert to stock** — ``plan_revert`` and ``apply_reverts``, behind
-  ``revert-to-stock`` and ``self-uninstall`` (3.5.0-F19).
+  ``revert-to-stock`` and ``self-uninstall`` (3.5.0-F19); ``resolve_repo_stock``
+  (an AUR build's repo counterpart), ``run_revert`` (narrate, confirm, apply)
+  and ``revert_recovery``, behind ``revert-to-stock`` and ``graphics
+  revert-to-stock`` (4.1.0-F2).
 * **pacman.conf IgnoreGroup** — the ``sf-build`` entry ``setup`` adds and
   ``self-uninstall`` takes out.
 """
@@ -43,10 +46,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from sysforge import log
-from sysforge.primitives import atomic_write, install_reconcile, pacman, profile
+from sysforge.primitives import atomic_write, install_reconcile, pacman, profile, prompt
 from sysforge.primitives.build_state import BuildState, is_source_build_mode
 from sysforge.primitives.opt_out import VIA_REVERT
 from sysforge.primitives.pkgbuild_patcher import RENAME_SUFFIX
+from sysforge.primitives.stage_sentinel import Recovery
 from sysforge.primitives.config import (
     PKG_KEY_BUILD_FROM_SOURCE,
     _LEGACY_PKG_KEY_BUILD_FROM_SOURCE,
@@ -464,7 +468,139 @@ def _is_split(entries: dict, key: str) -> bool:
                                  if e.get("pkgbase") == pkgbase) > 1
 
 
-def apply_reverts(actionable: list, state_dir) -> int:
+def _installed_supersedes() -> dict[str, set[str]]:
+    """pkgname → the names it is a drop-in for (``pacman.supersedes_names``
+    over the local DB), inverted from :func:`pacman.get_installed_substitutes`."""
+    out: dict[str, set[str]] = {}
+    for stock, rows in pacman.get_installed_substitutes().items():
+        for name, _ver in rows:
+            out.setdefault(name, set()).add(stock)
+    return out
+
+
+def _dep_name(dep: str) -> str:
+    """``egl-wayland-git=1.1-1`` → ``egl-wayland-git`` (a depends entry's name)."""
+    return re.split(r"[<>=]", dep, maxsplit=1)[0]
+
+
+def skip_blocked_reverts(plans: list[RevertPlan],
+                         depends: dict[str, list[str]]) -> list[RevertPlan]:
+    """Skip a revert that an installed package staying put still needs (4.1.0-F2).
+
+    Each plan is its own ``pacman -S``, and pacman refuses to remove a package
+    another installed one depends on by that name: a repo-less
+    ``lib32-egl-wayland-git`` pins ``egl-wayland-git=<ver>``, so the swap to
+    ``egl-wayland`` fails after the plans before it have already run. A plan
+    whose removed names (installed name ≠ stock name) a package left installed
+    depends on, and that no plan's stock package takes over, becomes a skip
+    naming that package. Repeats until nothing changes, since a skipped package
+    stays installed and can block another. *depends* is ``{pkgname: depends}``
+    for every installed package (``pacman.get_all_package_fields``).
+    """
+    out = list(plans)
+
+    def _pairs(p: RevertPlan) -> list[tuple[str, str]]:
+        return p.members or [(p.pkgname or p.target, p.stock_pkg or p.target)]
+
+    changed = True
+    while changed:
+        changed = False
+        live = [p for p in out if p.action != "skip"]
+        removed = {inst for p in live for inst, stock in _pairs(p) if inst != stock}
+        stocks = {stock for p in live for _inst, stock in _pairs(p)}
+        needs: dict[str, str] = {}
+        for pkg in sorted(set(depends) - removed):
+            for dep in depends[pkg]:
+                name = _dep_name(dep)
+                if name in removed and name not in stocks:
+                    needs.setdefault(name, pkg)
+        for i, p in enumerate(out):
+            if p.action == "skip":
+                continue
+            blocked = next(((inst, needs[inst]) for inst, _ in _pairs(p) if inst in needs), None)
+            if blocked:
+                inst, pkg = blocked
+                out[i] = RevertPlan(p.target, "skip", None, None,
+                                    f"{pkg} stays installed and depends on {inst}; "
+                                    f"revert or uninstall {pkg} first")
+                changed = True
+    return out
+
+
+def resolve_repo_stock(plans: list[RevertPlan], *, in_repo=None,
+                       substitutes: dict[str, set[str]] | None = None
+                       ) -> list[RevertPlan]:
+    """Point each plain ``reinstall`` at the repo package it goes back to (4.1.0-B2).
+
+    :func:`plan_revert` assumes a source-built package's stock is its own
+    name. For an AUR build that is false: no sync repo carries
+    ``vulkan-icd-loader-git``, so ``pacman -S`` of it is ``target not found``.
+    Its stock is the one repo package it supersedes (``conflicts`` +
+    ``provides``, :func:`pacman.supersedes_names`); a member with none is left
+    installed, and a target whose members all have none becomes a skip.
+
+    Also skips a target an earlier plan already reverts (``mesa`` covers
+    ``vulkan-radeon``), so one split set is one ``pacman -S``. ``self-uninstall``
+    does not call this: it keeps AUR builds rather than swap them.
+    """
+    seen: dict[str, bool] = {}
+
+    def _carried(name: str) -> bool:
+        if name not in seen:
+            seen[name] = (in_repo(name) if in_repo is not None
+                          else pacman.get_pacman_sync_version(name) is not None)
+        return seen[name]
+
+    covered: dict[str, str] = {}
+    out: list[RevertPlan] = []
+    for p in plans:
+        if p.action == "skip":
+            out.append(p)
+            continue
+        names = [n for n, _ in p.members] or [p.pkgname or p.target]
+        left = [n for n in names if n not in covered]
+        if not left:
+            out.append(RevertPlan(p.target, "skip", None, None,
+                                  f"reverted with {covered[names[0]]}"))
+            continue
+        if p.action == "reinstall":
+            # A plan for one split member covers only that member, so the
+            # pkgbase's plan after it still reverts the rest (4.1.0-B3).
+            names = left
+        covered.update({n: p.target for n in names})
+        if p.action != "reinstall":
+            out.append(p)
+            continue
+        members, kept = [], []
+        for n in names:
+            if _carried(n):
+                members.append((n, n))
+                continue
+            if substitutes is None:
+                substitutes = _installed_supersedes()
+            stocks = sorted(s for s in substitutes.get(n, ()) if _carried(s))
+            if len(stocks) == 1:
+                members.append((n, stocks[0]))
+            else:
+                kept.append(n)
+        if not members:
+            out.append(RevertPlan(
+                p.target, "skip", None, None,
+                "no repo package to go back to (in no sync repo and supersedes "
+                f"none); `sysforge uninstall {' '.join(kept)}` removes it"))
+            continue
+        parts = [f"repo {n}" if n == st else f"repo {st} (replaces {n})"
+                 for n, st in members]
+        reason = f"reinstall {', '.join(parts)}"
+        if kept:
+            reason += f"; {', '.join(kept)} left installed: no repo package"
+        primary = members[0][0]
+        out.append(RevertPlan(p.target, "reinstall", primary, members[0][1],
+                              reason, members))
+    return out
+
+
+def apply_reverts(actionable: list, state_dir, *, single: bool = False) -> int:
     """Carry out ``actionable`` plans (none ``skip``); return an exit code.
 
     The one home for a revert's pacman steps, forget and reconcile, shared by
@@ -472,9 +608,20 @@ def apply_reverts(actionable: list, state_dir) -> int:
     (exit 1, nothing changed for that target); raises ``RuntimeError`` when a
     derename removed a package but could not reinstall its stock one, so a
     caller's sentinel keeps its recovery.
+
+    *single* (``[revert] transaction = "single"``, 4.1.0-F4) puts every
+    ``reinstall``/``replace`` plan in one ``pacman -S --ask=4``, so pacman
+    resolves pins between the targets and a failure changes nothing. A
+    ``derename`` must remove before it installs, so it still runs on its own,
+    after.
     """
     store_names = profile_store_names(
         state_dir, [p.pkgname for p in actionable if p.pkgname])
+    if single:
+        batch = [p for p in actionable if p.action in ("reinstall", "replace")]
+        if batch and not _apply_one_transaction(batch, state_dir):
+            return 1
+        actionable = [p for p in actionable if p not in batch]
     for p in actionable:
         if p.action == "derename":
             # Coexist rename: remove the renamed build first, then reinstall
@@ -543,6 +690,68 @@ def apply_reverts(actionable: list, state_dir) -> int:
         bs.save()
     emit_orphaned_profiles(store_names, lambda line: _revert_log.ui(f"[revert] {line}"))
     return 0
+
+
+def _apply_one_transaction(batch: list, state_dir) -> bool:
+    """One ``pacman -S`` over every stock package *batch* puts back; on
+    success forget each plan's packages. False (nothing changed) on failure."""
+    pairs = [pair for p in batch for pair in (p.members or [(p.pkgname, p.stock_pkg)])]
+    stocks = list(dict.fromkeys(st for _, st in pairs))
+    swap = any(p.action == "replace" for p in batch) or any(n != st for n, st in pairs)
+    try:
+        pacman.reinstall_repo_pkgs(stocks, replace=swap)
+    except subprocess.CalledProcessError as exc:
+        _revert_log.error(f"[revert] reinstall of {', '.join(stocks)} in one transaction "
+                          f"failed ({exc}); nothing changed")
+        return False
+    for p in batch:
+        forget_packages(state_dir, [n for n, _ in p.members] or [p.pkgname],
+                        opt_out=VIA_REVERT)
+    return True
+
+
+def revert_recovery(plans: list) -> "Recovery | None":
+    """The sentinel recovery for a revert: reinstall every stock package it was
+    putting back, since an interrupted or failed derename leaves the package
+    removed (3.5.0-B93). Shared by ``revert-to-stock`` and
+    ``graphics revert-to-stock``."""
+    stocks = sorted({st for p in plans if p.action != "skip"
+                     for st in ([st for _, st in p.members] or [p.stock_pkg])
+                     if st})
+    return Recovery.pacman_sync(stocks) if stocks else None
+
+
+def run_revert(plans: list, state_dir, *, dry_run: bool, yes: bool,
+               single: bool = False) -> int:
+    """Narrate *plans*, stop at ``--dry-run``, confirm unless ``--yes``, then
+    :func:`apply_reverts` (*single*: one transaction, 4.1.0-F4); return the
+    exit code. The one home for the flow behind ``revert-to-stock`` and
+    ``graphics revert-to-stock``."""
+    actionable = [p for p in plans if p.action != "skip"]
+    for p in plans:
+        if p.action == "skip":
+            _revert_log.ui(f"[revert] {p.target}: {p.reason}; nothing to do")
+        else:
+            _revert_log.ui(f"[revert] {p.target}: {p.reason}")
+    if not actionable:
+        return 0
+    if single and sum(p.action != "derename" for p in actionable) > 1:
+        _revert_log.ui("[revert] one transaction ([revert] transaction = \"single\"): "
+                       "a failure changes nothing")
+    if dry_run:
+        _revert_log.ui("[revert] dry-run: no changes made")
+        return 0
+    if not yes:
+        if not prompt.is_interactive():
+            _revert_log.error(f"[revert] refusing ({prompt.no_prompt_reason()}); pass --yes")
+            return 2
+        ans = prompt.prompt_choice(
+            "Proceed with revert? [y/N] ", ["y", "n"],
+            default="n", eof_default="n", retry_on_invalid=False, tag="revert")
+        if ans != "y":
+            _revert_log.ui("[revert] aborted")
+            return 2
+    return apply_reverts(actionable, state_dir, single=single)
 
 
 # ---------------------------------------------------------------------------

@@ -43,6 +43,7 @@ from pathlib import Path
 
 from sysforge import log
 from sysforge.primitives import diagnostics as diag
+from sysforge.primitives import graphics_stack
 from sysforge.primitives import pacman, run
 from sysforge.primitives.graphics_probe import SEV_ERROR, GraphicsFinding
 from sysforge.primitives.profile import is_mesa_family
@@ -132,13 +133,31 @@ def _failure(check_id: str, message: str) -> GraphicsFinding:
                            "run `sysforge doctor system --graphics` for the full picture")
 
 
-def _remediation(culprits: list[str]) -> str:
-    if culprits:
-        return (f"`sysforge revert-to-stock {' '.join(sorted(culprits))}` while this "
-                "session still works, then `sysforge doctor system --graphics`")
-    return ("no package in the mesa stack is source-built; reinstall the mesa "
-            "packages from the repos (`sudo pacman -S <pkg>`), then "
+def _remediation(culprits: list[str], graphics: set[str]) -> str:
+    """The rollback a failed probe suggests. Culprits in the graphics stack go
+    back through ``sysforge graphics revert-to-stock``, which reverts the whole
+    source-built stack; any other culprit (a source-built ``llvm-libs`` mesa
+    links) is still named, since the smoke check's trigger is the depends
+    closure, not the graphics stack (4.1.0-F2)."""
+    if not culprits:
+        return ("no package in the mesa stack is source-built; reinstall the mesa "
+                "packages from the repos (`sudo pacman -S <pkg>`), then "
+                "`sysforge doctor system --graphics`")
+    others = sorted(c for c in culprits if c not in graphics)
+    steps = []
+    if len(others) < len(culprits):
+        steps.append("`sysforge graphics revert-to-stock`")
+    if others:
+        steps.append(f"`sysforge revert-to-stock {' '.join(others)}`")
+    return (f"{' and '.join(steps)} while this session still works, then "
             "`sysforge doctor system --graphics`")
+
+
+def _graphics_names() -> set[str]:
+    try:
+        return graphics_stack.graphics_stack_names()
+    except Exception:  # noqa: BLE001 — the hint names every culprit instead
+        return set()
 
 
 def _source_built_stack() -> list[str]:
@@ -221,7 +240,8 @@ def run_smoke(*, culprits: list[str] | None = None) -> diag.AxisResult:
         if f is not None:
             findings.append(f)
     if findings:
-        hint = _remediation(_source_built_stack() if culprits is None else culprits)
+        culprits = _source_built_stack() if culprits is None else culprits
+        hint = _remediation(culprits, _graphics_names() if culprits else set())
         findings = [dataclasses.replace(f, remediation=hint) for f in findings]
     return diag.AxisResult(findings, roster)
 

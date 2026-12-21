@@ -36,6 +36,7 @@ from pathlib import Path
 
 from sysforge import log
 from sysforge.primitives import diagnostics as diag
+from sysforge.primitives import graphics_stack
 from sysforge.primitives import json_out
 from sysforge.primitives import pacman
 from sysforge.primitives import pkgfiles_probe
@@ -86,43 +87,6 @@ _ABI_UNDEF_ISSUE_RE = re.compile(
 # Graphics stack expansion
 # ---------------------------------------------------------------------------
 
-# Reference data, not config. Variants (-git, lib32) are all listed; the
-# expansion filters against `pacman -Q` so only installed ones are checked.
-GRAPHICS_BASE = [
-    "mesa", "mesa-git",
-    "lib32-mesa", "lib32-mesa-git",
-    "vulkan-icd-loader", "lib32-vulkan-icd-loader",
-    "vulkan-headers", "vulkan-headers-git",
-    "libglvnd", "lib32-libglvnd",
-    "egl-wayland", "lib32-egl-wayland", "egl-wayland-git", "lib32-egl-wayland-git",
-    "xwayland", "xwayland-git",
-    "xorg-xwayland", "xorg-xwayland-git",
-    "wayland", "lib32-wayland",
-    "libdrm", "lib32-libdrm",
-    "libva", "lib32-libva",
-    "libvdpau", "lib32-libvdpau",
-    "gamescope",
-]
-
-GRAPHICS_BY_VENDOR = {
-    "nvidia": [
-        "nvidia", "nvidia-dkms",
-        "nvidia-open", "nvidia-open-dkms",
-        "nvidia-utils", "lib32-nvidia-utils",
-        "nvidia-settings",
-    ],
-    "amd": [
-        "vulkan-radeon", "lib32-vulkan-radeon",
-        "libva-mesa-driver", "lib32-libva-mesa-driver",
-        "mesa-vdpau", "lib32-mesa-vdpau",
-    ],
-    "intel": [
-        "vulkan-intel", "lib32-vulkan-intel",
-        "intel-media-driver",
-    ],
-}
-
-
 def _read_gpu_vendors(config) -> list[str]:
     """
     Return GPU vendors for the current box.
@@ -160,22 +124,11 @@ def _detect_gpu_vendors_via_lspci() -> list[str]:
 
 
 def _expand_graphics_targets(config, installed: dict[str, str]) -> list[str]:
-    """
-    Return the list of graphics-stack packages to verify: base stack plus
-    per-vendor additions from gpu_vendors, filtered to those actually
-    installed (so we don't false-positive on absent lib32 variants).
-    """
-    candidates = list(GRAPHICS_BASE)
-    for vendor in _read_gpu_vendors(config):
-        candidates.extend(GRAPHICS_BY_VENDOR.get(vendor, []))
-    seen: set[str] = set()
-    expanded: list[str] = []
-    for name in candidates:
-        if name in seen or name not in installed:
-            continue
-        seen.add(name)
-        expanded.append(name)
-    return expanded
+    """The installed graphics stack: every package with a graphics role
+    (``graphics_stack``, 4.1.0-F2), sorted. *config* is unused, kept for the
+    callers' signature."""
+    del config
+    return sorted(graphics_stack.graphics_stack_names() & installed.keys())
 
 
 # ---------------------------------------------------------------------------
@@ -1320,8 +1273,13 @@ def _resolve_pkg_axis_names(args) -> list[str]:
     return list(_PKG_AXES)
 
 
-def _run_system_axes(args, config, axis_names: list[str]) -> int:
-    """Run + render the selected system axes; return the total error count."""
+def _run_system_axes(args, config, axis_names: list[str],
+                     json_docs: list | None = None) -> int:
+    """Run + render the selected system axes; return the total error count.
+
+    With *json_docs*, append each axis document there instead of rendering or
+    emitting, so a caller composing several scopes emits one document.
+    """
     if not axis_names:
         return 0
     from sysforge.ui import progress
@@ -1333,9 +1291,12 @@ def _run_system_axes(args, config, axis_names: list[str]) -> int:
     for ax in axes:
         progress.phase(f"doctor: {ax.label}")
         results[ax.name] = diag.run_axis(ax)
-    if json_out.requested(args):
+    if json_docs is not None or json_out.requested(args):
         docs = [diag.axis_document(ax.name, ax.label, results[ax.name]) for ax in axes]
-        json_out.emit("doctor", {"scope": "system", "axes": docs})
+        if json_docs is None:
+            json_out.emit("doctor", {"scope": "system", "axes": docs})
+        else:
+            json_docs.extend(docs)
         return sum(d["errors"] for d in docs)
     errors = 0
     for ax in axes:
@@ -1378,6 +1339,11 @@ def _render_pkg_axes(args, config, axis_names: list[str], walk: AbiWalk,
             grouped=(name == "abi"), roster=res.roster,
         )
     return errors
+
+
+def _affected_document(walk: AbiWalk) -> list[dict]:
+    """The walk's affected packages as the doctor document's ``affected``."""
+    return [{"name": n, "issues": c, "tag": t or None} for n, c, t in walk.affected]
 
 
 def _render_walk_summary(walk: AbiWalk, suggest: bool) -> None:
@@ -1455,6 +1421,34 @@ def cmd_doctor_system(args):
     return 1 if _run_system_axes(args, config, axis_names) else 0
 
 
+def run_graphics_check(args, *, perf: bool) -> int:
+    """``sysforge graphics check``: the graphics system axis (plus ``gfxperf``
+    with *perf*), then the depends + ABI walk over each graphics package and
+    its direct depends, as one report (4.1.0-F2). The walk is shallow: the
+    full closure (``doctor pkg --graphics``) reaches the whole desktop and
+    systemd through the compositor, which is not a graphics answer.
+
+    A front end over doctor's own axis runners, like bare ``doctor`` composing
+    axes: rendering, exit code and ``--json`` are doctor's. ``--json`` emits
+    one document with scope ``graphics``. Returns 1 when an axis reports an
+    error or the walk finds an affected package, else 0.
+    """
+    config = getattr(args, "config", None) or {}
+    args.graphics = True  # the walk's roots: the graphics stack
+    args.shallow = True   # roots + direct depends, not the desktop's closure
+    json_docs: list | None = [] if json_out.requested(args) else None
+    system = ["graphics", "gfxperf"] if perf else ["graphics"]
+    errors = _run_system_axes(args, config, system, json_docs)
+    walk = _abi_walk_for(args, config)
+    errors += _render_pkg_axes(args, config, ["abi"], walk, json_docs)
+    if json_docs is not None:
+        json_out.emit("doctor", {"scope": "graphics", "axes": json_docs,
+                                 "affected": _affected_document(walk)})
+    else:
+        _render_walk_summary(walk, suggest=False)
+    return 1 if errors or walk.affected else 0
+
+
 def cmd_doctor_pkg(args):
     """``sysforge doctor pkg`` — package-scoped axes (abi / rust / integrity).
 
@@ -1498,8 +1492,7 @@ def cmd_doctor_pkg(args):
         json_out.emit("doctor", {
             "scope": "pkg",
             "axes": json_docs,
-            "affected": [{"name": n, "issues": c, "tag": t or None}
-                         for n, c, t in walk.affected] if ran_abi else [],
+            "affected": _affected_document(walk) if ran_abi else [],
         })
     elif ran_abi:
         _render_walk_summary(walk, bool(getattr(args, "suggest", False)))
@@ -1828,11 +1821,11 @@ class DoctorPkgVerb(Verb):
             help="Target every non-foreign (native repo) package. Narrower than "
                  "--all; suppresses the opt-in axes the same way.")
         p.add_argument("--graphics", action="store_true",
-            help="Target the installed graphics stack (mesa, vulkan, libglvnd, "
-                 "wayland, libdrm, libva, libvdpau, egl-wayland, xwayland, "
-                 "gamescope, plus per-vendor drivers from the hardware overlay's "
-                 "gpu_vendors). A peer of --all / --repo. For graphics system-state "
-                 "probes use `doctor system --graphics`.")
+            help="Target the installed graphics stack: every package with a "
+                 "graphics role (compositor, Wayland/XWayland, OpenGL/EGL, Vulkan, "
+                 "VA-API/VDPAU, kernel driver), found from the files it installs. "
+                 "See `sysforge graphics list`. A peer of --all / --repo. For "
+                 "graphics system-state probes use `doctor system --graphics`.")
         p.add_argument("--shallow", action="store_true",
             help="Do not recurse into transitive dependencies of each target.")
         p.add_argument("--findings-only", action="store_true", dest="findings_only",

@@ -123,7 +123,7 @@ well-known names. Emission is keyed off `Verb.requires_sentinel` in
 
 `SYSFORGE_TARGET` is supplied by every sentinel-gated verb via a
 `Verb.journal_target(args)` override (`build`, `uninstall`, `revert-to-stock`,
-`state forget`, `state failed --clear`, `state repair`, `state orphans --delete`),
+`graphics revert-to-stock`, `state forget`, `state failed --clear`, `state repair`, `state orphans --delete`),
 and is namespaced so a consumer can tell a package subject from a whole-state
 operation without knowing which verb produced the record:
 

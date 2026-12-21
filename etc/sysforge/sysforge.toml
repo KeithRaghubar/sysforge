@@ -279,6 +279,16 @@ rebuild_on_toolchain_drift = false
 # rebuild_on_flag_drift — rebuild on resolved-flag drift only
 rebuild_on_flag_drift = false
 
+[revert]
+# How `sysforge revert-to-stock` and `sysforge graphics revert-to-stock` run
+# pacman when they revert more than one package.
+# transaction — "per-package": one `pacman -S` per package, stopping at the
+#   first failure (the packages before it stay reverted).
+#   "single": every package in one `pacman -S`, so a failure changes nothing
+#   and pacman can swap packages that pin each other's versions. A kernel
+#   build sysforge renamed still reverts on its own, after.
+transaction = "per-package"
+
 [doctor]
 # Thresholds for the read-only `sysforge doctor` health axes. Each check reads
 # its threshold here, falling back to the documented default when unset.

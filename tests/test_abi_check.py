@@ -988,3 +988,132 @@ def test_parse_verneed_ignores_lines_before_any_section_header():
     pre = ("  0x0000: Version: 1  File: libpre.so.1  Cnt: 1\n"
            "  0x0010:   Name: BEFORE_ANY_SECTION  Flags: none  Version: 2\n")
     assert _parse_verneed(pre + _VERINFO) == {"GLIBC_2.34": {"libc.so.6"}}
+
+
+# ---------------------------------------------------------------------------
+# The loader's own search: RUNPATH, and symbols from NEEDED libs' own deps (4.1.0-B4)
+# ---------------------------------------------------------------------------
+
+def _elf_host(tmp_path, libs):
+    """A fake ELF world. *libs* maps a path (relative to tmp_path, or absolute
+    under /usr/lib) to {"needed": [...], "runpath": str|None, "undef": [...],
+    "exports": [...], "verneed": {soname: [versions]}}. Returns the patched
+    subprocess.run dispatcher and an ldconfig map {soname: path}."""
+    files = {}
+    for rel, spec in libs.items():
+        p = Path(rel) if rel.startswith("/") else tmp_path / rel
+        if not rel.startswith("/"):
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(b"\x7fELF")
+        files[str(p)] = spec
+    ldconfig = "".join(f"\t{Path(p).name} (libc6,x86-64) => {p}\n"
+                       for p, s in files.items() if s.get("in_cache"))
+
+    def dispatcher(cmd, **_kw):
+        tool, path = cmd[0], cmd[-1]
+        spec = files.get(path, {})
+        if tool == "ldconfig":
+            return _mock_run(ldconfig)
+        if tool == "nm":
+            out = "".join(f"                 U {s}\n" for s in spec.get("undef", []))
+            out += "".join(f"0000000000001000 T {s}\n" for s in spec.get("exports", []))
+            return _mock_run(out)
+        if tool == "readelf" and "-h" in cmd:
+            return _mock_run("  Class:                             ELF64\n")
+        if tool == "readelf" and "-d" in cmd:
+            out = "".join(f" 0x0000000000000001 (NEEDED)             Shared library: [{n}]\n"
+                          for n in spec.get("needed", []))
+            if spec.get("runpath"):
+                out += (" 0x000000000000001d (RUNPATH)            "
+                        f"Library runpath: [{spec['runpath']}]\n")
+            return _mock_run(out)
+        if tool == "readelf" and "--version-info" in cmd:
+            out = "Version needs section '.gnu.version_r' contains 1 entry:\n"
+            for soname, vers in spec.get("verneed", {}).items():
+                out += f"  000000: Version: 1  File: {soname}  Cnt: {len(vers)}\n"
+                out += "".join(f"  0x0010:   Name: {v}  Flags: none  Version: 2\n" for v in vers)
+            return _mock_run(out)
+        return _mock_run("")
+    return dispatcher
+
+
+def test_needed_lib_found_through_runpath_is_not_missing(tmp_path):
+    """systemd's plugins NEED libsystemd-shared-*.so from RUNPATH /usr/lib/systemd,
+    which is not in the ldconfig cache: the loader finds it, so must the checker."""
+    from sysforge.primitives.abi_check import find_abi_issues
+    priv = tmp_path / "priv"
+    run = _elf_host(tmp_path, {
+        "plugin/libtoken.so": {"needed": ["libshared-1.so"], "runpath": str(priv),
+                               "undef": ["shared_fn@SHARED_1"],
+                               "verneed": {"libshared-1.so": ["SHARED_1"]}},
+        "priv/libshared-1.so": {"exports": ["shared_fn@@SHARED_1"]},
+    })
+    with patch("sysforge.primitives.abi_check.subprocess.run", side_effect=run):
+        assert find_abi_issues([tmp_path / "plugin/libtoken.so"]) == []
+
+
+def test_runpath_origin_is_the_library_s_own_directory(tmp_path):
+    from sysforge.primitives.abi_check import find_abi_issues
+    run = _elf_host(tmp_path, {
+        "lib/app/libuser.so": {"needed": ["libpriv.so"], "runpath": "$ORIGIN/../priv",
+                               "undef": ["p@PRIV_1"], "verneed": {"libpriv.so": ["PRIV_1"]}},
+        "lib/priv/libpriv.so": {"exports": ["p@@PRIV_1"]},
+    })
+    with patch("sysforge.primitives.abi_check.subprocess.run", side_effect=run):
+        assert find_abi_issues([tmp_path / "lib/app/libuser.so"]) == []
+
+
+def test_symbol_from_a_needed_lib_s_own_dependency_is_satisfied(tmp_path):
+    """libnvidia-pkcs11 binds dlopen@GLIBC_2.2.5 to libdl.so.2, which since
+    glibc 2.34 is a stub defining only the version node; dlopen itself is in
+    libc.so.6, which libdl.so.2 NEEDs and the loader searches too."""
+    from sysforge.primitives.abi_check import find_abi_issues
+    run = _elf_host(tmp_path, {
+        "nv/libpkcs11.so": {"needed": ["libdl.so.2"], "undef": ["dlopen@GLIBC_2.2.5"],
+                            "verneed": {"libdl.so.2": ["GLIBC_2.2.5"]}},
+        "sys/libdl.so.2": {"needed": ["libc.so.6"], "in_cache": True,
+                           "exports": ["__libdl_version_placeholder@GLIBC_2.2.5"]},
+        "sys/libc.so.6": {"in_cache": True,
+                          "exports": ["dlopen@GLIBC_2.2.5", "dlopen@@GLIBC_2.34"]},
+    })
+    with patch("sysforge.primitives.abi_check.subprocess.run", side_effect=run):
+        assert find_abi_issues([tmp_path / "nv/libpkcs11.so"]) == []
+
+
+def test_symbol_missing_from_the_whole_closure_is_still_reported(tmp_path):
+    from sysforge.primitives.abi_check import find_abi_issues
+    run = _elf_host(tmp_path, {
+        "nv/libpkcs11.so": {"needed": ["libdl.so.2"], "undef": ["dlgone@GLIBC_2.2.5"],
+                            "verneed": {"libdl.so.2": ["GLIBC_2.2.5"]}},
+        "sys/libdl.so.2": {"needed": ["libc.so.6"], "in_cache": True,
+                           "exports": ["__libdl_version_placeholder@GLIBC_2.2.5"]},
+        "sys/libc.so.6": {"in_cache": True, "exports": ["dlopen@GLIBC_2.2.5"]},
+    })
+    with patch("sysforge.primitives.abi_check.subprocess.run", side_effect=run):
+        issues = find_abi_issues([tmp_path / "nv/libpkcs11.so"])
+    assert [i.kind for i in issues] == ["symbol"]
+
+
+def test_needed_lib_beside_it_in_a_private_dir_is_not_missing(tmp_path):
+    """libsystemd-core has no RUNPATH: the systemd binaries that load it load
+    libsystemd-shared from the same private dir through theirs first, and the
+    loader matches an already-loaded soname by name."""
+    from sysforge.primitives.abi_check import find_abi_issues
+    run = _elf_host(tmp_path, {
+        "priv/libcore.so": {"needed": ["libshared-1.so"], "undef": ["shared_fn@SHARED_1"],
+                            "verneed": {"libshared-1.so": ["SHARED_1"]}},
+        "priv/libshared-1.so": {"exports": ["shared_fn@@SHARED_1"]},
+    })
+    with patch("sysforge.primitives.abi_check.subprocess.run", side_effect=run):
+        assert find_abi_issues([tmp_path / "priv/libcore.so"]) == []
+
+
+_SYSTEMD_CORE = sorted(Path("/usr/lib/systemd").glob("libsystemd-core-*.so"))
+
+
+@pytest.mark.skipif(not _SYSTEMD_CORE, reason="needs an installed systemd")
+def test_real_systemd_private_libraries_are_clean():
+    """Against the real files: libsystemd-core NEEDs libsystemd-shared from
+    /usr/lib/systemd, which is in no ldconfig cache (4.1.0-B4)."""
+    from sysforge.primitives.abi_check import find_abi_issues
+    assert [f.message for f in find_abi_issues(_SYSTEMD_CORE)] == []

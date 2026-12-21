@@ -57,7 +57,38 @@ sysforge bench package mesa     # time one package's build with the stock clang 
 sysforge help [COMMAND]         # help for sysforge or one command (same as --help)
 ```
 
-For scripts, status bars and timers, `state list`, `doctor` and `update --dry-run` take `--json`:
+## The graphics stack
+
+Every installed package with a graphics role (compositor, mesa, Vulkan drivers, loader and
+layers, EGL, Wayland and XWayland, VA-API, the kernel driver), `lib32` builds included, found
+from the files each package installs:
+
+```bash
+sysforge graphics                       # list them: version, built by SysForge or stock, role
+sysforge graphics list --source-built   # only the ones SysForge built
+sysforge graphics check                 # graphics checks plus each graphics package's linkage
+sysforge graphics check --perf          # ... and the advisory graphics-performance checks
+sysforge graphics revert-to-stock       # every source-built graphics package back to the repo
+```
+
+`graphics revert-to-stock` takes `--dry-run` and `--yes` like `revert-to-stock`, and touches
+nothing without a graphics role: a source-built `llvm-libs` stays. An AUR `-git` build goes back
+to the repo package it stands in for (`vulkan-icd-loader-git` to `vulkan-icd-loader`); one that
+stands in for none is left installed, and the plan says so. So is one that another installed
+package still needs by name (a `lib32-` build with no repo package pins its 64-bit sibling): the
+plan names the package to revert or uninstall first, rather than stopping halfway.
+
+Both revert commands run one `pacman -S` per package by default, and stop at the first one that
+fails, keeping the ones before it reverted. To revert everything in one transaction instead, so
+a failure changes nothing, set this in `sysforge.toml`:
+
+```toml
+[revert]
+transaction = "single"
+```
+
+For scripts, status bars and timers, `state list`, `graphics list`, `graphics check`, `doctor` and
+`update --dry-run` take `--json`:
 stdout then carries one JSON document with a top-level `"schema"` version and nothing else.
 Fields may be added in a minor release; a renamed or removed field bumps `"schema"`.
 

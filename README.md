@@ -28,7 +28,8 @@ gcc or LLVM, stopping maintenance of a package, reviewing changed sources and th
 ## Everyday use
 
 `build`, `update` and `resolve` cover most days; `doctor`, `log` and `state` explain what
-happened, and most read-only commands take `--json` for scripts.
+happened, `graphics` lists, checks and reverts the graphics stack in one place, and most
+read-only commands take `--json` for scripts.
 [Everyday commands](docs/guides/commands.md) lists them by task, along with how SysForge fits
 alongside `makepkg` and `pacman`, freezing source downloads and turning the AUR off.
 

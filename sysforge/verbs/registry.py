@@ -25,6 +25,7 @@ from sysforge.config_cmd import CONFIG_GROUP
 from sysforge.doctor import DOCTOR_GROUP
 from sysforge.env_cmd import EnvVerb
 from sysforge.fetch import FetchVerb
+from sysforge.graphics_cmd import GRAPHICS_GROUP
 from sysforge.help_cmd import HelpVerb
 from sysforge.log_cmd import LogVerb
 from sysforge.packages_cmd import PACKAGES_GROUP
@@ -53,6 +54,7 @@ COMMANDS: tuple[type[Verb] | VerbGroup, ...] = (
     DOCTOR_GROUP,
     PACKAGES_GROUP,
     STATE_GROUP,
+    GRAPHICS_GROUP,
     BENCH_GROUP,
     RevertToStockVerb,
     RUN_GROUP,
@@ -87,7 +89,8 @@ def verb_log_names() -> list[str]:
 # appears in the listing).
 _COMMAND_TIERS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Everyday", ("build", "update", "fetch", "search", "help")),
-    ("Inspect", ("doctor", "resolve", "env", "log", "state", "bench", "artifact")),
+    ("Inspect", ("doctor", "resolve", "env", "log", "state", "graphics", "bench",
+                 "artifact")),
     ("Maintain",
      ("setup", "config", "packages", "run", "revert-to-stock", "uninstall",
       "self-uninstall")),

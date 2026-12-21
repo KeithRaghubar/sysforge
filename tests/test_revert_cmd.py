@@ -445,6 +445,17 @@ def test_targets_a_previous_plan_covers_are_not_reverted_twice(tmp_path):
     assert "mesa" in plans[1].reason
 
 
+def test_split_member_named_before_its_pkgbase_still_reverts_the_rest(tmp_path):
+    """4.1.0-B3: wayland-docs-git's plan covers only itself, so the wayland-git
+    plan that follows must still revert wayland-git, not skip it as covered."""
+    plans = _resolve(_aur_state(tmp_path), ["wayland-docs-git", "wayland-git"],
+                     {"wayland-git", "wayland-docs-git"})
+    reverted = {n for p in plans if p.action != "skip" for n, _ in p.members}
+    assert "wayland-git" in reverted
+    assert [p.action for p in plans][1] == "reinstall"
+    assert plans[1].members == [("wayland-git", "wayland")]
+
+
 def test_execute_swaps_aur_build_for_repo_package_and_forgets_it(tmp_path, monkeypatch):
     from sysforge.primitives import pacman
     monkeypatch.setattr(pacman, "get_pacman_sync_version",
@@ -463,3 +474,115 @@ def test_execute_swaps_aur_build_for_repo_package_and_forgets_it(tmp_path, monke
     reinstall.assert_called_once_with(["egl-wayland"], replace=True)
     assert forget.call_args.args[1] == ["egl-wayland-git"]
     assert res.exit_code == 0
+
+
+# ---- a package that stays installed can block a revert (4.1.0-F2 review) ----
+
+def _swap(name, stock):
+    from sysforge.verbs.shared import RevertPlan
+    return RevertPlan(name, "reinstall", name, stock, "source-built",
+                      members=[(name, stock)])
+
+
+def test_revert_blocked_by_a_kept_package_pinning_it_becomes_a_skip():
+    """lib32-egl-wayland-git (no repo package, so it stays) depends on
+    egl-wayland-git=<ver>: pacman refuses to remove egl-wayland-git, so the
+    plan is a skip naming the blocker instead of a failed transaction."""
+    from sysforge.verbs.shared import skip_blocked_reverts
+    plans = [_swap("cosmic-comp-git", "cosmic-comp"), _swap("egl-wayland-git", "egl-wayland")]
+    depends = {"cosmic-comp-git": [], "egl-wayland-git": [],
+               "lib32-egl-wayland-git": ["lib32-wayland", "egl-wayland-git=1.1.24.r0-1"]}
+    comp, egl = skip_blocked_reverts(plans, depends)
+    assert comp.action == "reinstall"
+    assert egl.action == "skip"
+    assert "lib32-egl-wayland-git" in egl.reason and "egl-wayland-git" in egl.reason
+
+
+def test_a_blocked_revert_blocks_what_it_needs_in_turn():
+    from sysforge.verbs.shared import skip_blocked_reverts
+    plans = [_swap("a-git", "a"), _swap("b-git", "b")]
+    depends = {"a-git": ["b-git"], "b-git": [], "keep-git": ["a-git>=2"]}
+    assert [p.action for p in skip_blocked_reverts(plans, depends)] == ["skip", "skip"]
+
+
+def test_a_dependency_the_stock_package_satisfies_blocks_nothing():
+    from sysforge.verbs.shared import skip_blocked_reverts
+    plans = [_swap("egl-wayland-git", "egl-wayland"), _swap("mesa", "mesa")]
+    depends = {"egl-wayland-git": [], "mesa": [], "nvidia-utils": ["egl-wayland", "mesa=25.1"]}
+    assert [p.action for p in skip_blocked_reverts(plans, depends)] == ["reinstall", "reinstall"]
+
+
+def test_a_dependency_between_two_reverted_packages_blocks_nothing():
+    from sysforge.verbs.shared import skip_blocked_reverts
+    plans = [_swap("lib32-x-git", "lib32-x"), _swap("x-git", "x")]
+    depends = {"lib32-x-git": ["x-git=1"], "x-git": []}
+    assert [p.action for p in skip_blocked_reverts(plans, depends)] == ["reinstall", "reinstall"]
+
+
+# ---- [revert] transaction = "per-package" | "single" (4.1.0-F4) ----
+
+def test_revert_transaction_defaults_to_per_package():
+    from sysforge.primitives import config
+    assert config.revert_transaction({}) == "per-package"
+    assert config.revert_transaction({"revert": {"transaction": "single"}}) == "single"
+
+
+def test_revert_transaction_unknown_value_warns_and_keeps_the_default(capsys):
+    from sysforge.primitives import config
+    assert config.revert_transaction({"revert": {"transaction": "atomic"}}) == "per-package"
+    assert "'atomic'" in capsys.readouterr().err
+
+
+def _mixed_plans():
+    from sysforge.verbs.shared import RevertPlan
+    return [
+        RevertPlan("egl-wayland-git", "reinstall", "egl-wayland-git", "egl-wayland", "swap",
+                   members=[("egl-wayland-git", "egl-wayland")]),
+        RevertPlan("mesa", "reinstall", "mesa", "mesa", "source-built",
+                   members=[("mesa", "mesa")]),
+        RevertPlan("llvm-sysforge", "replace", "llvm-sysforge", "llvm", "pgo",
+                   members=[("llvm-sysforge", "llvm")]),
+        RevertPlan("linux-sysforge", "derename", "linux-sysforge", "linux", "fdo"),
+    ]
+
+
+def test_single_transaction_reverts_every_swap_in_one_pacman_call(tmp_path):
+    from unittest.mock import call
+    with patch.object(shared.pacman, "reinstall_repo_pkgs") as reinstall, \
+         patch.object(shared.pacman, "remove_pkgs") as remove, \
+         patch.object(shared, "forget_packages") as forget:
+        assert shared.apply_reverts(_mixed_plans(), tmp_path, single=True) == 0
+    # the derename still needs its remove first, so it runs on its own after
+    assert reinstall.call_args_list == [
+        call(["egl-wayland", "mesa", "llvm"], replace=True), call(["linux"])]
+    remove.assert_called_once_with(["linux-sysforge"])
+    forgotten = sorted(n for c in forget.call_args_list for n in c.args[1])
+    assert forgotten == ["egl-wayland-git", "linux-sysforge", "llvm-sysforge", "mesa"]
+
+
+def test_single_transaction_failure_changes_nothing(tmp_path):
+    import subprocess
+    with patch.object(shared.pacman, "reinstall_repo_pkgs",
+                      side_effect=subprocess.CalledProcessError(1, "pacman")), \
+         patch.object(shared.pacman, "remove_pkgs") as remove, \
+         patch.object(shared, "forget_packages") as forget:
+        assert shared.apply_reverts(_mixed_plans(), tmp_path, single=True) == 1
+    remove.assert_not_called()
+    forget.assert_not_called()
+
+
+def test_revert_to_stock_reads_the_transaction_setting(tmp_path, monkeypatch):
+    from sysforge.primitives import config
+    monkeypatch.setattr(config, "load_sysforge_toml",
+                        lambda *a, **k: {"revert": {"transaction": "single"}})
+    verb = revert_cmd.RevertToStockVerb()
+    monkeypatch.setattr(revert_cmd, "resolve_state_dir", lambda *a, **k: (tmp_path, "test"))
+    bs = BuildState(tmp_path)
+    for n in ("mesa", "nano"):
+        bs._data[n] = {"build_mode": "source_built", "pkgbase": n}
+    bs.save()
+    with patch.object(shared.pacman, "reinstall_repo_pkgs") as reinstall, \
+         patch.object(shared, "forget_packages"):
+        args = _args(packages=["mesa", "nano"])
+        verb.execute(args, verb.pre_check(args))
+    reinstall.assert_called_once_with(["mesa", "nano"], replace=False)

@@ -42,7 +42,7 @@ stack is wide and the probe (about a second) runs after most upgrades on a host 
 toolchain; that cost is accepted over missing a linked dependency. `build` runs it after its
 install, `update` once after its trailing `pacman -Syu` (a before/after local-DB snapshot is
 taken whenever pacman runs, independent of the summary's change report). Advisory: failures are
-`error()` lines naming `sysforge revert-to-stock` with the stack's source-built members (or, when none is source-built, a repo reinstall); the exit code and install are unchanged. A `-sysforge`-renamed (`--pgo=use`) mesa counts as mesa-family (`profile.is_mesa_family`). A hardware ICD (RADV, ANV) that enumerates no device is a failure when `lspci` shows its GPU, and a skip only when no installed mesa ICD matches a GPU present.
+`error()` lines naming the rollback: `sysforge graphics revert-to-stock` when a source-built member has a graphics role (`graphics_stack.py`), plus `sysforge revert-to-stock <names>` for any source-built member without one (a PGO `llvm-libs`), or, when none is source-built, a repo reinstall (`4.1.0-F2`); the exit code and install are unchanged. A `-sysforge`-renamed (`--pgo=use`) mesa counts as mesa-family (`profile.is_mesa_family`). A hardware ICD (RADV, ANV) that enumerates no device is a failure when `lspci` shows its GPU, and a skip only when no installed mesa ICD matches a GPU present.
 `doctor --graphics` runs the same probes whenever a mesa-family package is installed.
 
 **Tested-hardware scope:** exercised on Nvidia/x86_64 only, where mesa binds no hardware driver —

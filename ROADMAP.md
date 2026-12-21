@@ -113,6 +113,7 @@ canonical ordering.
 | ID | Item | Priority | Effort | Bump |
 |----|------|----------|--------|------|
 | `4.0.1-DOC3` | the README shows what SysForge is before it explains it | med | medium | patch |
+| `4.1.0-F5` | update --sysupgrade runs pacman -Syu before it builds | med | medium | minor |
 | `4.0.0-B20` | the PGO pass plan still describes, and falls back for, the split llvm layout | low | small | patch |
 | `4.0.1-B8` | the run commands follow the packages.toml [build] defaults for cache_report and persist_log | low | small | patch |
 | `4.0.1-B11` | the stage change summary reports a reinstall at the same version and size | low | small | patch |
@@ -121,6 +122,7 @@ canonical ordering.
 | `3.5.0-DEV33` | an end-to-end scenario for unattended runs | low | small | patch |
 | `3.5.0-DEV34` | an end-to-end scenario for the --frozen and --thaw flags | low | small | patch |
 | `4.0.1-DEV3` | make vm-fetch-iso downloads the current Arch installer ISO into the VM directory | low | small | patch |
+| `4.1.0-F3` | sysforge graphics drivers shows the mesa driver selection | low | small | minor |
 | `3.5.0-DEV26` | a release-time run of the real toolchain → kernel chain on real hardware | low | medium | patch |
 | `3.5.0-DEV32` | an end-to-end scenario for package PGO (build --pgo) | low | medium | patch |
 | `4.0.1-DEV5` | the VM boots with a chosen CPU model and disk bus, so the smoke and e2e runs cover CPUs and storage other than the host's | low | medium | patch |
@@ -169,6 +171,52 @@ canonical ordering.
   Closes `4.0.0-B20`, whose code goes with it.
   *Priority: low · Effort: large · Bump: major* — it removes config keys and flags, so it can only
   ship in 5.0.0.
+
+---
+
+- **`4.1.0-F3` — `sysforge graphics drivers` shows the mesa driver selection.** With `[mesa]
+  filter_drivers` on, the gallium and Vulkan drivers a mesa build keeps are resolved only inside
+  that build (`mesa_drivers.resolve_or_detect_mesa_drivers`, called by `build_inputs` and the
+  PKGBUILD patch) and recorded as the `mesa_gallium`/`mesa_vulkan` build inputs; no command shows
+  what the next build would keep, or whether the installed mesa was built with the same set. Add a
+  read-only `graphics drivers` sub-verb (beside `list`, `check` and `revert-to-stock`, `4.1.0-F2`)
+  that prints both lists, whether they come from a `[mesa]` override or from the GPUs detected,
+  the software baseline (`_ensure_mesa_software_baseline`) marked as always kept, and, when the
+  installed mesa is source-built, the recorded lists beside them with any difference named. With
+  filtering off it says so and that every driver is built. `--json` like `graphics list`.
+  *Priority: low · Effort: small · Bump: minor* — a view of a decision sysforge already makes,
+  useful mainly when choosing whether to turn filtering on; nothing breaks without it.
+
+---
+
+- **`4.1.0-F5` — `update --sysupgrade` runs `pacman -Syu` before it builds.** The system upgrade
+  is the run's last step (`_install_and_report`, Phase 6.5), after every build is installed, so
+  each build compiles and links against the repo state the run is about to replace. On
+  2026-12-20 the run's `pacman -U` landed at 17:47:10 and its trailing `-Syu` upgraded the LLVM
+  suite `23.1.7-3 → 23.1.7-4` at 17:47:36: every package the run built was stamped with the old
+  clang's fingerprint, and the next run reported 65 packages as toolchain drift. A soname bump in
+  that `-Syu` leaves the run's own builds linked against the replaced library in the same way.
+  The sandbox already upgrades its base first (`update_root`, `4.0.1-F9`), so the host and the
+  sandbox build against different repo states in one run. Move the `-Syu` to a phase after
+  `_phase_init` and before `_phase_llvm_preflight`, so the preflight, the drift check (and with
+  `--rebuild-on-toolchain-drift` its rebuilds), the version check and the plan all see the
+  upgraded system; `active_variant`/`active_fingerprint` are re-read after it. `--dry-run` and
+  `--offline` skip it, and `--interactive` hands pacman its prompts as today. **The
+  `IgnoreGroup = sf-build` case decides the design:** when the repo moves a package sysforge
+  builds from source (mesa under `build_from_source`), a repo package needing the new version
+  meets the ignored, older sysforge build. Today the run builds that version first and the
+  trailing `-Syu` is satisfied; up front, pacman either fails the transaction or asks to upgrade
+  the ignored package, and if `--noconfirm` answers yes the stock build replaces the sysforge one
+  and `sysforge-buildstate.hook` demotes it. Establish which on a real pacman before choosing;
+  the likely rule is to skip or refuse the early `-Syu` when it would touch an `sf-build` member
+  and fall back to today's trailing `-Syu` with a warning naming the package. The sudo keepalive
+  window (`3.4.0-B2`) and the mesa smoke trigger (`3.2.0-F10`, which reads what the `-Syu`
+  changed) move with it. Tier: `make e2e` (a repo bump of an ignored source-built package, and a
+  toolchain pkgrel bump followed by a second run that reports no drift).
+  *Priority: med · Effort: medium · Bump: minor* — every `--sysupgrade` run that pulls a
+  toolchain or library update leaves its own builds stale, which the next run reports as drift
+  or, after a soname bump, as broken links; the change reorders a phase every such run goes
+  through.
 
 ---
 

@@ -119,8 +119,15 @@ Mechanism lives in the cited §DESIGN section.
   → `--ask=4`, since `--noconfirm` answers the conflict prompt N; no pre-`-R` — it breaks reverse deps,
   pacman does the atomic swap; `3.3.0-B6`), `coexist` (kernel FDO only)→`derename` (`-R` renamed then `-S` stock). Never collapse
   conflict+coexist. A plain member no repo carries (AUR `-git`) reverts to what it supersedes
-  via `revert_cmd.resolve_repo_stock` (revert-to-stock only; `self-uninstall` keeps it).
-  Demotion reuses `cmd_state_forget` + `reconcile_external_installs`. §CLI Verb.
+  via `shared.resolve_repo_stock` (revert-to-stock only; `self-uninstall` keeps it).
+  The narrate/confirm/apply flow is `shared.run_revert`, shared with `graphics revert-to-stock`
+  (verbs never subclass a sibling `*_cmd.py` verb). Demotion reuses `cmd_state_forget` +
+  `reconcile_external_installs`. §CLI Verb.
+- **The graphics stack**: `graphics_stack.graphics_stack_names` (roles from installed files, never
+  a name list) is the one definition, read by `graphics_cmd`, `doctor._expand_graphics_targets`
+  and the mesa smoke hint. A new role is a path rule in `_PATH_RULES`; the compositor rule needs
+  libinput plus a seat or display library, because libinput alone also matches qt6-base.
+  §primitives-layer.
 - **`build` repo-pkg opt-in gate**: `build_cmd` prompts on TTY (writes via `packages_cmd`) or aborts
   non-interactive; `--force` builds this run only, never writes. One packages.toml writer. §CLI Verb.
 - **Vocabulary** (renamed): build_mode `source_built` (legacy `profiled` build_state token removed
