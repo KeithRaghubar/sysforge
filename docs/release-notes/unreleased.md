@@ -61,6 +61,10 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
+- **`4.0.1-DOC3` — the README shows what SysForge is before it explains it.** **Before:** the README opened with a dense paragraph on compiler techniques and one recording, and nothing said which guides had one. **Now:** it opens with one sentence, a diagram of the loop from PKGBUILD to `sysforge update`, and two captioned recordings: building a package, and rebuilding it after a flag change. Links to guides with a recording are marked **▶ recording**, and the sections below are shorter, with the detail left to the guides.
+
+---
+
 - **`4.0.1-F6` — a reviewed kernel build shows the progress bar once the config menu closes.** **Before:** with the config review on (the default at a terminal), the build kept the whole terminal until it ended, so the hour of compiling after `nconfig` showed no progress bar. **Now:** when the menu closes, the bar comes back on the bottom row with the step, the elapsed time and the `kbuild N%` count, and later prompts still work. The compile now counts toward the recorded build time, which before left out a reviewed build entirely. The same applies to any `--interactive` build that opens a full-screen program; one that opens none keeps the whole terminal, as before.
 
 ---

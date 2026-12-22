@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 300" width="1000" height="300" role="img" aria-labelledby="t d" font-family="ui-sans-serif, -apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+  <title id="t">How SysForge builds and maintains a package</title>
+  <desc id="d">A PKGBUILD gets the profile a rule picks for it, is built with those flags and installed by pacman. sysforge update starts the loop again when the source, flags or toolchain change.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8b949e"/></marker>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#3fb950"/></marker>
+  </defs>
+  <rect x="1" y="1" width="998" height="298" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="2"/>
+  <g fill="#161b22" stroke="#30363d" stroke-width="1.5">
+    <rect x="36" y="44" width="200" height="112" rx="8"/>
+    <rect x="279" y="44" width="200" height="112" rx="8" stroke="#58a6ff"/>
+    <rect x="522" y="44" width="200" height="112" rx="8"/>
+    <rect x="765" y="44" width="200" height="112" rx="8"/>
+  </g>
+  <g stroke="#8b949e" stroke-width="2" fill="none" marker-end="url(#a)">
+    <path d="M238 100H276"/><path d="M481 100H519"/><path d="M724 100H762"/>
+  </g>
+  <path d="M865 158V206Q865 222 849 222H395Q379 222 379 206V160" stroke="#3fb950" stroke-width="2" stroke-dasharray="7 5" fill="none" marker-end="url(#g)"/>
+  <g text-anchor="middle">
+    <g fill="#f0f6fc" font-size="21" font-weight="600">
+      <text x="136" y="84">PKGBUILD</text><text x="379" y="84">Profile</text>
+      <text x="622" y="84">Build</text><text x="865" y="84">Install</text>
+    </g>
+    <g fill="#b1bac4" font-size="16">
+      <text x="136" y="112">from the AUR, the</text><text x="136" y="134">repos or your own</text>
+      <text x="379" y="112">a rule picks the</text><text x="379" y="134">compiler flags</text>
+      <text x="622" y="112">makepkg, tuned</text><text x="622" y="134">to your CPU</text>
+      <text x="865" y="112">pacman owns the</text><text x="865" y="134">installed package</text>
+    </g>
+    <text x="622" y="252" fill="#3fb950" font-size="18" font-weight="600" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace">sysforge update</text>
+    <text x="622" y="277" fill="#b1bac4" font-size="16">rebuilds when the source, flags or toolchain change</text>
+  </g>
+</svg>

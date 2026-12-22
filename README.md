@@ -1,8 +1,16 @@
 # SysForge
 
-SysForge is an AUR helper that builds and tracks packages tuned to your CPU. Every package it builds, from the AUR or your own PKGBUILDs, gets `-march=native`, LTO, or whichever rule-based compiler-flag profile matches its PKGBUILD. It can go further with profile-guided optimization (PGO): per package, and for the kernel (AutoFDO and Propeller). It records what it built and with which flags, so `sysforge update` can tell when a package's source, flags or toolchain have moved on. Pacman owns the package database; SysForge owns the build configuration layer above it.
+SysForge is an AUR helper for Arch Linux that builds packages tuned to your CPU and rebuilds them when something they were built from changes.
+
+![A PKGBUILD from the AUR, the repos or your own gets the profile a rule picks for it, is built with those compiler flags and installed by pacman; sysforge update repeats the build when the source, flags or toolchain change](docs/assets/loop.svg)
+
+**Build and maintain a package.** Review the PKGBUILD, build it for your CPU, install it, and let `update` keep it current:
 
 ![On a fresh install, sysforge build cbonsai -si reviews the AUR package's PKGBUILD, builds it with -march=native and installs it; sysforge update then finds nothing to rebuild](docs/assets/quickstart.gif)
+
+**Change your flags, and SysForge knows what is out of date.** It shows which flags differ from the ones a package was built with, then rebuilds it:
+
+![After the default profile changes from standard to optimized, sysforge update --dry-run --explain-drift lists the flags that differ for cbonsai, and sysforge update --rebuild-on-flag-drift rebuilds it](docs/assets/drift.gif)
 
 <sub><!--version-->v4.1.0<!--/version--></sub>
 
@@ -20,39 +28,37 @@ sysforge build neovim-git -si                                 # build and instal
 sysforge update                                               # later: rebuild what has moved on
 ```
 
-[Getting started](docs/guides/getting-started.md) walks through each step: requirements, choosing
-gcc or LLVM, stopping maintenance of a package, reviewing changed sources and the `setup` presets.
+[Getting started](docs/guides/getting-started.md) (**▶ recording**) walks through each step, from
+the requirements to choosing gcc or LLVM.
 
 ---
 
 ## Everyday use
 
 `build`, `update` and `resolve` cover most days; `doctor`, `log` and `state` explain what
-happened, `graphics` lists, checks and reverts the graphics stack in one place, and most
-read-only commands take `--json` for scripts.
-[Everyday commands](docs/guides/commands.md) lists them by task, along with how SysForge fits
-alongside `makepkg` and `pacman`, freezing source downloads and turning the AUR off.
+happened. [Everyday commands](docs/guides/commands.md) lists them all by task, and shows how
+SysForge fits alongside `makepkg` and `pacman`.
 
 ---
 
 ## Guides
 
-Each guide covers one feature, step by step:
+Every package gets `-march=native`, link-time optimization (LTO) or whichever profile matches it.
+The guides cover that and what goes further, one feature each (**▶ recording** marks a page that
+shows it running):
 
-- [Drift and rebuilds](docs/guides/drift.md): what `update` rebuilds on its own after a profile or
-  compiler change, and what it only reports.
-- [Profile-guided optimization](docs/guides/pgo.md): package PGO and kernel
-  AutoFDO/Propeller, including how to collect a profile that actually helps.
+- [Drift and rebuilds](docs/guides/drift.md) (**▶ recording**): what `update` rebuilds on its own
+  after a profile or compiler change, and what it only reports.
+- [Profile-guided optimization (PGO)](docs/guides/pgo.md): for a package, and for the kernel with
+  AutoFDO and Propeller, including how to collect a profile that actually helps.
 - [Sandboxed builds](docs/guides/sandbox.md): running PKGBUILDs in a clean chroot instead of as you.
 - [Freezing sources](docs/guides/freeze.md): `--frozen`, `--thaw`, reviewing changed sources and
   PGP key fetches.
 - [Custom kernels](docs/guides/kernel.md) and [boot entries](docs/guides/boot-entries.md):
   `sysforge run kernel` from config review to boot-safety checks, and the loader entries it writes.
 
-The [concept pages](docs/concepts/) explain the techniques behind them, independent of SysForge:
-how an Arch package is built, compiler optimization, PGO and post-link optimization, compiler
-bootstrapping, shared libraries and ABI, kernel and boot basics, and measuring performance. The
-[glossary](docs/concepts/glossary.md) defines the terms they share.
+The [concept pages](docs/concepts/) explain the techniques themselves, independent of SysForge, and
+the [glossary](docs/concepts/glossary.md) defines the terms.
 
 ---
 

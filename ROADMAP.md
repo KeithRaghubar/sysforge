@@ -113,7 +113,6 @@ canonical ordering.
 | ID | Item | Priority | Effort | Bump |
 |----|------|----------|--------|------|
 | `4.1.0-DEV2` | the unit suite never reads the host's makepkg paths | med | small | patch |
-| `4.0.1-DOC3` | the README shows what SysForge is before it explains it | med | medium | patch |
 | `4.0.0-B20` | the PGO pass plan still describes, and falls back for, the split llvm layout | low | small | patch |
 | `4.0.1-B16` | every log-file line is stamped with its date as well as its time | low | small | patch |
 | `3.5.0-DEV34` | an end-to-end scenario for the --frozen and --thaw flags | low | small | patch |
@@ -204,27 +203,6 @@ canonical ordering.
   ones.
   *Priority: low · Effort: medium · Bump: patch* — the recording infrastructure exists
   (`3.5.0-DEV19`); what's missing is one or two new tapes, each embedded in its guide.
-
----
-
-- **`4.0.1-DOC3` — the README shows what SysForge is before it explains it.**
-  A new visitor meets a dense paragraph (`-march=native`, LTO, PGO, AutoFDO, Propeller) before
-  anything visual, then one recording, then only text and links. Nothing says that any guide has a
-  recording, and `drift.gif`, the clearest thing SysForge does beyond building AUR packages, is
-  only in the drift guide. Rework the top of the README so the first screen answers "what is this?"
-  mostly with visuals:
-  - one plain sentence saying what SysForge does, with the detail moved below the visuals;
-  - a small diagram of the loop: a PKGBUILD, the profile a rule picks for it, the build, the pacman
-    install, and `update` rebuilding when source, flags or toolchain change;
-  - `quickstart.gif` and `drift.gif`, each under a short caption saying what it shows;
-  - a visible mark on each guide link whose page has a recording (today only getting started and
-    the drift guide), so the README promises no visuals a guide lacks. `4.0.1-DOC1` adds more.
-
-  Trim the remaining sections to match, moving detail to the guides. Every image gets alt text, the
-  diagram must read in GitHub's light and dark themes, and the page must stay reasonably light: the
-  GIFs are 2.5 to 3.5 MB each. Check the result with `tools/readme-preview.sh`.
-  *Priority: med · Effort: medium · Bump: patch* — the front page is most people's only look at
-  the project, and two of the recordings it needs already exist.
 
 ---
 
