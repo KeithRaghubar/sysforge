@@ -9,9 +9,11 @@ ui=$(stage_pkg e2e-ui)
 raw=~/e2e/config-ui.raw
 
 step "an interactive build opens a full-screen UI, then compiles"
-answer 'press s to save' 's' -- \
+# pacman's question comes after the UI: a later prompt still reaches the user.
+answer 'press s to save' 's' 'Proceed with installation\?' 'y\n' -- \
     env -u CI -u NO_COLOR TERM=xterm-256color \
-    script -qec "sysforge build $ui --interactive" "$raw"
+    script -qefc "sysforge build $ui --interactive" "$raw"
+assert_installed e2e-ui
 assert_no_sentinel
 
 step "the UI had the whole screen, and the compile one row less"
