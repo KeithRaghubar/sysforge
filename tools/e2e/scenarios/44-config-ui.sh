@@ -33,3 +33,10 @@ rest = raw[closed:raw.index(b"compile step 3")]
 assert b"\x1b[1;%dr" % after in rest, "the bottom row was not reserved"
 assert bar in rest, "the bar was not drawn on the bottom row"
 PY
+
+step "leave nothing for the scenarios sharing this system"
+# In CI they run on one system: left installed, the next profile change would
+# rebuild e2e-ui, and its UI would wait for a key nobody presses.
+sysforge uninstall --yes e2e-ui </dev/null
+assert_not_installed e2e-ui
+[[ -z $(state_get e2e-ui build_mode) ]] || fail "uninstall left e2e-ui's record"
