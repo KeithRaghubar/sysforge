@@ -819,6 +819,82 @@ def test_interactive_proxy_restores_a_terminal_stdin(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
+# 4.0.1-F6: the terminal is taken back when a full-screen UI closes
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("enter, leave", [
+    (b"\x1b[?1049h", b"\x1b[?1049l"),
+    (b"\x1b[?47h", b"\x1b[?47l"),
+    (b"\x1b[?1;1049h", b"\x1b[?1049;25l"),
+])
+def test_alt_screen_exit_is_seen_wherever_the_reads_split_it(enter, leave):
+    stream = b"make nconfig\r\n" + enter + b"\x1b[Hmenu" + leave + b"  CC  a.o\r\n"
+    for cut in range(len(stream) + 1):
+        watch = pty_runner._AltScreenWatch()
+        assert [watch.feed(stream[:cut]), watch.feed(stream[cut:])].count(True) == 1, cut
+
+
+def test_alt_screen_exit_needs_an_enter_and_ignores_an_open_ui():
+    assert not pty_runner._AltScreenWatch().feed(b"\x1b[?1049l\x1b[?25l text")
+    assert not pty_runner._AltScreenWatch().feed(b"\x1b[?1049h menu \x1b[?25h")
+
+
+_UI_CHILD = (
+    "import os, sys, time\n"
+    "def rows(): return os.get_terminal_size(1).lines\n"
+    "print('before', rows(), flush=True)\n"
+    "if 'ui' in sys.argv:\n"
+    "    os.write(1, b'\\x1b[?1049hmenu\\x1b[?10'); time.sleep(0.2)\n"
+    "    os.write(1, b'49l'); time.sleep(0.3)\n"
+    "print('after', rows(), flush=True)\n"
+    "print('got', sys.stdin.readline().strip(), flush=True)\n"
+)
+
+
+@pytest.mark.parametrize("ui, after, calls", [("ui", "after 23", 1), ("no-ui", "after 24", 0)])
+def test_closing_a_ui_hands_the_bottom_row_back(tmp_path, monkeypatch, ui, after, calls):
+    """The child loses a row only once its UI has closed, and its stdin is
+    still the user's afterwards."""
+    monkeypatch.setattr(pty_runner.shutil, "get_terminal_size",
+                        lambda fallback=None: os.terminal_size((80, 24)))
+    sink = _capture_stdout_buffer(monkeypatch)
+    _pipe_stdin(monkeypatch, b"typed\n")
+    seen: list[bytes] = []
+    lines: list[str] = []
+
+    def released() -> int:
+        seen.append(sink.getvalue())
+        return 1
+
+    rc = run_with_pty(
+        [sys.executable, "-c", _UI_CHILD, ui], cwd=tmp_path, env={"PATH": "/usr/bin:/bin"},
+        line_callback=lambda line: lines.append(strip_ansi(line)),
+        forward_bytes=True, interactive=True, on_screen_released=released,
+    )
+    assert rc == 0
+    assert any("before 24" in line for line in lines), lines
+    assert any(after in line for line in lines), lines
+    assert "got typed" in lines
+    assert len(seen) == calls
+    # Called after the whole exit sequence went out, never inside it.
+    assert all(out.endswith(b"\x1b[?1049l") for out in seen)
+
+
+def test_a_failing_release_callback_never_breaks_the_build(tmp_path, monkeypatch):
+    _capture_stdout_buffer(monkeypatch)
+    _pipe_stdin(monkeypatch, b"typed\n")
+
+    def boom() -> int:
+        raise RuntimeError("display gone")
+
+    assert run_with_pty(
+        [sys.executable, "-c", _UI_CHILD, "ui"], cwd=tmp_path, env={"PATH": "/usr/bin:/bin"},
+        line_callback=lambda _l: None, forward_bytes=True, interactive=True,
+        on_screen_released=boom,
+    ) == 0
+
+
+# ---------------------------------------------------------------------------
 # 3.5.0-B121: cargo frames drawn at a fixed width, clipped to the live width
 # ---------------------------------------------------------------------------
 

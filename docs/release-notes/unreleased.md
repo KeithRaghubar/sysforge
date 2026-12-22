@@ -61,6 +61,10 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
+- **`4.0.1-F6` — a reviewed kernel build shows the progress bar once the config menu closes.** **Before:** with the config review on (the default at a terminal), the build kept the whole terminal until it ended, so the hour of compiling after `nconfig` showed no progress bar. **Now:** when the menu closes, the bar comes back on the bottom row with the step, the elapsed time and the `kbuild N%` count, and later prompts still work. The compile now counts toward the recorded build time, which before left out a reviewed build entirely. The same applies to any `--interactive` build that opens a full-screen program; one that opens none keeps the whole terminal, as before.
+
+---
+
 - **`4.1.0-DEV1` — `tools/dev_install.sh` replaces stale copies of sysforge's own hook files.** **Before:** any regular file at a target path was skipped as possibly package-owned, so hooks and the helper an earlier `sysforge setup` had copied into place stayed as they were. An old `pacman-hook-helper.sh` without the `linkage` kind then answered `sysforge-linkage.hook` with an empty sentinel and never ran the scan. **Now:** it asks `pacman -Qo`: a file a package owns is still skipped, as is an unowned file that differs from the checkout (a config with local edits). An unowned file identical to the checkout, or an unowned copy of a hook or the helper, is replaced by the symlink.
 
 ---

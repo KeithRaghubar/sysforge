@@ -50,6 +50,7 @@ running `make e2e`.
 | `30-flag-drift` | a default-profile change reported by `update --dry-run` and rebuilt by `--rebuild-on-flag-drift` |
 | `35-update-devel` | `update --devel` on a `-git` package: nothing rebuilt with no new commit, the new `pkgver()` built after one, the built commit recorded |
 | `40-pre-install-failure` | a build failing before any install leaves no sentinel |
+| `44-config-ui` | a full-screen config UI in an interactive build gets the whole terminal, and the progress bar is back on the bottom row once it closes |
 | `45-interactive` | `update --interactive` and `build --interactive` put pacman's conflict question to the user; without the flag the install stops and nothing changes |
 | `46-dropin-batch` | a drop-in replacement installed beside an unrelated conflict stops instead of removing the unrelated package; alone, it replaces its target without a question |
 | `47-unattended` | with stdin closed and no terminal, `--unattended` and `update --yes` refuse a change awaiting review and an un-opted-in repo package, say why and install nothing; `uninstall --yes` completes |

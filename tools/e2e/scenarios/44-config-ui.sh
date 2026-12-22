@@ -1,0 +1,33 @@
+# shellcheck shell=bash
+# The progress bar comes back once a full-screen config UI closes (4.0.1-F6).
+# A stand-in for the kernel's nconfig runs in an interactive build on a real
+# terminal; script(1) keeps the raw stream, since what is checked is where on
+# the screen the bar is drawn.
+# start: ready
+
+ui=$(stage_pkg e2e-ui)
+raw=~/e2e/config-ui.raw
+
+step "an interactive build opens a full-screen UI, then compiles"
+answer 'press s to save' 's' -- \
+    env -u CI -u NO_COLOR TERM=xterm-256color \
+    script -qec "sysforge build $ui --interactive" "$raw"
+assert_no_sentinel
+
+step "the UI had the whole screen, and the compile one row less"
+python3 - "$raw" <<'PY' || fail "the progress bar did not come back after the UI closed"
+import re
+import sys
+
+raw = open(sys.argv[1], "rb").read()
+opened, closed = raw.index(b"\x1b[?1049h"), raw.rindex(b"\x1b[?1049l")
+before = int(re.search(rb"rows before: (\d+)", raw).group(1))
+after = int(re.search(rb"rows after: (\d+)", raw).group(1))
+assert after == before - 1, f"rows went {before} -> {after}"
+
+bar = b"\x1b[%d;1H\x1b[2K[SYSFORGE][PROGRESS]" % before
+assert bar not in raw[opened:closed], "the bar was drawn over the UI"
+rest = raw[closed:raw.index(b"compile step 3")]
+assert b"\x1b[1;%dr" % after in rest, "the bottom row was not reserved"
+assert bar in rest, "the bar was not drawn on the bottom row"
+PY
