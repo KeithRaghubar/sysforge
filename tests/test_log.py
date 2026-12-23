@@ -364,10 +364,10 @@ def test_message_written_to_both_logs(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Per-line time stamp in file logs (3.5.0-F5)
+# Per-line date and time stamp in file logs (3.5.0-F5, 4.0.1-B16)
 # ---------------------------------------------------------------------------
 
-_STAMPED = re.compile(r"^\d{2}:\d{2}:\d{2} \[SYSFORGE\]\[(\w+)\](\[\w+\]) (.*)$")
+_STAMPED = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \[SYSFORGE\]\[(\w+)\](\[\w+\]) (.*)$")
 
 
 def _body_lines(path):
@@ -420,7 +420,7 @@ def test_session_header_is_not_stamped(tmp_path):
     assert path.read_text().splitlines()[1].startswith("# sysforge run toolchain: ")
 
 
-def test_day_change_emits_date_marker(tmp_path, monkeypatch):
+def test_every_line_carries_its_own_date(tmp_path, monkeypatch):
     from datetime import datetime as real_dt
 
     clock = [real_dt(2026, 10, 18, 23, 59, 58)]
@@ -440,10 +440,9 @@ def test_day_change_emits_date_marker(tmp_path, monkeypatch):
     log.close_unified_log(success=False)
     tail = path.read_text().splitlines()[3:]
     assert tail == [
-        "23:59:58 [SYSFORGE][INFO][X] before",
-        "# date: 2026-10-19",
-        "00:00:03 [SYSFORGE][INFO][X] after",
-        "00:00:03 [SYSFORGE][INFO][X] same day",
+        "2026-10-18 23:59:58 [SYSFORGE][INFO][X] before",
+        "2026-10-19 00:00:03 [SYSFORGE][INFO][X] after",
+        "2026-10-19 00:00:03 [SYSFORGE][INFO][X] same day",
     ]
 
 

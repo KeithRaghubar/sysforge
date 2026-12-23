@@ -32,5 +32,22 @@ grep -q '^freeze_sources = true$' "$conf" || fail "could not freeze sources"
 rm -rf ~/src/cbonsai
 expect_exit 1 sysforge build cbonsai </dev/null
 [[ ! -e ~/src/cbonsai ]] || fail "a frozen run cloned cbonsai"
+
+step "--no-frozen lifts the configured freeze for one run"
+sysforge --no-frozen fetch cbonsai </dev/null
+[[ -f ~/src/cbonsai/PKGBUILD ]] || fail "--no-frozen did not let the clone through"
+rm -rf ~/src/cbonsai
+expect_exit 1 sysforge fetch cbonsai </dev/null
+[[ ! -e ~/src/cbonsai ]] || fail "the freeze did not come back after --no-frozen"
 sudo sed -i 's/^freeze_sources = true$/freeze_sources = false/' "$conf"
+
+step "--frozen refuses a clone with the freeze off in the config"
+expect_exit 1 sysforge --frozen fetch cbonsai </dev/null
+[[ ! -e ~/src/cbonsai ]] || fail "--frozen let cbonsai be cloned"
+
+step "--thaw lets the named package through, and only that one"
+expect_exit 1 sysforge --frozen --thaw e2e-hello fetch cbonsai </dev/null
+[[ ! -e ~/src/cbonsai ]] || fail "thawing another package let cbonsai be cloned"
+sysforge --frozen --thaw cbonsai fetch cbonsai </dev/null
+[[ -f ~/src/cbonsai/PKGBUILD ]] || fail "--thaw cbonsai did not let the clone through"
 assert_no_sentinel

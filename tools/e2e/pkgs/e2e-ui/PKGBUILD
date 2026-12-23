@@ -1,0 +1,31 @@
+# A local package for the end-to-end tier: build() opens a stand-in for the
+# kernel's `make nconfig` (it enters the alternate screen, waits for a key and
+# leaves it), then runs a few seconds of plain output, printing the rows its
+# terminal has at each point.
+pkgname=e2e-ui
+pkgver=1.0
+pkgrel=1
+pkgdesc="sysforge end-to-end test package with a full-screen config UI"
+arch=('any')
+license=('MIT')
+
+build() {
+    local size
+    size=$(stty size </dev/tty)
+    echo "rows before: ${size% *}"
+    printf '\033[?1049h\033[2J\033[Hstand-in config, press s to save'
+    read -rsn1 </dev/tty
+    printf '\033[?1049l'
+    sleep 1
+    size=$(stty size </dev/tty)
+    echo "rows after: ${size% *}"
+    local n
+    for n in 1 2 3; do
+        echo "compile step $n"
+        sleep 1
+    done
+}
+
+package() {
+    install -d "$pkgdir/usr/share/e2e-ui"
+}

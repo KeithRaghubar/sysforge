@@ -248,7 +248,8 @@ def _isolate_local_pacman_db(monkeypatch, tmp_path_factory):
 
 
 class HostStateError(BaseException):
-    """A test reached the host's pacman database through a real subprocess.
+    """A test reached the host's pacman database through a real subprocess, or
+    its makepkg.conf.
 
     ``BaseException``, not ``AssertionError``: sysforge's best-effort probes
     catch ``Exception`` and fall back, which would swallow the fence and leave
@@ -328,6 +329,57 @@ def _fence_host_pacman_queries(request, monkeypatch):
     # and clear the hits they provoked on purpose.
     yield hits
     # Only when the test body passed: a fence that propagated already failed it.
+    call = getattr(request.node, "_sf_call_report", None)
+    if hits and call is not None and call.passed:
+        pytest.fail(f"{hits[0]} (swallowed by the code under test)", pytrace=False)
+
+
+# The developer's own makepkg.conf files, resolved before any test moves $HOME.
+_HOST_MAKEPKG_CONF = Path("/etc/makepkg.conf")
+_HOST_USER_MAKEPKG_CONFS = {
+    Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "pacman/makepkg.conf",
+    Path.home() / ".makepkg.conf",
+}
+_MAKEPKG_PATH_VARS = ("PKGDEST", "BUILDDIR", "SRCDEST", "LOGDEST")
+
+
+@pytest.fixture(autouse=True)
+def _isolate_makepkg_conf(request, monkeypatch, tmp_path_factory):
+    """
+    No test sees the machine's makepkg.conf or makepkg path variables (4.1.0-DEV2).
+
+    ``pacman.get_pkgdest()`` and its siblings resolved against the developer's
+    real config, so with a ``PKGDEST`` set, toolchain tests ran ``bsdtar`` over
+    a gigabyte of real packages, and found members the test never built.
+
+    Every layered read goes through ``config._parse_one_makepkg_conf``, however
+    the caller imported ``parse_system_makepkg_conf``, so the cut is there: the
+    system conf is a stand-in with no path keys, the host user's confs read as
+    absent, and a read of the real ``/etc/makepkg.conf`` fails the test (at
+    teardown too, as the resolver swallows exceptions). A test points a path
+    somewhere by patching ``parse_system_makepkg_conf`` or with the scenario's
+    ``use_pkgdest()``.
+    """
+    from sysforge.primitives import config
+    for var in _MAKEPKG_PATH_VARS:
+        monkeypatch.delenv(var, raising=False)
+    stand_in = tmp_path_factory.mktemp("makepkg-conf") / "makepkg.conf"
+    stand_in.write_text('CARCH="x86_64"\n')  # not empty: an empty conf warns
+    monkeypatch.setattr(config, "SYSTEM_MAKEPKG_CONF", stand_in)
+    real_parse = config._parse_one_makepkg_conf
+    hits: list[str] = []
+
+    def fenced_parse(path):
+        if Path(path) in _HOST_USER_MAKEPKG_CONFS:
+            return {}
+        if Path(path) == _HOST_MAKEPKG_CONF:
+            msg = f"test read the host's {path}; patch config.parse_system_makepkg_conf"
+            hits.append(msg)
+            raise HostStateError(msg)
+        return real_parse(path)
+
+    monkeypatch.setattr(config, "_parse_one_makepkg_conf", fenced_parse)
+    yield hits
     call = getattr(request.node, "_sf_call_report", None)
     if hits and call is not None and call.passed:
         pytest.fail(f"{hits[0]} (swallowed by the code under test)", pytrace=False)
@@ -960,12 +1012,8 @@ def update_scenario(fake_run, state_dir, tmp_path, monkeypatch):
     # rebuild decision is genuinely exercised.
     fake_run.passthrough("vercmp")
 
-    # Neutralize the host's real /etc/makepkg.conf so get_pkgdest() is None by
-    # default (the build then searches each PKGBUILD's own dir). use_pkgdest()
-    # overrides this to point PKGDEST at a temp dir. Without this, tests would
-    # non-deterministically pick up the developer machine's actual PKGDEST.
-    monkeypatch.setattr(
-        "sysforge.primitives.config.parse_system_makepkg_conf", lambda: {})
+    # get_pkgdest() is None by default (_isolate_makepkg_conf), so the build
+    # searches each PKGBUILD's own dir; use_pkgdest() points it at a temp dir.
     # 4.1.0-F5: the early system upgrade previews the transaction first. By
     # default the preview is unavailable, so a --sysupgrade run takes the
     # trailing -Syu the older tests describe; set_preview() drives the early

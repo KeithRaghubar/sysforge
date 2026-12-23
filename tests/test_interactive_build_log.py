@@ -8,6 +8,7 @@ run_with_pty's two-way proxy: the whole stream is teed into the per-package
 log, and the failure tail is repeated under [BUILD] (both logs) and fed to the
 build diagnosis.
 """
+import contextlib
 import subprocess
 
 import pytest
@@ -106,3 +107,45 @@ def test_both_build_paths_feed_the_kbuild_count(tmp_path, monkeypatch):
         with kbuild_progress.counting(None) as counter:
             makepkg_invoke.invoke_makepkg(pb, conf, {}, interactive=interactive)
         assert counter.count == 2, interactive
+
+
+def test_the_bar_comes_back_when_the_config_ui_closes(tmp_path, monkeypatch):
+    """4.0.1-F6: the yield ends at the UI's exit, not at the build's, and only
+    then does a quiet spell reach the bar."""
+    from sysforge.primitives import progress_hooks
+    events = []
+
+    class _Hooks:
+        yielded = False
+
+        @contextlib.contextmanager
+        def yield_terminal(self, kind="prompt"):
+            events.append(f"yield {kind}")
+            self.yielded = True
+            try:
+                yield
+            finally:
+                self.yielded = False
+                events.append("take back")
+
+        def reserved_rows(self):
+            return 0 if self.yielded else 1
+
+        def heartbeat(self, detail):
+            events.append(detail)
+
+    def _fake_pty(cmd, *, idle_callback, on_screen_released, **kw):
+        idle_callback(None)                 # the user is reading the menu
+        events.append(on_screen_released())
+        idle_callback("\x1b[1m[3/9] CC a.o\x1b[0m")
+        events.append("exit")
+        return 0
+
+    prior = progress_hooks.hooks()
+    progress_hooks.register(_Hooks())
+    monkeypatch.setattr(makepkg_invoke, "run_with_pty", _fake_pty)
+    try:
+        _invoke(tmp_path)
+    finally:
+        progress_hooks.register(prior)
+    assert events == ["yield child", "take back", 1, "[3/9] CC a.o", "exit"]

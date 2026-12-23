@@ -22,10 +22,9 @@ File logging (always full verbosity, all levels):
                     Same lifecycle as the unified log.
 
 Format: [SYSFORGE][LEVEL][TAG] message
-File lines carry a wall-clock prefix: HH:MM:SS [SYSFORGE][LEVEL][TAG] message
-(3.5.0-F5). The terminal copy never does. A ``# date: YYYY-MM-DD`` line marks
-each day change after the session header, so a run past midnight still reads
-unambiguously.
+File lines carry a date and time: YYYY-MM-DD HH:MM:SS [SYSFORGE][LEVEL][TAG]
+message (3.5.0-F5, 4.0.1-B16), so a line found by grep places itself. The
+terminal copy never does.
 
 Colour: when the output stream is a TTY and ``NO_COLOR`` is unset, the LEVEL
 token is coloured by severity (red for ERROR, yellow for WARN, dim for DEBUG)
@@ -64,13 +63,12 @@ _COLOR_MODE = "auto"  # one of {"auto", "always", "never"}; see use_color()
 _UNICODE_MODE = "auto"  # one of {"auto", "always", "never"}; see use_unicode()
 _unified_log_fh = None
 _pkg_log_fh = None
-# Guards both handles and the stamp bookkeeping: worker threads (the profraw
+# Guards both handles: worker threads (the profraw
 # merge daemon, the sudo keepalive) log too, and without it a line could hit
-# a closed handle, land between a close's truncate and its cleared marker, or
-# race _stamp's date marker (3.5.0-B87). Re-entrant: open_* write their
+# a closed handle, or land between a close's truncate and its cleared marker
+# (3.5.0-B87). Re-entrant: open_* write their
 # header through _write_to_files while holding it.
 _FILE_LOCK = threading.RLock()
-_last_stamp_date: str | None = None  # date of the last stamped/headed file line
 
 # ---------------------------------------------------------------------------
 # ANSI colour support — the single colour authority for all sysforge output.
@@ -116,27 +114,16 @@ _SEP = "# " + "─" * 60 + "\n"
 
 
 def _session_header(label: str) -> str:
-    global _last_stamp_date
-    now = datetime.now()
-    _last_stamp_date = now.strftime("%Y-%m-%d")
-    return f"{_SEP}# {label}: {now:%Y-%m-%d %H:%M:%S}\n{_SEP}"
+    return f"{_SEP}# {label}: {datetime.now():%Y-%m-%d %H:%M:%S}\n{_SEP}"
 
 
 def _stamp(line: str) -> str:
-    """Prefix a file line with ``HH:MM:SS `` (3.5.0-F5).
+    """Prefix a file line with ``YYYY-MM-DD HH:MM:SS `` (3.5.0-F5).
 
-    The session header names the date, so the stamp keeps only the time; when
-    the date has moved on since the last stamped line a ``# date:`` marker is
-    emitted first, keeping durations across midnight readable.
+    The date is on every line (4.0.1-B16): the logs append across runs and
+    days, and a line read out of context was taken for the wrong day's.
     """
-    global _last_stamp_date
-    now = datetime.now()
-    day = now.strftime("%Y-%m-%d")
-    marker = ""
-    if _last_stamp_date is not None and day != _last_stamp_date:
-        marker = f"# date: {day}\n"
-    _last_stamp_date = day
-    return f"{marker}{now:%H:%M:%S} {line}"
+    return f"{datetime.now():%Y-%m-%d %H:%M:%S} {line}"
 
 
 def set_verbosity(level: int) -> None:

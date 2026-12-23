@@ -91,3 +91,31 @@ def test_swallowed_hit_fails_at_teardown(tmp_path):
     assert proc.returncode != 0, out
     assert "swallowed by the code under test" in out
     assert "1 passed, 1 error" in out
+
+
+# ---------------------------------------------------------------------------
+# The host's makepkg.conf (4.1.0-DEV2)
+# ---------------------------------------------------------------------------
+
+def test_no_makepkg_path_resolves_to_the_hosts():
+    assert [pacman.get_pkgdest(), pacman.get_builddir(),
+            pacman.get_srcdest(), pacman.get_logdest()] == [None] * 4
+
+
+def test_modules_that_bound_the_parser_at_import_are_covered_too():
+    from sysforge import update
+    from sysforge.build import makepkg_wrapper
+    from sysforge.primitives import makepkg_conf
+    for module in (update, makepkg_wrapper, makepkg_conf):
+        assert module.parse_system_makepkg_conf() == {"CARCH": '"x86_64"'}
+
+
+def test_a_read_of_the_real_makepkg_conf_fails(_isolate_makepkg_conf, monkeypatch):
+    """Even through the resolver, whose ``except Exception`` falls back."""
+    from pathlib import Path
+
+    from sysforge.primitives import config
+    monkeypatch.setattr(config, "SYSTEM_MAKEPKG_CONF", Path("/etc/makepkg.conf"))
+    with pytest.raises(HostStateError, match="host's /etc/makepkg.conf"):
+        pacman.get_pkgdest()
+    _isolate_makepkg_conf.clear()  # provoked on purpose

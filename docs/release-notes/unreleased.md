@@ -61,7 +61,23 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
+- **`3.5.0-DEV34` — the end-to-end tier covers `--frozen`, `--no-frozen` and `--thaw`.** **Before:** `90-source-policy` covered only `freeze_sources` in the config. **Now:** it also checks that `--frozen` refuses a clone with the config off, `--no-frozen` lets one through with it on, and `--thaw` lets through the named package only.
+
+---
+
+- **`4.0.1-DOC3` — the README shows what SysForge is before it explains it.** **Before:** the README opened with a dense paragraph on compiler techniques and one recording, and nothing said which guides had one. **Now:** it opens with one sentence, a diagram of the loop from PKGBUILD to `sysforge update`, and two captioned recordings: building a package, and rebuilding it after a flag change. Links to guides with a recording are marked **▶ recording**, and the sections below are shorter, with the detail left to the guides.
+
+---
+
+- **`4.0.1-F6` — a reviewed kernel build shows the progress bar once the config menu closes.** **Before:** with the config review on (the default at a terminal), the build kept the whole terminal until it ended, so the hour of compiling after `nconfig` showed no progress bar. **Now:** when the menu closes, the bar comes back on the bottom row with the step, the elapsed time and the `kbuild N%` count, and later prompts still work. The compile now counts toward the recorded build time, which before left out a reviewed build entirely. The same applies to any `--interactive` build that opens a full-screen program; one that opens none keeps the whole terminal, as before.
+
+---
+
 - **`4.1.0-DEV1` — `tools/dev_install.sh` replaces stale copies of sysforge's own hook files.** **Before:** any regular file at a target path was skipped as possibly package-owned, so hooks and the helper an earlier `sysforge setup` had copied into place stayed as they were. An old `pacman-hook-helper.sh` without the `linkage` kind then answered `sysforge-linkage.hook` with an empty sentinel and never ran the scan. **Now:** it asks `pacman -Qo`: a file a package owns is still skipped, as is an unowned file that differs from the checkout (a config with local edits). An unowned file identical to the checkout, or an unowned copy of a hook or the helper, is replaced by the symlink.
+
+---
+
+- **`4.1.0-DEV2` — the unit suite never reads the host's makepkg paths.** **Before:** most tests resolved `PKGDEST`, `BUILDDIR`, `SRCDEST` and `LOGDEST` from the developer's own `makepkg.conf`, so with `PKGDEST` set six BOLT tests ran `bsdtar` over every real llvm and clang package there, and results could differ from CI's. **Now:** every test gets a stand-in `makepkg.conf` and none of those variables, and a test that reads the real `/etc/makepkg.conf` fails.
 
 ---
 
@@ -82,6 +98,10 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.0.1-B14` — a missing dependency no repo carries is reported as an AUR dependency to build, not as version skew.** **Before:** whenever makepkg could not install a dependency, sysforge warned that related PKGBUILDs were probably at different versions and suggested `sysforge fetch` and a forced rebuild. For an AUR dependency that had never been built (on 2026-12-06, four makedepends of `lib32-imlib2`, after an earlier dependency failed) that advice repeats the failure. **Now:** the missing names are checked against the repos. A name a repo carries keeps the version-skew hint. A name no repo carries is reported as an AUR dependency that is not built or installed, with the `sysforge build <dep>` command to run, a pointer to `sysforge state failed` when that dependency failed to build earlier, and, for a sandboxed build, the note that a package built on the host may be missing from the local repo.
+
+---
+
+- **`4.0.1-B16` — every log-file line carries its date as well as its time.** **Before:** lines were stamped with the time only and the date was in the session header, so a line found with `grep` or `tail` in a log that spans weeks could be read as the wrong day's. **Now:** each line starts `YYYY-MM-DD HH:MM:SS`, and the `# date:` lines written at midnight are gone. Terminal output is still unstamped.
 
 ---
 

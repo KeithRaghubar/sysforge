@@ -39,7 +39,8 @@ inside one.
 Public API:
     run_with_pty(cmd, *, cwd, env, line_callback, forward_bytes,
                  preexec_fn=None, idle_callback=None, idle_timeout_s=30.0,
-                 reserve_bottom_rows=0) -> int
+                 reserve_bottom_rows=0, interactive=False,
+                 on_screen_released=None) -> int
 """
 import codecs
 import contextlib
@@ -344,6 +345,38 @@ class _StreamBoundary:
                 self._step(b)
 
 
+# Entering (h) or leaving (l) the alternate screen: DECSET 1049, or the older
+# 47 and 1047, alone or among other private modes.
+_ALT_SCREEN_RE = re.compile(rb"\x1b\[\?(?:\d+;)*(?:47|1047|1049)(?:;\d+)*([hl])")
+# A private-mode sequence cut off at the end of what has arrived so far.
+_PARTIAL_MODE_RE = re.compile(rb"\x1b(?:\[(?:\?[0-9;]{0,32})?)?$")
+
+
+class _AltScreenWatch:
+    """Spot a full-screen program closing in a byte stream (4.0.1-F6).
+
+    A curses UI enters the alternate screen when it opens and leaves it when it
+    closes. ``feed`` returns True for the chunk that completes a leave which
+    followed an enter; a leave on its own is a reset, not a UI closing.
+    """
+
+    def __init__(self) -> None:
+        self._pending = b""
+        self._entered = False
+
+    def feed(self, chunk: bytes) -> bool:
+        data = self._pending + chunk
+        partial = _PARTIAL_MODE_RE.search(data)
+        self._pending = partial.group() if partial else b""
+        closed = False
+        for m in _ALT_SCREEN_RE.finditer(data):
+            if m.group(1) == b"h":
+                self._entered, closed = True, False
+            elif self._entered:
+                self._entered, closed = False, True
+        return closed
+
+
 def _set_winsize(fd: int, rows: int, cols: int) -> None:
     with contextlib.suppress(OSError):
         fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
@@ -424,6 +457,7 @@ def run_with_pty(
     reserve_bottom_rows: int = 0,
     interactive: bool = False,
     clip_cargo_frames: bool = False,
+    on_screen_released: Optional[Callable[[], int]] = None,
 ) -> int:
     """Spawn cmd with stdout+stderr attached to a pty. Returns the child's
     return code.
@@ -457,6 +491,14 @@ def run_with_pty(
     and ``line_callback`` still sees every line, which is how an interactive
     build's output reaches the logs. No rows are reserved (the child owns the
     screen; the caller yields the terminal) and every byte is forwarded.
+
+    ``on_screen_released`` (4.0.1-F6, interactive only) is called once, when a
+    full-screen UI the child opened closes (it leaves the alternate screen).
+    The caller takes the terminal back there and returns the rows it reserved;
+    the child's pty shrinks by that many, as under ``reserve_bottom_rows``, and
+    the rest of the run keeps a visible progress bar. Stdin stays proxied, so a
+    later prompt still works. A child that never leaves an alternate screen
+    keeps the whole screen to the end.
 
     ``clip_cargo_frames`` is for a child whose cargo draws its progress bar at
     a fixed width it was handed (the sandbox, 3.5.0-B9): forwarded frames are
@@ -567,6 +609,10 @@ def run_with_pty(
         hooks = progress_hooks.hooks()
         boundary = _StreamBoundary() if forward_bytes else None
         forwarding = hooks.forwarding_output() if forward_bytes else contextlib.nullcontext()
+        screen_watch = (
+            _AltScreenWatch() if (interactive and on_screen_released is not None) else None
+        )
+        screen_released = False
         buf = ""
         last_activity = time.monotonic()
         last_refresh = last_activity
@@ -650,6 +696,21 @@ def run_with_pty(
                                 pass
                             if boundary is not None:
                                 boundary.feed(out)
+                    if screen_watch is not None and screen_watch.feed(chunk):
+                        screen_released = True
+                    # The caller's first frame must not land inside a sequence.
+                    if (screen_released and boundary is not None and boundary.at_boundary
+                            and on_screen_released is not None):
+                        screen_released, screen_watch = False, None
+                        # The bar must never be the reason a build stops.
+                        with contextlib.suppress(Exception):
+                            # Read by _on_winch too, so a later resize keeps it.
+                            reserve_bottom_rows = on_screen_released()
+                        if reserve_bottom_rows:
+                            # The kernel sends the child's foreground group SIGWINCH.
+                            new_sz = shutil.get_terminal_size(fallback=(80, 24))
+                            _set_winsize(master_fd, max(1, new_sz.lines - reserve_bottom_rows),
+                                         new_sz.columns)
                     buf += decoder.decode(chunk)
                     while (idx := buf.find("\n")) != -1:
                         line, buf = buf[:idx], buf[idx + 1:]

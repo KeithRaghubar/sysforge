@@ -645,18 +645,40 @@ def invoke_makepkg(pkgbuild_path, conf_path, resolved_profile,
             clean = strip_ansi(line)
             interactive_lines.append(clean)
             log.write_pkg_log(clean)
-            # The bar is yielded here, but the count still teaches the next
-            # unattended kernel build its total.
+            # Counted while the bar is yielded too: the total is what the next
+            # kernel build's percentage is measured against.
             kbuild_progress.feed(clean)
 
+        ui_closed = False
+
+        def _on_screen_released() -> int:
+            # 4.0.1-F6: the config UI has closed and the rest is a plain
+            # compile. End the yield now: the bar and its clock come back.
+            nonlocal ui_closed
+            ui_closed = True
+            yielded.close()
+            return progress_hooks.hooks().reserved_rows()
+
+        def _on_interactive_idle(latest: str | None) -> None:
+            # Bar detail only, and only once the bar is back: a log line here
+            # could land in the middle of the UI, and _tee logs every line.
+            if ui_closed:
+                progress_hooks.hooks().heartbeat(
+                    strip_ansi(latest).strip() if latest
+                    else f"no output for ~{MAKEPKG_HEARTBEAT_S:.0f}s")
+
         try:
-            with progress_hooks.hooks().yield_terminal("child"):
+            with contextlib.ExitStack() as yielded:
+                yielded.enter_context(progress_hooks.hooks().yield_terminal("child"))
                 returncode = run_with_pty(
                     cmd, cwd=build_dir, env=env,
                     line_callback=_tee,
                     forward_bytes=True,
                     preexec_fn=make_child_preexec(child_mem_cap),
+                    idle_callback=_on_interactive_idle,
+                    idle_timeout_s=MAKEPKG_HEARTBEAT_S,
                     interactive=True,
+                    on_screen_released=_on_screen_released,
                 )
         finally:
             # The container-side conf is only needed while makepkg runs; the
