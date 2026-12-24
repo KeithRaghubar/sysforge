@@ -1,4 +1,4 @@
-.PHONY: all help surface check-surface install-hooks dev venv build install dev-install dev-uninstall clean distclean test test-x test-live lint typecheck coverage coverage-ratchet coverage-ratchet-update man demo-gif readme-preview \
+.PHONY: all help surface check-surface repo-layout install-hooks dev venv build install dev-install dev-uninstall clean distclean test test-x test-live lint typecheck coverage coverage-ratchet coverage-ratchet-update man demo-gif readme-preview \
         dev-deps dev-deps-core dev-deps-pkg dev-deps-container dev-deps-release dev-deps-docs dev-deps-list \
         lint-py lint-sh \
         bench-completions check-shipped check-personal check-standards check-bump check-standards-at next-id next-bump design check-design pre-release print-gates audit \
@@ -301,6 +301,9 @@ surface: ## Regenerate tests/data/surface.json, the snapshot of every user-facin
 
 check-surface: ## Gate: surface snapshot current; changes vs main recorded in release notes
 	uv run --no-sync python tools/surface.py --check
+
+repo-layout: ## Regenerate tests/data/repo_layout.json, the Arch package layout sysforge expects
+	uv run --no-sync python tools/repo_layout.py --write
 
 check-design: ## Gate: DESIGN.md in sync with docs/design/
 	uv run --no-sync python tools/build_design.py --check

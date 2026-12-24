@@ -121,7 +121,7 @@
 #   groups        = ["cosmic-*"]         # ALL match; supports fnmatch globs
 #   not_groups    = ["multilib"]         # ALL absent; exact match
 #   depends_any   = ["libfoo.so"]        # ANY present; exact match
-#   depends_all   = ["glibc", "gcc-libs"] # ALL present; exact match
+#   depends_all   = ["glibc", "libgcc"]   # ALL present; exact match
 #   not_depends   = ["qt5-base"]         # ALL absent; exact match
 #   makedepends_any = ["cargo"]          # ANY present; exact match
 #   makedepends_all = ["cmake", "ninja"] # ALL present; exact match

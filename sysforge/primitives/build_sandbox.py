@@ -1508,16 +1508,33 @@ def cached_repo_artifact(name: str) -> Path | None:
     return pacman.cached_repo_pkg_file(name, version)
 
 
+# Repo packages Arch replaced with several smaller ones and then drops. Once
+# dropped, the installed copy reads as foreign, but there is nothing to build:
+# the PKGBUILD depending on it has to name the new packages (4.1.0-B11).
+SPLIT_REPO_PACKAGES = {
+    "gcc-libs": ("libasan", "libatomic", "libgcc", "libgfortran", "libgomp", "liblsan",
+                 "libobjc", "libquadmath", "libstdc++", "libtsan", "libubsan"),
+}
+
+
 def unbuildable_foreign_hint(names) -> str:
     """Why a foreign dep with no build anywhere stops the build, and the fix.
 
     One wording for the resolver's refusal and the local repo's warning.
     """
-    names = sorted(names)
+    split = sorted(n for n in names if n in SPLIT_REPO_PACKAGES)
+    names = sorted(n for n in names if n not in SPLIT_REPO_PACKAGES)
+    hints = [f"Arch replaced {n} with {', '.join(SPLIT_REPO_PACKAGES[n])}; change the "
+             f"PKGBUILD that depends on {n} to name the ones it needs, and tell its "
+             "maintainer" for n in split]
+    if not names:
+        return "; ".join(hints)
     them = "it" if len(names) == 1 else "them"
-    return (f"no stock repo carries {', '.join(names)}, and no build of "
-            f"{them} is in PKGDEST (or, unset, beside its PKGBUILD), the local repo "
-            f"or the pacman cache; build {them} first: sysforge build {' '.join(names)}")
+    hints.append(
+        f"no stock repo carries {', '.join(names)}, and no build of "
+        f"{them} is in PKGDEST (or, unset, beside its PKGBUILD), the local repo "
+        f"or the pacman cache; build {them} first: sysforge build {' '.join(names)}")
+    return "; ".join(hints)
 
 
 def _session_relations() -> tuple[dict, dict]:

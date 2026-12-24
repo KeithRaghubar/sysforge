@@ -69,6 +69,18 @@ It is in `CI_JOBS` as a `live` job of its own (with `llvm-libs` installed for th
 runtime libraries, the host copy the library check must not resolve to), so `pre-release` runs it;
 the release preflight does not (`_RELEASE_GATE_EXEMPT`).
 
+**The repo-layout check** (`tests/test_repo_layout.py`, `4.1.0-DEV3`) covers the other half of that
+question offline, inside `make test`: which packages exist, not what is in them. It reads the sync
+databases pacman last downloaded (`tools/repo_layout.py`, straight from `/var/lib/pacman/sync`), so
+it fails on the first run after the `pacman -Sy` that brings a change. Two checks: every official
+package name in a sysforge list still exists (`NAMED`; a new list gets a row), and each watched
+pkgbase (gcc, llvm, mesa, the kernels, rust, the NVIDIA driver, the lib32 LLVM and mesa) builds
+exactly the packages in `tests/data/repo_layout.json`. The second is what catches a split, which
+leaves every old name in place. After fixing what assumed the old layout, `make repo-layout` rewrites
+the snapshot. It is skipped without an Arch sync database, and its multilib packages without
+`[multilib]` (CI's container has none). It runs in the required `gates` job, so an upstream change
+fails every pull request until the snapshot is updated.
+
 **Which tier a test belongs in.** Every fix and feature ships unit tests. A fix also ships a
 test in a higher tier when the defect crossed a boundary the unit suite stubs, since a stub encodes
 the same assumption the bug broke:
@@ -79,7 +91,8 @@ the same assumption the bug broke:
 | state one command leaves for the next (sentinels, `build_state.toml`, the local repo) | `make e2e` scenario |
 | a real terminal (prompts, progress, line discipline) | `make e2e` (prompts answered by `tools/e2e/answer.py`) or the terminal-replay tests (`3.5.0-DEV22`) |
 | a build inside the sandbox (the chroot, its local repo) | `make vm-e2e`: a container cannot start it |
-| what the live repos or mirrors hold (a package split, rename or file move; a stale sync DB) | `make test-live` |
+| which official packages exist and which pkgbase builds them (a split, rename or removal) | a `NAMED` row or watched pkgbase in the repo-layout check (`make test`) |
+| what the live repos or mirrors hold inside a package or PKGBUILD (a file move; a stale sync DB) | `make test-live` |
 | nothing: logic inside a seam the unit tests exercise for real | unit tests only |
 
 When a boundary applies but a higher-tier test is impractical (a precondition that costs an

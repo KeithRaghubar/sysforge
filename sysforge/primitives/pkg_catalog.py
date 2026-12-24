@@ -168,7 +168,7 @@ DESKTOP_CATALOG: dict[str, DesktopEntry] = {
             "cosmic-session",
             "cosmic-greeter",
             "cosmic-files",
-            "cosmic-term",
+            "cosmic-terminal",
             "xdg-desktop-portal-cosmic",
         ),
     ),
