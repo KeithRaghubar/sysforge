@@ -2784,3 +2784,14 @@ def test_run_override_decides_every_package(override, key, profile, want):
 def test_describe_names_the_run_flag():
     assert "--no-sandbox" in bs.resolve_sandbox({}, run_override=False).describe()
     assert "--sandbox" in bs.resolve_sandbox({}, run_override=True).describe()
+
+
+def test_hint_for_a_package_arch_split_names_its_replacements():
+    """4.1.0-B11: once Arch drops gcc-libs there is nothing to build; the
+    PKGBUILD that depends on it has to change."""
+    hint = bs.unbuildable_foreign_hint(["gcc-libs"])
+    assert "libgcc" in hint and "libstdc++" in hint
+    assert "sysforge build" not in hint
+    both = bs.unbuildable_foreign_hint(["gcc-libs", "foo-git"])
+    assert "Arch replaced gcc-libs" in both
+    assert both.endswith("sysforge build foo-git")

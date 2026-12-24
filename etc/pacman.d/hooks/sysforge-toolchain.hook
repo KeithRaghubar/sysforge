@@ -20,10 +20,11 @@ Target = polly
 Target = openmp
 Target = gcc
 Target = gcc-libs
+Target = libgcc
+Target = libstdc++
 Target = lib32-llvm
 Target = lib32-llvm-libs
 Target = lib32-clang
-Target = lib32-compiler-rt
 Target = lib32-gcc-libs
 
 [Action]

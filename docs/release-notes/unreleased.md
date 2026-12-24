@@ -81,6 +81,14 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
+- **`4.1.0-DEV3` — the test suite fails when Arch splits, renames or drops a package sysforge handles.** **Before:** the unit tests stubbed the repos, so they kept passing after such a change: `clang-libs` splitting out of `clang` was found by a broken `bench toolchain`. **Now:** `tests/test_repo_layout.py` reads the sync databases pacman last downloaded, without using the network. It checks that every official package sysforge names still exists, and that the gcc, llvm, mesa, kernel, rust and NVIDIA PKGBUILDs still build exactly the packages in `tests/data/repo_layout.json`. The failure names each package that appeared or went. `make repo-layout` rewrites the snapshot once the change is handled.
+
+---
+
+- **`4.1.0-DOC1` — the `depends_all` example in `profiles.toml` names a package Arch is keeping.** **Before:** the comment used `gcc-libs`, which Arch removes with its next gcc release. **Now:** it uses `libgcc`.
+
+---
+
 - **`4.1.0-F1` — every `doctor` section ends with a verdict, and the mesa checks say what they found.** **Before:** a section whose only finding was informational (`graphics`'s `session_type` line) printed neither its clean message nor anything about its checks, just `1 finding(s), 0 error(s)`. So `sysforge doctor system --graphics` on a healthy system read like a problem report, and the three mesa tests that passed were named only at `-vv`. **Now:** each section ends `<section>: N check(s) ran, S skipped; W warning(s), E error(s).`, and its clean message prints whenever nothing is a warning or an error. The mesa tests print what answered, for example `[OK] mesa_egl: llvmpipe (LLVM 23.1.7, 256 bits)` and `[OK] mesa_vulkan:` followed by the Vulkan devices mesa found. `doctor --json` adds them under each section's `roster.passed`, as `check` and `detail` pairs. `--findings-only` still shows a clean section as its header alone.
 
 ---
@@ -135,3 +143,15 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.1.0-B9` — with `[aur] enabled = false`, a PKGBUILD directory of your own still builds.** **Before:** `sysforge build <dir>` on a directory holding a PKGBUILD but no `.git` failed with `source sync failed: AUR disabled ([aur] enabled = false)`: with no git checkout, sysforge assumed a sync would clone the package from the AUR, though the directory was already there with nothing to clone or fetch. **Now:** the AUR is assumed only when a sync really would reach it: there is no directory or no PKGBUILD to build from (a sync clones it), or the directory is a git checkout whose `origin` is the AUR or cannot be read. A directory with a PKGBUILD and no `.git` builds, and `update` keeps it. The comment on `[aur] enabled` in the shipped `sysforge.toml` says so.
+
+---
+
+- **`4.1.0-B10` — the toolchain hook watches gcc's split runtime libraries.** **Before:** `sysforge-toolchain.hook` listed `gcc` and `gcc-libs`, so on a system without `gcc` an upgrade of the libraries themselves, now in `libgcc` and `libstdc++`, would leave no reminder once Arch drops `gcc-libs`. It also listed `lib32-compiler-rt`, which no official repo has. **Now:** it lists `libgcc` and `libstdc++` too, and `lib32-compiler-rt` is gone. `sysforge setup` updates the hook on an existing system.
+
+---
+
+- **`4.1.0-B11` — a sandboxed build that needs `gcc-libs` after Arch drops it says what to change.** **Before:** with no copy left in the pacman cache, sysforge refused the build and suggested `sysforge build gcc-libs`, which cannot work: Arch replaced that package with `libgcc`, `libstdc++` and others. **Now:** the message lists the replacement packages and says to change the PKGBUILD that depends on `gcc-libs`.
+
+---
+
+- **`4.1.0-B12` — the COSMIC desktop choice installs its terminal.** **Before:** the desktop catalog named `cosmic-term`, which no official repo has, so `pacman -S` failed on it. **Now:** it names `cosmic-terminal`. A `packages.toml` already written with `cosmic-term` keeps the old name until you change it. Found by the new repo-layout test (`4.1.0-DEV3`).

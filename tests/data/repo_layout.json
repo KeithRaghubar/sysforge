@@ -1,0 +1,145 @@
+{
+  "core/gcc": [
+    "gcc",
+    "gcc-ada",
+    "gcc-d",
+    "gcc-fortran",
+    "gcc-gcobol",
+    "gcc-go",
+    "gcc-libs",
+    "gcc-m2",
+    "gcc-objc",
+    "gcc-rust",
+    "lib32-gcc-libs",
+    "libasan",
+    "libatomic",
+    "libgcc",
+    "libgccjit",
+    "libgcobol",
+    "libgfortran",
+    "libgm2",
+    "libgo",
+    "libgomp",
+    "libgphobos",
+    "libhwasan",
+    "libitm",
+    "liblsan",
+    "libobjc",
+    "libquadmath",
+    "libstdc++",
+    "libtsan",
+    "libubsan",
+    "lto-dump"
+  ],
+  "core/linux": [
+    "linux",
+    "linux-docs",
+    "linux-headers"
+  ],
+  "core/linux-lts": [
+    "linux-lts",
+    "linux-lts-docs",
+    "linux-lts-headers"
+  ],
+  "extra/llvm": [
+    "clang",
+    "clang-libs",
+    "compiler-rt",
+    "libc++",
+    "libc++abi",
+    "libclc",
+    "lld",
+    "lldb",
+    "llvm",
+    "llvm-bolt",
+    "llvm-libs",
+    "llvm-lit",
+    "offload",
+    "openmp",
+    "polly",
+    "wasi-compiler-rt",
+    "wasi-libc++",
+    "wasi-libc++abi"
+  ],
+  "extra/spirv-llvm-translator": [
+    "spirv-llvm-translator"
+  ],
+  "extra/mesa": [
+    "mesa",
+    "mesa-docs",
+    "opencl-mesa",
+    "vulkan-asahi",
+    "vulkan-broadcom",
+    "vulkan-dzn",
+    "vulkan-freedreno",
+    "vulkan-gfxstream",
+    "vulkan-intel",
+    "vulkan-mesa-implicit-layers",
+    "vulkan-mesa-layers",
+    "vulkan-nouveau",
+    "vulkan-panfrost",
+    "vulkan-powervr",
+    "vulkan-radeon",
+    "vulkan-swrast",
+    "vulkan-virtio"
+  ],
+  "extra/nvidia-open": [
+    "nvidia-open"
+  ],
+  "extra/nvidia-utils": [
+    "nvidia-open-dkms",
+    "nvidia-utils",
+    "opencl-nvidia"
+  ],
+  "extra/rust": [
+    "lib32-rust-libs",
+    "rust",
+    "rust-aarch64-gnu",
+    "rust-aarch64-musl",
+    "rust-musl",
+    "rust-src",
+    "rust-wasm",
+    "rustc-dev"
+  ],
+  "extra/linux-zen": [
+    "linux-zen",
+    "linux-zen-docs",
+    "linux-zen-headers"
+  ],
+  "extra/linux-hardened": [
+    "linux-hardened",
+    "linux-hardened-docs",
+    "linux-hardened-headers"
+  ],
+  "multilib/lib32-llvm": [
+    "lib32-llvm",
+    "lib32-llvm-libs"
+  ],
+  "multilib/lib32-clang": [
+    "lib32-clang"
+  ],
+  "multilib/lib32-spirv-llvm-translator": [
+    "lib32-spirv-llvm-translator"
+  ],
+  "multilib/lib32-mesa": [
+    "lib32-mesa",
+    "lib32-opencl-mesa",
+    "lib32-vulkan-asahi",
+    "lib32-vulkan-broadcom",
+    "lib32-vulkan-dzn",
+    "lib32-vulkan-freedreno",
+    "lib32-vulkan-gfxstream",
+    "lib32-vulkan-intel",
+    "lib32-vulkan-mesa-implicit-layers",
+    "lib32-vulkan-mesa-layers",
+    "lib32-vulkan-nouveau",
+    "lib32-vulkan-panfrost",
+    "lib32-vulkan-powervr",
+    "lib32-vulkan-radeon",
+    "lib32-vulkan-swrast",
+    "lib32-vulkan-virtio"
+  ],
+  "multilib/multilib-devel": [
+    "multilib-devel"
+  ]
+}
