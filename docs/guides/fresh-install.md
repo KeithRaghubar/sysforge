@@ -112,8 +112,9 @@ sysforge run pipeline --resume
 This runs stages 4–7:
 
 - **reconfigure:** pre-build checks (disk space, network, config review).
-- **toolchain:** *(opt-in)* builds the LLVM toolchain via the PGO bootstrap, behind three safety
-  gates that keep the live `/usr` toolchain from ever being left broken (pre-build preflight,
+- **toolchain:** *(opt-in)* installs the repos' LLVM toolchain, or builds it from source with
+  `repo_mode = "build_from_source"` or the [deprecated PGO build](pgo.md#toolchain-pgo-optimized-clang).
+  A source build runs behind three safety gates that keep the live `/usr` toolchain from ever being left broken (pre-build preflight,
   pre-install ABI audit, post-install verify with auto-restore). Register-only on the default gcc
   path. See [DESIGN.md](../../DESIGN.md) §Toolchain stage.
 - **packages:** builds and installs everything in `packages.toml` with profiled flags. Optionally

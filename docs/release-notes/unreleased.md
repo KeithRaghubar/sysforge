@@ -89,6 +89,10 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
+- **`4.1.0-DOC2` — the guides describe the toolchain stage and `update --sysupgrade` as they work now.** **Before:** getting started said `--sysupgrade` upgrades after the builds, and offered sysforge's own optimized LLVM without saying that build is deprecated. The fresh-install guide said the toolchain stage always builds LLVM with PGO. The list of what sysforge touches left out the `pacman -Syu` that `update` runs under `repo_mode = "build_from_source"`. **Now:** the upgrade comes first, the toolchain stage installs the repos' LLVM or builds it, the PGO build is marked deprecated, and every case that runs `pacman -Syu` is listed.
+
+---
+
 - **`4.1.0-F1` — every `doctor` section ends with a verdict, and the mesa checks say what they found.** **Before:** a section whose only finding was informational (`graphics`'s `session_type` line) printed neither its clean message nor anything about its checks, just `1 finding(s), 0 error(s)`. So `sysforge doctor system --graphics` on a healthy system read like a problem report, and the three mesa tests that passed were named only at `-vv`. **Now:** each section ends `<section>: N check(s) ran, S skipped; W warning(s), E error(s).`, and its clean message prints whenever nothing is a warning or an error. The mesa tests print what answered, for example `[OK] mesa_egl: llvmpipe (LLVM 23.1.7, 256 bits)` and `[OK] mesa_vulkan:` followed by the Vulkan devices mesa found. `doctor --json` adds them under each section's `roster.passed`, as `check` and `detail` pairs. `--findings-only` still shows a clean section as its header alone.
 
 ---
@@ -155,3 +159,7 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.1.0-B12` — the COSMIC desktop choice installs its terminal.** **Before:** the desktop catalog named `cosmic-term`, which no official repo has, so `pacman -S` failed on it. **Now:** it names `cosmic-terminal`. A `packages.toml` already written with `cosmic-term` keeps the old name until you change it. Found by the new repo-layout test (`4.1.0-DEV3`).
+
+---
+
+- **`4.1.0-B13` — the package description and `--help` no longer advertise BOLT.** **Before:** `pacman -Si`, the AUR page and `sysforge --help` said packages are tuned "with PGO, BOLT and LTO", and the man page introduced `run toolchain` as a PGO- and BOLT-optimized LLVM build. BOLT only ever applied to that build, which is deprecated and removed in 5.0.0 (`4.0.1-F7`). **Now:** the description says "with PGO and LTO", and the man page says `run toolchain` sets up gcc or LLVM. The `--bolt` flags and `[bolt]` keys still work, and stay documented as deprecated.

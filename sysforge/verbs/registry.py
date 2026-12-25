@@ -146,7 +146,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="sysforge",
         # Kept equal to pyproject.toml's description (tests/test_run_cmd.py).
         description=("AUR helper that builds and tracks packages tuned to your CPU "
-                     "with PGO, BOLT and LTO"),
+                     "with PGO and LTO"),
         formatter_class=_TieredHelpFormatter,
     )
     parser.add_argument(

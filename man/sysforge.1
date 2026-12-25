@@ -5,7 +5,7 @@
 .nh
 .ad l
 .\" Begin generated content:
-.TH "sysforge" "1" "2026\-12\-21"
+.TH "sysforge" "1" "2026\-12\-25"
 .PP
 .PP
 .SH NAME
@@ -33,10 +33,11 @@ what changed.\& A changed source is shown as a diff for approval before it is
 built (the PKGBUILD review gate), and at a terminal the whole plan is shown
 before anything changes.\&
 .PP
-\fBsysforge run\fR builds by stage: \fBrun toolchain\fR an optionally PGO\- and
-BOLT\-optimized LLVM toolchain, \fBrun kernel\fR a custom kernel under boot\-safety
-gates, and \fBrun packages\fR everything in packages.\&toml.\& \fBrun pipeline\fR is the
-fresh\-install bootstrap, from an Arch ISO environment through every stage.\&
+\fBsysforge run\fR builds by stage: \fBrun toolchain\fR sets up the compiler (the
+system gcc, or LLVM from the repos or built from source), \fBrun kernel\fR builds a
+custom kernel under boot\-safety gates, and \fBrun packages\fR builds everything in
+packages.\&toml.\& \fBrun pipeline\fR is the fresh\-install bootstrap, from an Arch ISO
+environment through every stage.\&
 .PP
 \fBsysforge doctor\fR is the read\-only health check: \fBdoctor system\fR for the
 running system (bare \fBsysforge doctor\fR is the same sweep), \fBdoctor pkg\fR for
