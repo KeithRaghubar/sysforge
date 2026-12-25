@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "sysforge"
 version = "4.1.0"
-description = "AUR helper that builds and tracks packages tuned to your CPU with PGO, BOLT and LTO"
+description = "AUR helper that builds and tracks packages tuned to your CPU with PGO and LTO"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"

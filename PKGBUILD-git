@@ -3,7 +3,7 @@
 pkgname=sysforge-git
 pkgver=4.1.0.r0.g0000000  # updated dynamically by pkgver()
 pkgrel=1
-pkgdesc="AUR helper that builds and tracks packages tuned to your CPU with PGO, BOLT and LTO (git)"
+pkgdesc="AUR helper that builds and tracks packages tuned to your CPU with PGO and LTO (git)"
 arch=('any')
 url="https://github.com/KeithRaghubar/sysforge"
 license=('MIT')

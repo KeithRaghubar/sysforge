@@ -29,10 +29,11 @@ what changed. A changed source is shown as a diff for approval before it is
 built (the PKGBUILD review gate), and at a terminal the whole plan is shown
 before anything changes.
 
-*sysforge run* builds by stage: *run toolchain* an optionally PGO- and
-BOLT-optimized LLVM toolchain, *run kernel* a custom kernel under boot-safety
-gates, and *run packages* everything in packages.toml. *run pipeline* is the
-fresh-install bootstrap, from an Arch ISO environment through every stage.
+*sysforge run* builds by stage: *run toolchain* sets up the compiler (the
+system gcc, or LLVM from the repos or built from source), *run kernel* builds a
+custom kernel under boot-safety gates, and *run packages* builds everything in
+packages.toml. *run pipeline* is the fresh-install bootstrap, from an Arch ISO
+environment through every stage.
 
 *sysforge doctor* is the read-only health check: *doctor system* for the
 running system (bare *sysforge doctor* is the same sweep), *doctor pkg* for

@@ -45,7 +45,7 @@ sysforge build neovim-git -si
 sysforge update
 sysforge update --devel       # VCS packages too
 sysforge update --dry-run     # preview only
-sysforge update --sysupgrade  # ...then one `pacman -Syu` for the repo packages
+sysforge update --sysupgrade  # run `pacman -Syu` first, then rebuild
 ```
 
 Before step 1, [What SysForge touches](what-sysforge-touches.md) lists every file it writes,
@@ -57,9 +57,10 @@ when it uses `sudo`, and how to undo it.
 
 The default build profile uses the system gcc. LLVM (clang/lld) is fully supported but opt-in:
 install the LLVM `optdepends` (`clang`, which pulls in `llvm` and `compiler-rt`, and `lld`) and
-set `toolchain = "llvm"` in `[defaults]` or a profile. To build sysforge's own optimized LLVM,
-set `compiler = "llvm"` in `toolchain.toml` and run `sysforge run toolchain`, which installs the
-compilers it needs to start. The [PGO guide](pgo.md) covers that path.
+set `toolchain = "llvm"` in `[defaults]` or a profile. To have sysforge install
+the repos' LLVM and make it the default compiler, set `enabled = true`, `compiler = "llvm"` and
+`pgo = false` in `toolchain.toml` and run `sysforge run toolchain`. Its own PGO build of LLVM is
+[deprecated](pgo.md#toolchain-pgo-optimized-clang): the repos' clang is already built that way.
 
 ---
 

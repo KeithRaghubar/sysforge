@@ -31,8 +31,9 @@ run it. Every command it runs as root goes through `sudo` from one function in t
 - `usermod -aG sysforge <you>` and a per-user ACL on `/var/lib/sysforge` and `/var/cache/sysforge`,
   the first time you run it, so you can write them before the group applies at your next login.
 - `pacman -U`, `-S` and `-R` to install what it built and the build dependencies, and to remove or
-  revert packages. `pacman -Syu` runs only with `sysforge update --sysupgrade` or
-  `system_upgrade = true`, and `pacman -Fy` refreshes the file database when it needs to find
+  revert packages. `pacman -Syu` runs only from `sysforge update`: with `--sysupgrade` or
+  `system_upgrade = true`, or with `repo_mode = "build_from_source"` when repo packages it doesn't
+  build have upgrades. And `pacman -Fy` refreshes the file database when it needs to find
   which package provides a file.
 - `sysforge setup` adds `IgnoreGroup = sf-build` to `/etc/pacman.conf`, after asking, so a plain
   `pacman -Syu` doesn't replace your optimized builds with repo ones. `sysforge run reconfigure`
@@ -40,7 +41,7 @@ run it. Every command it runs as root goes through `sudo` from one function in t
 - `sysforge run kernel` installs the kernel, runs `mkinitcpio -P` and updates the bootloader
   (`bootctl update` or `grub-mkconfig`). On systemd-boot it adds a loader entry per kernel it
   builds and never edits yours ([boot entries guide](boot-entries.md)). `sysforge run toolchain`
-  installs the LLVM/Clang it built.
+  installs LLVM/Clang, from the repos or the build it made.
 - The [build sandbox](sandbox.md), when you turn it on, adds a `[sysforge-local]` repo to the
   chroot's `pacman.conf` and applies your `cpu_quota`/`mem_limit` to the container's systemd
   slice for as long as the build runs.
