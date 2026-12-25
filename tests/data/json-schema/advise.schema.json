@@ -1,0 +1,156 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sysforge/advise.schema.json",
+  "title": "sysforge advise --json (schema 1)",
+  "type": "object",
+  "required": [
+    "schema",
+    "kind",
+    "stacks"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": 1
+    },
+    "kind": {
+      "const": "advise"
+    },
+    "stacks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "stack",
+          "subject",
+          "not_needed",
+          "undecided",
+          "removal",
+          "optional",
+          "suggested",
+          "notes"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "stack": {
+            "enum": [
+              "graphics",
+              "desktop"
+            ]
+          },
+          "subject": {
+            "type": "string"
+          },
+          "not_needed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "reason"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "undecided": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "removal": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "command",
+              "size",
+              "also_removed",
+              "blocked"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "command": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "size": {
+                "type": "integer"
+              },
+              "also_removed": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "blocked": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "optional": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "reason"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "suggested": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "reason"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

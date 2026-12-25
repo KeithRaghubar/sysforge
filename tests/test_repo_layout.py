@@ -28,6 +28,7 @@ import repo_layout  # noqa: E402
 from sysforge import bench_core  # noqa: E402
 from sysforge.pipeline.stages.toolchain import constants, gates  # noqa: E402
 from sysforge.primitives import (  # noqa: E402
+    advise,
     archinstall_config,
     build_sandbox,
     dep_analysis,
@@ -75,6 +76,7 @@ NAMED = {
     "pkg_catalog.DESKTOP_CATALOG":
         [p for e in pkg_catalog.DESKTOP_CATALOG.values() if e.defaults.get("source") == "repo"
          for p in e.packages],
+    "advise graphics extras": [*advise.GRAPHICS_OPTIONAL, *advise.GRAPHICS_SUGGESTED],
     "PKGBUILD depends": _own_dependencies(),
 }
 

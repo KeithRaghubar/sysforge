@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 
+from sysforge.advise_cmd import AdviseVerb
 from sysforge.bench_cmd import BENCH_GROUP
 from sysforge.build_cmd import BuildVerb
 from sysforge.completions_cmd import CompletionsVerb
@@ -55,6 +56,7 @@ COMMANDS: tuple[type[Verb] | VerbGroup, ...] = (
     PACKAGES_GROUP,
     STATE_GROUP,
     GRAPHICS_GROUP,
+    AdviseVerb,
     BENCH_GROUP,
     RevertToStockVerb,
     RUN_GROUP,
@@ -89,7 +91,7 @@ def verb_log_names() -> list[str]:
 # appears in the listing).
 _COMMAND_TIERS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Everyday", ("build", "update", "fetch", "search", "help")),
-    ("Inspect", ("doctor", "resolve", "env", "log", "state", "graphics", "bench",
+    ("Inspect", ("doctor", "resolve", "env", "log", "state", "graphics", "advise", "bench",
                  "artifact")),
     ("Maintain",
      ("setup", "config", "packages", "run", "revert-to-stock", "uninstall",
