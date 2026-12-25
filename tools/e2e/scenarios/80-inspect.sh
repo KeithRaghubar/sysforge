@@ -31,6 +31,11 @@ json_report "0 1" sysforge graphics check --json </dev/null
 output_has "mesa driver filtering is" sysforge graphics drivers </dev/null
 json_report 0 sysforge graphics drivers --json </dev/null
 
+step "what this machine does not need"
+output_has "no driver can be ruled out\|GPU: " sysforge extras </dev/null
+json_report 0 sysforge extras --json </dev/null
+json_report 0 sysforge extras desktop --json </dev/null
+
 step "env and fetch"
 sysforge env </dev/null >/dev/null
 sysforge fetch "$dir" --no-update </dev/null

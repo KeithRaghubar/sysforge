@@ -31,6 +31,7 @@ from sysforge.primitives import (  # noqa: E402
     archinstall_config,
     build_sandbox,
     dep_analysis,
+    extras,
     pacman_hooks,
     pkg_catalog,
     pkgbuild_meta,
@@ -75,6 +76,7 @@ NAMED = {
     "pkg_catalog.DESKTOP_CATALOG":
         [p for e in pkg_catalog.DESKTOP_CATALOG.values() if e.defaults.get("source") == "repo"
          for p in e.packages],
+    "extras graphics tables": [*extras.GRAPHICS_OPTIONAL, *extras.GRAPHICS_SUGGESTED],
     "PKGBUILD depends": _own_dependencies(),
 }
 

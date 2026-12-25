@@ -128,6 +128,10 @@ Mechanism lives in the cited §DESIGN section.
   and the mesa smoke hint. A new role is a path rule in `_PATH_RULES`; the compositor rule needs
   libinput plus a seat or display library, because libinput alone also matches qt6-base.
   §primitives-layer.
+- **Optional packages** (`primitives/extras.py`): *not needed* is a hardware fact only, judged by Vulkan
+  manifest, never by package name or "required by" (`steam` requires every driver through
+  `vulkan-driver`): use `extras.removable`. A new stack is one more `StackExtras` function; its
+  official names get a `NAMED` row in `tests/test_repo_layout.py`. §`extras.py`.
 - **`build` repo-pkg opt-in gate**: `build_cmd` prompts on TTY (writes via `packages_cmd`) or aborts
   non-interactive; `--force` builds this run only, never writes. One packages.toml writer. §CLI Verb.
 - **Vocabulary** (renamed): build_mode `source_built` (legacy `profiled` build_state token removed
