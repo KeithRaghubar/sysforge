@@ -117,6 +117,7 @@ canonical ordering.
 | `3.5.0-DEV32` | an end-to-end scenario for package PGO (build --pgo) | low | medium | patch |
 | `4.0.1-DEV5` | the VM boots with a chosen CPU model and disk bus, so the smoke and e2e runs cover CPUs and storage other than the host's | low | medium | patch |
 | `4.0.1-DOC1` | more of the flows that set SysForge apart have a recording | low | medium | patch |
+| `4.1.0-F8` | the package advice report covers the toolchain and the kernel | low | medium | minor |
 | `4.0.1-F8` | the PGO and BOLT toolchain build is removed | low | large | major |
 <!-- END roadmap-table -->
 
@@ -139,6 +140,21 @@ canonical ordering.
   Closes `4.0.0-B20`, whose code goes with it.
   *Priority: low · Effort: large · Bump: major* — it removes config keys and flags, so it can only
   ship in 5.0.0.
+
+---
+
+- **`4.1.0-F8` — the package advice report covers the toolchain and the kernel.** `4.1.0-F7` covers
+  graphics and the desktop; these two are left. Each is one more function returning a `StackAdvice`
+  in `primitives/advise.py`, with its official names in a `NAMED` row of `tests/test_repo_layout.py`.
+  *Toolchain:* what each LLVM package is for (`lldb`, `polly`, `openmp`, `offload`, `libc++`,
+  `llvm-bolt`, the WASI runtimes), and build leftovers nothing requires (`wasi-libc`,
+  `llvm-pgo-data`) once `toolchain.toml` no longer builds LLVM from source. *Kernel:* headers for a
+  kernel that is not installed, or for one with no DKMS module to build; `scx-scheds` and
+  `wireless-regdb` by what the machine has. Neither stack has a hardware fact as firm as a GPU
+  vendor, so most rows will be *optional*. *Not needed* requires a config or installed-package fact
+  that proves it, since pacman cannot see that someone runs `lldb` by hand.
+  *Priority: low · Effort: medium · Bump: minor* — the report exists; what's missing is the rules
+  and the hand-written reasons.
 
 ---
 
