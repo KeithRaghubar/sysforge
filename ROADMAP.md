@@ -117,7 +117,7 @@ canonical ordering.
 | `3.5.0-DEV32` | an end-to-end scenario for package PGO (build --pgo) | low | medium | patch |
 | `4.0.1-DEV5` | the VM boots with a chosen CPU model and disk bus, so the smoke and e2e runs cover CPUs and storage other than the host's | low | medium | patch |
 | `4.0.1-DOC1` | more of the flows that set SysForge apart have a recording | low | medium | patch |
-| `4.1.0-F8` | the package advice report covers the toolchain and the kernel | low | medium | minor |
+| `4.1.0-F8` | sysforge extras covers the toolchain and the kernel | low | medium | minor |
 | `4.0.1-F8` | the PGO and BOLT toolchain build is removed | low | large | major |
 <!-- END roadmap-table -->
 
@@ -143,9 +143,9 @@ canonical ordering.
 
 ---
 
-- **`4.1.0-F8` — the package advice report covers the toolchain and the kernel.** `4.1.0-F7` covers
-  graphics and the desktop; these two are left. Each is one more function returning a `StackAdvice`
-  in `primitives/advise.py`, with its official names in a `NAMED` row of `tests/test_repo_layout.py`.
+- **`4.1.0-F8` — `sysforge extras` covers the toolchain and the kernel.** `4.1.0-F7` covers
+  graphics and the desktop; these two are left. Each is one more function returning a `StackExtras`
+  in `primitives/extras.py`, with its official names in a `NAMED` row of `tests/test_repo_layout.py`.
   *Toolchain:* what each LLVM package is for (`lldb`, `polly`, `openmp`, `offload`, `libc++`,
   `llvm-bolt`, the WASI runtimes), and build leftovers nothing requires (`wasi-libc`,
   `llvm-pgo-data`) once `toolchain.toml` no longer builds LLVM from source. *Kernel:* headers for a

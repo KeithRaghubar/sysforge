@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "sysforge/advise.schema.json",
-  "title": "sysforge advise --json (schema 1)",
+  "$id": "sysforge/extras.schema.json",
+  "title": "sysforge extras --json (schema 1)",
   "type": "object",
   "required": [
     "schema",
@@ -14,7 +14,7 @@
       "const": 1
     },
     "kind": {
-      "const": "advise"
+      "const": "extras"
     },
     "stacks": {
       "type": "array",

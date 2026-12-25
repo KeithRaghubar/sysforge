@@ -25,17 +25,6 @@
    },
    "positionals": {}
   },
-  "advise": {
-   "flags": {
-    "--json": null
-   },
-   "positionals": {
-    "STACK": [
-     "desktop",
-     "graphics"
-    ]
-   }
-  },
   "artifact adopt": {
    "flags": {
     "--class": [
@@ -238,6 +227,17 @@
   "env": {
    "flags": {},
    "positionals": {}
+  },
+  "extras": {
+   "flags": {
+    "--json": null
+   },
+   "positionals": {
+    "STACK": [
+     "desktop",
+     "graphics"
+    ]
+   }
   },
   "fetch": {
    "flags": {
@@ -887,29 +887,6 @@
   }
  },
  "json": {
-  "advise": [
-   "kind",
-   "schema",
-   "stacks",
-   "stacks[].not_needed",
-   "stacks[].not_needed[].name",
-   "stacks[].not_needed[].reason",
-   "stacks[].notes",
-   "stacks[].optional",
-   "stacks[].optional[].name",
-   "stacks[].optional[].reason",
-   "stacks[].removal",
-   "stacks[].removal.also_removed",
-   "stacks[].removal.blocked",
-   "stacks[].removal.command",
-   "stacks[].removal.size",
-   "stacks[].stack",
-   "stacks[].subject",
-   "stacks[].suggested",
-   "stacks[].suggested[].name",
-   "stacks[].suggested[].reason",
-   "stacks[].undecided"
-  ],
   "config-check": [
    "config_dir",
    "issues",
@@ -950,6 +927,29 @@
    "kind",
    "schema",
    "scope"
+  ],
+  "extras": [
+   "kind",
+   "schema",
+   "stacks",
+   "stacks[].not_needed",
+   "stacks[].not_needed[].name",
+   "stacks[].not_needed[].reason",
+   "stacks[].notes",
+   "stacks[].optional",
+   "stacks[].optional[].name",
+   "stacks[].optional[].reason",
+   "stacks[].removal",
+   "stacks[].removal.also_removed",
+   "stacks[].removal.blocked",
+   "stacks[].removal.command",
+   "stacks[].removal.size",
+   "stacks[].stack",
+   "stacks[].subject",
+   "stacks[].suggested",
+   "stacks[].suggested[].name",
+   "stacks[].suggested[].reason",
+   "stacks[].undecided"
   ],
   "graphics-drivers": [
    "filter_drivers",

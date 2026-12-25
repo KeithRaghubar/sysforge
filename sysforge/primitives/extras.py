@@ -3,11 +3,11 @@
 # SPDX-License-Identifier: MIT
 
 """
-advise.py — which installed packages this machine does not need, and which
+extras.py — which installed packages this machine does not need, and which
 optional ones are useful (4.1.0-F7).
 
-The rules behind ``sysforge advise``. Each stack (graphics, desktop) turns the
-local package data into one :class:`StackAdvice` with three groups:
+The rules behind ``sysforge extras``. Each stack (graphics, desktop) turns the
+local package data into one :class:`StackExtras` with three groups:
 
 * **not needed**: the hardware rules the package out and removing it breaks no
   dependency. Never a guess, so the desktop has none.
@@ -27,13 +27,13 @@ The rules are pure functions over :class:`PackageData` and :class:`Hardware`;
 only ``read_*`` and :func:`plan_removal` touch the system, all read-only.
 
 Public API:
-    PackageData, Hardware, Advice, Removal, StackAdvice
+    PackageData, Hardware, Extra, Removal, StackExtras
     read_packages() -> PackageData
     read_hardware() -> Hardware
     removable(candidates, data) -> set[str]
     plan_removal(names) -> Removal
-    graphics_advice(data, hw) -> StackAdvice
-    desktop_advice(data, *, current, groups, root) -> StackAdvice
+    graphics_extras(data, hw) -> StackExtras
+    desktop_extras(data, *, current, groups, root) -> StackExtras
     read_sync_groups() -> dict[str, set[str]]
 """
 from __future__ import annotations
@@ -129,7 +129,7 @@ def read_sync_groups() -> dict[str, set[str]]:
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True)
-class Advice:
+class Extra:
     name: str
     reason: str
 
@@ -146,13 +146,13 @@ class Removal:
 
 
 @dataclass(frozen=True)
-class StackAdvice:
+class StackExtras:
     stack: str
     subject: str                               # what was found: the GPUs, the desktop
-    not_needed: tuple[Advice, ...] = ()
+    not_needed: tuple[Extra, ...] = ()
     undecided: str | None = None               # why nothing could be ruled out
-    optional: tuple[Advice, ...] = ()
-    suggested: tuple[Advice, ...] = ()
+    optional: tuple[Extra, ...] = ()
+    suggested: tuple[Extra, ...] = ()
     notes: tuple[str, ...] = field(default=())
 
 
@@ -271,7 +271,7 @@ def _named(name: str, data: PackageData, table) -> str | None:
     return next((n for n in plain if n in table), None)
 
 
-def graphics_advice(data: PackageData, hw: Hardware) -> StackAdvice:
+def graphics_extras(data: PackageData, hw: Hardware) -> StackExtras:
     stack = graphics_packages(files=data.files, fields=data.fields, versions=data.versions)
     drivers = {n: _vulkan_drivers(data.files.get(n, [])) for n in stack}
     installed_drivers = set().union(*drivers.values()) if drivers else set()
@@ -311,14 +311,14 @@ def graphics_advice(data: PackageData, hw: Hardware) -> StackAdvice:
     if not_needed:
         notes = ("Keep a driver if you move this disk between machines or attach "
                  "an external GPU.",)
-    return StackAdvice(
+    return StackExtras(
         "graphics", f"GPU: {', '.join(hw.gpus) or 'none found'}",
         _rows({n: ruled[n] for n in not_needed}), undecided,
         _rows(optional), _rows(suggested), notes)
 
 
-def _rows(found: dict[str, str]) -> tuple[Advice, ...]:
-    return tuple(Advice(n, found[n]) for n in sorted(found))
+def _rows(found: dict[str, str]) -> tuple[Extra, ...]:
+    return tuple(Extra(n, found[n]) for n in sorted(found))
 
 
 # ---------------------------------------------------------------------------
@@ -361,13 +361,13 @@ def _current_sessions(sessions: dict[str, list[tuple[str, ...]]], current: str) 
                            if any(set(want) & set(names) for names in files))
 
 
-def desktop_advice(data: PackageData, *, current: str, groups: dict[str, set[str]],
-                   root: Path = Path("/")) -> StackAdvice:
+def desktop_extras(data: PackageData, *, current: str, groups: dict[str, set[str]],
+                   root: Path = Path("/")) -> StackExtras:
     """*current* is ``$XDG_CURRENT_DESKTOP``; *groups* is
     :func:`read_sync_groups`."""
     sessions = _sessions(data, root)
     if not sessions:
-        return StackAdvice("desktop", "no desktop session is installed")
+        return StackExtras("desktop", "no desktop session is installed")
     running = _current_sessions(sessions, current)
     chosen = running or sorted(sessions)
     notes = ()
@@ -411,5 +411,5 @@ def desktop_advice(data: PackageData, *, current: str, groups: dict[str, set[str
                 and removable({n}, data)}
     label = ", ".join(dict.fromkeys(
         names[0] for p in chosen for names in sessions[p] if names))
-    return StackAdvice("desktop", f"{label} ({', '.join(chosen)})",
+    return StackExtras("desktop", f"{label} ({', '.join(chosen)})",
                        optional=_rows(optional), suggested=_rows(suggested), notes=notes)

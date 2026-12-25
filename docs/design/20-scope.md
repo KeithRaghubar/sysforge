@@ -16,7 +16,7 @@ steady-state health of a SysForge-managed system:
 - mirror and keyring freshness — both directly affect what gets built/installed.
 
 Read-only health checks of the above belong on `doctor` axes. `doctor` reports
-faults and `advise` reports choices: a package the machine could do without is
+faults and `extras` reports choices: a package the machine could do without is
 advice, and must not count as a warning. Anything that
 mutates the system stays behind an explicit verb with the same sentinel/gate
 discipline the rest of SysForge uses.

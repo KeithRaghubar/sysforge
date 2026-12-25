@@ -91,11 +91,11 @@ transaction = "single"
 ## What this machine doesn't need
 
 ```bash
-sysforge advise                 # graphics and desktop packages: unneeded, optional, worth adding
-sysforge advise graphics        # one of them only (or: desktop)
+sysforge extras                 # graphics and desktop packages: unneeded, optional, worth adding
+sysforge extras graphics        # one of them only (or: desktop)
 ```
 
-`advise` changes nothing. It sorts what it finds into three groups:
+`extras` changes nothing. It sorts what it finds into three groups:
 
 - **Not needed on this machine:** Vulkan drivers for a GPU you don't have, with the `pacman -Rs`
   command that removes them and the space that frees. pacman confirms first that nothing you
@@ -109,7 +109,7 @@ GPU. Add-ons whose packages don't name your desktop can't be found and aren't li
 
 ## Output for scripts
 
-For scripts, status bars and timers, `state list`, `graphics list`, `graphics check`, `graphics drivers`, `advise`, `doctor` and
+For scripts, status bars and timers, `state list`, `graphics list`, `graphics check`, `graphics drivers`, `extras`, `doctor` and
 `update --dry-run` take `--json`:
 stdout then carries one JSON document with a top-level `"schema"` version and nothing else.
 Fields may be added in a minor release; a renamed or removed field bumps `"schema"`.

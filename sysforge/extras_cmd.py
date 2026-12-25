@@ -2,9 +2,9 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""advise_cmd.py — ``sysforge advise [graphics|desktop]`` (4.1.0-F7).
+"""extras_cmd.py — ``sysforge extras [graphics|desktop]`` (4.1.0-F7).
 
-Prints what ``primitives/advise.py`` works out: the packages this machine does
+Prints what ``primitives/extras.py`` works out: the packages this machine does
 not need with the command that removes them, the optional ones installed and
 when each is useful, and extras worth adding. Read-only, and not a health
 check: nothing here is a fault, so it always exits 0 unless the package
@@ -16,12 +16,12 @@ import os
 import shlex
 
 from sysforge import log
-from sysforge.primitives import advise, json_out
-from sysforge.primitives.advise import Advice, Removal, StackAdvice
+from sysforge.primitives import extras, json_out
+from sysforge.primitives.extras import Extra, Removal, StackExtras
 from sysforge.primitives.privilege import privileged_argv
 from sysforge.verbs.base import ExecResult, PreCheckResult, Verb
 
-_log = log.get_logger("ADVISE")
+_log = log.get_logger("EXTRAS")
 
 STACKS = ("graphics", "desktop")
 
@@ -31,30 +31,30 @@ def _removal_argv(removal: Removal) -> list[str]:
     return privileged_argv(["pacman", "-Rs", *removal.names], mutates=False)
 
 
-def _collect(stacks: tuple[str, ...], data: advise.PackageData,
-             ) -> list[tuple[StackAdvice, Removal | None]]:
+def _collect(stacks: tuple[str, ...], data: extras.PackageData,
+             ) -> list[tuple[StackExtras, Removal | None]]:
     out = []
     for stack in stacks:
         if stack == "graphics":
-            found = advise.graphics_advice(data, advise.read_hardware())
+            found = extras.graphics_extras(data, extras.read_hardware())
         else:
-            found = advise.desktop_advice(
+            found = extras.desktop_extras(
                 data, current=os.environ.get("XDG_CURRENT_DESKTOP", ""),
-                groups=advise.read_sync_groups())
-        removal = (advise.plan_removal([a.name for a in found.not_needed])
+                groups=extras.read_sync_groups())
+        removal = (extras.plan_removal([a.name for a in found.not_needed])
                    if found.not_needed else None)
         out.append((found, removal))
     return out
 
 
-def _group(title: str, rows: tuple[Advice, ...]) -> None:
+def _group(title: str, rows: tuple[Extra, ...]) -> None:
     _log.ui(title)
     width = max(len(r.name) for r in rows)
     for row in rows:
         _log.ui(f"  {row.name.ljust(width)}  {row.reason}")
 
 
-def _render(found: StackAdvice, removal: Removal | None) -> None:
+def _render(found: StackExtras, removal: Removal | None) -> None:
     _log.ui(log.bold(f"{found.stack.upper()}   {found.subject}"))
     if found.undecided:
         _log.ui(f"Not needed on this machine: {found.undecided}.")
@@ -78,11 +78,11 @@ def _render(found: StackAdvice, removal: Removal | None) -> None:
         _log.ui("nothing to suggest")
 
 
-def _rows_json(rows: tuple[Advice, ...]) -> list[dict]:
+def _rows_json(rows: tuple[Extra, ...]) -> list[dict]:
     return [{"name": r.name, "reason": r.reason} for r in rows]
 
 
-def _stack_json(found: StackAdvice, removal: Removal | None) -> dict:
+def _stack_json(found: StackExtras, removal: Removal | None) -> dict:
     return {
         "stack": found.stack, "subject": found.subject,
         "not_needed": _rows_json(found.not_needed), "undecided": found.undecided,
@@ -95,15 +95,15 @@ def _stack_json(found: StackAdvice, removal: Removal | None) -> dict:
         "notes": list(found.notes)}
 
 
-def cmd_advise(args) -> int:
-    data = advise.read_packages()
+def cmd_extras(args) -> int:
+    data = extras.read_packages()
     if not data.fields:
         _log.error("the pacman package database could not be read")
         return 1
     stacks = (args.stack,) if args.stack else STACKS
     results = _collect(stacks, data)
     if json_out.requested(args):
-        json_out.emit("advise", {"stacks": [_stack_json(f, r) for f, r in results]})
+        json_out.emit("extras", {"stacks": [_stack_json(f, r) for f, r in results]})
         return 0
     for i, (found, removal) in enumerate(results):
         if i:
@@ -112,18 +112,18 @@ def cmd_advise(args) -> int:
     return 0
 
 
-class AdviseVerb(Verb):
-    """``advise`` — packages this machine does not need, and useful extras."""
+class ExtrasVerb(Verb):
+    """``extras`` — packages this machine does not need, and useful extras."""
 
-    name = "advise"
+    name = "extras"
 
     @classmethod
     def add_parser(cls, sub):
         p = sub.add_parser(
-            "advise",
-            help="Report installed packages this machine does not need, which "
-                 "installed ones are optional and when they are useful, and "
-                 "extras worth adding. Changes nothing.")
+            "extras",
+            help="Report the optional packages: which ones this machine does not "
+                 "need, which are useful and when, and extras worth adding. "
+                 "Changes nothing.")
         p.add_argument("stack", nargs="?", choices=STACKS, metavar="STACK",
             help="Report on one stack only: graphics (drivers, layers and tools, "
                  "against the GPUs found) or desktop (the extras of the desktop in "
@@ -139,4 +139,4 @@ class AdviseVerb(Verb):
         return PreCheckResult()
 
     def execute(self, args, pre: PreCheckResult) -> ExecResult:
-        return ExecResult(exit_code=cmd_advise(args))
+        return ExecResult(exit_code=cmd_extras(args))

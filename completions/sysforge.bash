@@ -26,7 +26,7 @@ _sysforge() {
 
     # Ordered by usage tier to mirror `sysforge --help` (2.5.0-F1):
     # Everyday, then Inspect, then Maintain.
-    local commands="build update fetch search help doctor resolve env log state graphics advise bench artifact setup config packages run revert-to-stock uninstall self-uninstall"
+    local commands="build update fetch search help doctor resolve env log state graphics extras bench artifact setup config packages run revert-to-stock uninstall self-uninstall"
 
     # Locate the top-level verb (first non-flag arg after `sysforge`) and an
     # optional subverb (first non-flag arg after the verb).
@@ -75,7 +75,7 @@ _sysforge() {
         packages)    _sysforge_packages    ;;
         state)       _sysforge_state       ;;
         graphics)    _sysforge_graphics    ;;
-        advise)      _sysforge_advise      ;;
+        extras)      _sysforge_extras      ;;
         bench)       _sysforge_bench       ;;
         revert-to-stock) _sysforge_revert  ;;
         run)         _sysforge_run         ;;
@@ -404,7 +404,7 @@ _sysforge_graphics() {
     esac
 }
 
-_sysforge_advise() {
+_sysforge_extras() {
     if [[ $cur == -* ]]; then
         COMPREPLY=( $(compgen -W "--json" -- "$cur") )
     elif [[ -z $subverb ]]; then
