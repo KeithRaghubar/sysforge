@@ -1,7 +1,7 @@
 # Maintainer: Keith Raghubar <aur.archlinux.org.buckskin000@passmail.net>
 
 pkgname=sysforge
-pkgver=4.1.0
+pkgver=4.2.0
 pkgrel=1
 pkgdesc="AUR helper that catches library breakage after every update and diagnoses graphics stack issues"
 arch=('any')
