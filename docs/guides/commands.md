@@ -57,6 +57,23 @@ sysforge bench package mesa     # time one package's build with the stock clang 
 sysforge help [COMMAND]         # help for sysforge or one command (same as --help)
 ```
 
+Which check to run depends on what is wrong:
+
+```mermaid
+flowchart LR
+    accTitle: Which check to run for which symptom
+    accDescr: For one program that will not start, run doctor pkg. For a black screen, stutter or missing acceleration, run graphics check. For the machine in general, run doctor system. For a build that failed, run state failed and then log.
+    q{"What is wrong?"}
+    q -- "One program won't start" --> pkg["sysforge doctor pkg PKG"]
+    q -- "Desktop, driver or game trouble" --> gfx["sysforge graphics check<br/>(--perf for stutter)"]
+    q -- "Something after an update,<br/>or you're not sure" --> sys["sysforge doctor"]
+    q -- "A build failed" --> failed["sysforge state failed,<br/>then sysforge log PKG"]
+    pkg --> pkgl["Its dependencies, the libraries it links,<br/>its Rust toolchain and its files on disk"]
+    gfx --> gfxl["Driver, Wayland and session, plus the<br/>libraries every graphics package links"]
+    sys --> sysl["Toolchain, hardware, boot, storage,<br/>services, pacman, config and more"]
+    failed --> faill["What failed or was refused,<br/>the likely fix, and the build output"]
+```
+
 ## The graphics stack
 
 Every installed package with a graphics role (compositor, mesa, Vulkan drivers, loader and

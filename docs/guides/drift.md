@@ -19,9 +19,32 @@ only describes how to use it.
 
 Version drift is the ordinary "there is an update" case and needs nothing from you. The other
 two are reported on a single line at the end of the version check and left alone unless you
-ask for a rebuild. A third kind, **ABI drift** (an installed program linked against a library
-version the system no longer has), is the job of `sysforge doctor pkg --all`, not `update`.
-[Shared libraries and ABI](../concepts/shared-libraries-and-abi.md) explains how it happens.
+ask for a rebuild. A package that needs a library an upgrade removed is a separate case, below.
+
+---
+
+## When an upgrade removes a library a build needs
+
+After every `pacman` transaction, whoever ran it, a hook checks the packages SysForge can rebuild
+(AUR and other foreign packages, and the repo packages it builds from source). The transaction
+itself is never blocked or undone:
+
+```mermaid
+flowchart TD
+    accTitle: How a library breakage is found and fixed
+    accDescr: After a pacman transaction a hook checks whether any AUR or source-built package needs a library that is gone. It names each one with its rebuild command and flags it, and the next sysforge update rebuilds the flagged packages it tracks.
+    pacman["A pacman transaction finishes"] --> hook{"Does an AUR or source-built package<br/>need a library that is gone?"}
+    hook -- no --> quiet["Nothing is printed"]
+    hook -- yes --> report["pacman's output ends with the package,<br/>the library and the rebuild command"]
+    report --> flag["The package is flagged"]
+    flag --> tracked{"Does update<br/>maintain it?"}
+    tracked -- yes --> update["The next sysforge update rebuilds it"]
+    tracked -- no --> build["sysforge update names it;<br/>run sysforge build yourself"]
+```
+
+The hook looks for missing libraries only. `sysforge doctor pkg --all` checks every installed
+package, and also finds a library that is present but no longer has a symbol version a program
+needs. [Shared libraries and ABI](../concepts/shared-libraries-and-abi.md) explains how both happen.
 
 ---
 

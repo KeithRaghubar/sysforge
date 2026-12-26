@@ -2,7 +2,14 @@
 
 SysForge is an AUR helper for Arch Linux that catches library breakage after every update and diagnoses graphics stack issues. It builds packages with the compiler flags you choose, tracks what each one was built from, and rebuilds the ones an update breaks.
 
-![A PKGBUILD from the AUR, the repos or your own gets the profile a rule picks for it, is built with those compiler flags and installed by pacman; sysforge update repeats the build when the source, flags or toolchain change](docs/assets/loop.svg)
+![A PKGBUILD from the AUR, the repos or your own gets the profile a rule picks for it, is built with those compiler flags and installed by pacman; sysforge update repeats the build when the source moves on or an upgrade removes a library the build needs; sysforge graphics check and sysforge doctor check the installed system](docs/assets/loop.svg)
+
+More charts: [what `build` and `update` do](docs/guides/getting-started.md#what-a-build-does),
+[a library breakage](docs/guides/drift.md#when-an-upgrade-removes-a-library-a-build-needs),
+[which check to run](docs/guides/commands.md#inspect-and-diagnose),
+[undoing things](docs/guides/what-sysforge-touches.md#undoing-it),
+[a kernel build](docs/guides/kernel.md#what-a-run-does) and
+[a fresh install](docs/guides/fresh-install.md#4-run-the-bootstrap-pipeline).
 
 **Build and maintain a package.** Review the PKGBUILD, build it for your CPU, install it, and let `update` keep it current:
 

@@ -64,6 +64,17 @@ partitions disks and installs a whole system.
 For one package, `sysforge revert-to-stock <pkg>` reinstalls the repo build, and
 `sysforge state forget <pkg>` stops maintaining it but keeps your build installed.
 
+```mermaid
+flowchart LR
+    accTitle: Which command undoes what
+    accDescr: revert-to-stock leaves the repo package installed, state forget leaves your build installed but no longer maintained, uninstall leaves nothing installed, and self-uninstall reverts every package a repo carries and removes SysForge.
+    q{"What do you<br/>want back?"}
+    q -- "The repo's version<br/>of a package" --> revert["sysforge revert-to-stock PKG"] --> stock["The repo package,<br/>upgraded by pacman"]
+    q -- "Your build, but<br/>no more rebuilds" --> forget["sysforge state forget PKG"] --> mine["Your build stays,<br/>and update skips it"]
+    q -- "The package gone" --> uninstall["sysforge uninstall PKG"] --> gone["Not installed"]
+    q -- "SysForge gone" --> self["sysforge self-uninstall"] --> clean["Repo packages back; builds<br/>no repo carries stay installed"]
+```
+
 To remove SysForge entirely, run:
 
 ```bash

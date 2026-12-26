@@ -89,6 +89,19 @@ printed in full under `-v`, and `--no-sysupgrade-report` drops it.
 sysforge run pipeline --state-dir /mnt/var/lib/sysforge
 ```
 
+The whole pipeline has seven stages, with a reboot after the third:
+
+```mermaid
+flowchart TD
+    accTitle: The stages of sysforge run pipeline
+    accDescr: From the Arch ISO the pipeline runs install, hardware and configure, then you reboot. On the installed system it runs reconfigure, the optional toolchain stage, packages, and the optional kernel stage.
+    iso(["Booted from the Arch ISO"]) --> install["1. install"]
+    install --> hardware["2. hardware"] --> configure["3. configure"]
+    configure --> reboot(["Reboot into the installed system,<br/>then run it with --resume"])
+    reboot --> reconfigure["4. reconfigure"] --> toolchain["5. toolchain (opt-in)"]
+    toolchain --> packages["6. packages"] --> kernel["7. kernel (opt-in)"]
+```
+
 This runs stages 1–3: **install** (disk partition/format/mount, base install, bootloader, users,
 services, and system identity, all via archinstall from a generated config), detect hardware, and
 **configure** the installed system with sysforge-specific tuning (mirrorlist, `makepkg.conf`,
