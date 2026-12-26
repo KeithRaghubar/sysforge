@@ -742,7 +742,7 @@ _MISMATCH_LINE = ("warning: a.c: function control flow change detected (hash mis
              "f Hash = 1 up to 0 count discarded [-Wbackend-plugin]")
 
 
-def _run_reuse_build(tmp_path, monkeypatch, cc):
+def _run_reuse_build(tmp_path, monkeypatch, cc, *, profile_cc=None):
     from sysforge.build import makepkg_wrapper as mw
     from sysforge.build.makepkg_wrapper import BuildOptions
     from sysforge.primitives import mesa_pgo
@@ -756,6 +756,10 @@ def _run_reuse_build(tmp_path, monkeypatch, cc):
     monkeypatch.setattr(mw, "_record_build_state", lambda *a, **k: None)
     pkgbuild = tmp_path / "PKGBUILD"
     pkgbuild.write_text("pkgname=mesa\npkgver=1\npkgrel=1\n")
+    if profile_cc:
+        real = mw.resolve_profile
+        monkeypatch.setattr(mw, "resolve_profile",
+                            lambda *a, **k: {**real(*a, **k), "CC": profile_cc})
     mw.run(pkgbuild, options=BuildOptions(update=False, pkg_log=False, cc_override=cc))
     return mesa_pgo.take_skew_reports()
 
@@ -772,6 +776,23 @@ def test_reuse_build_never_arms_counter_on_gcc(tmp_path, monkeypatch):
     from sysforge.primitives import mesa_pgo
     assert _run_reuse_build(tmp_path, monkeypatch, "gcc") == []
     assert mesa_pgo.take_skew_count() is None
+
+
+@pytest.mark.parametrize("env_cc", [None, "gcc"])
+def test_reuse_build_takes_the_compiler_from_the_profile_llvm(tmp_path, monkeypatch, env_cc):
+    """4.2.0-B1: the profile was resolved after this decision, so clang set in
+    profiles.toml alone dropped the collected profile."""
+    monkeypatch.delenv("CC", raising=False)
+    if env_cc:
+        monkeypatch.setenv("CC", env_cc)
+    reports = _run_reuse_build(tmp_path, monkeypatch, None, profile_cc="clang")
+    assert [r.pkgbase for r in reports] == ["mesa"]
+
+
+def test_reuse_build_takes_the_compiler_from_the_profile_gcc(tmp_path, monkeypatch):
+    """An exported CC=clang does not feed a clang profile to a gcc build."""
+    monkeypatch.setenv("CC", "clang")
+    assert _run_reuse_build(tmp_path, monkeypatch, None, profile_cc="gcc") == []
 
 
 def _record_capture(tmp_path, monkeypatch, pkgbuild_text):

@@ -1781,6 +1781,28 @@ def run(pkgbuild_path, options: BuildOptions | None = None) -> Path | None:
                     )
                 _build_log.warn(f"{pkgname}: Building without PGO: {reason}")
 
+        config = _apply_toolchain_row_choice(options, config, _pkgname_from_meta(pkgmeta))
+
+        extracted_profile = None
+        if build_mode_uses_extracted_profile(build_mode):
+            extracted_profile = extract_pkgbuild_profile(pkgmeta, pkgbuild_path)
+            if extracted_profile:
+                write_extracted_profile(extracted_profile, pkgbuild_path)
+
+        if options.profile_override is None:
+            resolved_profile = resolve_profile(
+                pkgmeta, matched_rules, config, conflict_groups,
+                extracted_profile=extracted_profile,
+            )
+        # resolved_profile is set on both branches above (profile_override
+        # path at line ~1158, the None path just above) — never actually None
+        # here, but pyright can't correlate the two separate `if` tests.
+        assert resolved_profile is not None  # noqa: S101 — internal invariant, not input validation
+        resolved_profile = _apply_cli_toolchain(resolved_profile, options)
+
+        # After the profile is resolved: whether a stored profile is reused
+        # depends on the compiler it names (4.2.0-B1).
+        #
         # Instrumentation PGO (`build --pgo=record|use`, any package) reuses the
         # same compiler_flags_extra seam as the toolchain PGO above (makepkg_conf
         # injects it into CFLAGS/CXXFLAGS/LDFLAGS). `record` bakes the store path
@@ -1855,11 +1877,11 @@ def run(pkgbuild_path, options: BuildOptions | None = None) -> Path | None:
             from sysforge.primitives.profile import is_llvm_toolchain
             # A clang .profdata only feeds a clang build (the BuildVerb.pre_check
             # LLVM gate doesn't run on the update/plain-build path, so guard
-            # here). Resolve the compiler the same way the kernel branch does:
-            # explicit override > resolved profile (if already resolved) > env CC.
+            # here): explicit override > resolved profile > env CC, as
+            # _record_build_state judges the pgo_profile input it records.
             _reuse_cc = (
                 options.cc_override
-                or (resolved_profile.get("CC") if resolved_profile else None)
+                or resolved_profile.get("CC")
                 or os.environ.get("CC", "")
             )
             _reuse = (
@@ -1883,24 +1905,6 @@ def run(pkgbuild_path, options: BuildOptions | None = None) -> Path | None:
                 )
                 _build_log.ui(mesa_pgo.reuse_notice(_reuse, _pgo_pkgbase, _target))
 
-        config = _apply_toolchain_row_choice(options, config, _pkgname_from_meta(pkgmeta))
-
-        extracted_profile = None
-        if build_mode_uses_extracted_profile(build_mode):
-            extracted_profile = extract_pkgbuild_profile(pkgmeta, pkgbuild_path)
-            if extracted_profile:
-                write_extracted_profile(extracted_profile, pkgbuild_path)
-
-        if options.profile_override is None:
-            resolved_profile = resolve_profile(
-                pkgmeta, matched_rules, config, conflict_groups,
-                extracted_profile=extracted_profile,
-            )
-        # resolved_profile is set on both branches above (profile_override
-        # path at line ~1158, the None path just above) — never actually None
-        # here, but pyright can't correlate the two separate `if` tests.
-        assert resolved_profile is not None  # noqa: S101 — internal invariant, not input validation
-        resolved_profile = _apply_cli_toolchain(resolved_profile, options)
         if options.force_batch and not resolved_profile.get("batch", False):
             resolved_profile = dict(resolved_profile)
             resolved_profile["batch"] = True
