@@ -115,6 +115,7 @@ canonical ordering.
 | `4.1.0-DOC3` | each common flow has a flowchart | med | medium | patch |
 | `4.0.0-B20` | the PGO pass plan still describes, and falls back for, the split llvm layout | low | small | patch |
 | `4.0.1-DEV3` | make vm-fetch-iso downloads the current Arch installer ISO into the VM directory | low | small | patch |
+| `4.2.0-DEV1` | make release-provenance prints "a module" in front of a vmlinux path | low | small | patch |
 | `3.5.0-DEV32` | an end-to-end scenario for package PGO (build --pgo) | low | medium | patch |
 | `4.0.1-DEV5` | the VM boots with a chosen CPU model and disk bus, so the smoke and e2e runs cover CPUs and storage other than the host's | low | medium | patch |
 | `4.0.1-DOC1` | more of the flows that set SysForge apart have a recording | low | medium | patch |
@@ -272,6 +273,17 @@ canonical ordering.
   for less: this adds the real boot, the real `/sys` and the storage controllers.
   *Priority: low · Effort: medium · Bump: patch* — a release-checklist run beside `make vm-test`;
   `4.0.1-DEV4` covers most of the same detection paths without a VM.
+
+---
+
+- **`4.2.0-DEV1` — `make release-provenance` prints "a module" in front of a `vmlinux` path.** When
+  the kernel's headers package ships `vmlinux`, the passing line reads `a module/usr/lib/modules/…/vmlinux
+  names "clang version …"`. `tools/toolchain-kernel-provenance.sh` prints `${obj/#$tmp/a module}` so
+  that a temp file unpacked from a module isn't shown by its path, but with `vmlinux` there is no temp
+  file, and an empty `$tmp` matches the start of any path. Substitute only when `$tmp` is set, and
+  assert the printed path in `tests/test_toolchain_kernel_provenance.py`, whose stubbed host already
+  takes the `vmlinux` route. The check's result is not affected.
+  *Priority: low · Effort: small · Bump: patch* — cosmetic, in a script run once per minor release.
 
 ---
 
