@@ -21,7 +21,7 @@ sysforge graphics check      # driver, Wayland and session checks, plus the libr
 sysforge doctor pkg mesa-git # one package's dependencies and libraries
 ```
 
-<sub><!--version-->v4.1.0<!--/version--></sub>
+<sub><!--version-->v4.2.0<!--/version--></sub>
 
 ---
 
