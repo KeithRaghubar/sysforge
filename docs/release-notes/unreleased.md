@@ -57,7 +57,7 @@ https://keepachangelog.com/en/1.1.0/
 
 ## Changed
 
-- **`3.5.0-DEV26` — a release-time run of the real toolchain → kernel chain checks what built the kernel.** **Before:** only `96-toolchain-kernel-handoff`, with a registered clang standing in for a built one, checked the handoff; no release step built the real chain. **Now:** `make release-provenance` (`tools/toolchain-kernel-provenance.sh`, stage 4c of `docs/RELEASE-CHECKLIST.md`, minor and major releases) runs `run toolchain` then `run kernel` on the workstation. It then checks that the kernel's `.comment` section names the clang version the toolchain stage recorded, that the kernel's record carries the toolchain variant (`pgo_llvm` by default), and that `update --dry-run` shows no toolchain drift for it. With the stock LLVM suite swapped in, it checks that the kernel shows as drifted, and on any exit it puts the SysForge suite back with `run toolchain --install-only`. `--skip-build` re-checks the last builds; `--no-drift-leg` changes nothing on the system.
+- **`3.5.0-DEV26` — a release-time run of the real toolchain → kernel chain checks what built the kernel.** **Before:** only `96-toolchain-kernel-handoff`, with a registered clang standing in for a built one, checked the handoff; no release step built the real chain. **Now:** `make release-provenance` (`tools/toolchain-kernel-provenance.sh`, stage 4c of `docs/RELEASE-CHECKLIST.md`, minor and major releases) runs `run toolchain` then `run kernel` on the workstation. It then checks that the kernel's `.comment` section names the clang version the toolchain stage recorded, that the kernel's record carries the toolchain variant that stage left, and that `update --dry-run --include-stage-owned` shows no toolchain drift for it. With the stock LLVM suite swapped in (skipped when the toolchain is the repos' LLVM), it checks that the kernel shows as drifted, and on any exit it puts the SysForge suite back with `run toolchain --install-only`. `--skip-build` re-checks the last builds; `--no-drift-leg` changes nothing on the system.
 
 ---
 
@@ -179,3 +179,11 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.1.0-B15` — `update` rebuilds a `-git` package that needs a library that is gone.** **Before:** without `--devel`, `update` skipped a VCS package that the linkage hook had flagged, didn't name it, and cleared the flag, so a `cosmic-comp-git` that could no longer start stayed broken. **Now:** it is rebuilt from the checkout it was last built from, with or without `--devel`. A flagged package the run can't rebuild is named with its `sysforge build` command.
+
+---
+
+- **`4.1.0-B16` — the time pacman waits at its install prompt no longer counts toward a stage's time estimate.** **Before:** `run kernel` with the config review on lets pacman ask `Proceed with installation? [Y/n]`, and the stage's clock kept running until you answered. A prompt left overnight was recorded as hours of `install`, and later runs showed that in their time left. **Now:** the clock stops and the progress bar is hidden while pacman waits for an answer, as they are for sysforge's own prompts. Times already recorded leave the estimate as new runs replace them; deleting `stage_timings.toml` in the state directory clears them at once.
+
+---
+
+- **`4.1.0-B17` — `run kernel` and `run packages` record which compiler build they used.** **Before:** they recorded only the kind of toolchain (`gcc`, `stock_llvm` or `pgo_llvm`), while `build` and `update` also record the compiler's identity. So after clang or gcc was upgraded, toolchain drift never listed a package built by `run packages`, nor the kernel under `update --include-stage-owned`. **Now:** both record it, and such a package is listed as built with an older toolchain. A package built before this gets the record at its next build.

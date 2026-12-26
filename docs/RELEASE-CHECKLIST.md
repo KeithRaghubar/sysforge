@@ -242,23 +242,25 @@ If the VM does not exist yet, first-time setup (ISO, disk image, install, clean 
 
 `96-toolchain-kernel-handoff` checks the handoff with a registered clang. Only a real build shows
 that the kernel is compiled by the toolchain SysForge just built and is recorded that way. This
-runs `run toolchain` then `run kernel` on the workstation, as your own user, and takes hours (a PGO
-toolchain build alone is about three), so start it first and run the other stages meanwhile:
+runs `run toolchain` then `run kernel` on the workstation, as your own user, and can take hours (a
+PGO toolchain build alone is about three), so start it first and run the other stages meanwhile:
 
 ```bash
 make release-provenance # run toolchain, run kernel, then: the kernel's .comment names the clang
                         # version the toolchain stage recorded; the kernel record carries
-                        # EXPECT_VARIANT (default pgo_llvm); update --dry-run shows no drift;
-                        # with the stock LLVM suite swapped in it shows drift; the sysforge
-                        # suite is put back with run toolchain --install-only on any exit
+                        # the variant the toolchain stage left (or EXPECT_VARIANT); update
+                        # --dry-run shows no drift; with the stock LLVM suite swapped in it
+                        # shows drift; the sysforge suite is put back with run toolchain
+                        # --install-only on any exit
 make release-provenance ARGS="--skip-build"   # re-check the last builds without rebuilding
 ```
 
-It asserts on provenance, never on speed. `ARGS="--skip-build --no-drift-leg"` changes nothing on
+With `pgo = false` the toolchain stage installs the repos' LLVM, so there is no sysforge suite to
+swap out and the drift step is skipped. It asserts on provenance, never on speed. `ARGS="--skip-build --no-drift-leg"` changes nothing on
 the system.
 
 - [ ] `make release-provenance` ends `provenance: all checks passed` (minor and major releases)
-- [ ] `pacman -Q clang` shows the SysForge build again afterwards
+- [ ] If the drift step ran, `pacman -Q clang` shows the SysForge build again afterwards
 
 ## Stage 5: Release notes
 

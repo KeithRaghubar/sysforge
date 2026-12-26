@@ -40,7 +40,7 @@ Public API:
     run_with_pty(cmd, *, cwd, env, line_callback, forward_bytes,
                  preexec_fn=None, idle_callback=None, idle_timeout_s=30.0,
                  reserve_bottom_rows=0, interactive=False,
-                 on_screen_released=None) -> int
+                 on_screen_released=None, prompt_re=None) -> int
 """
 import codecs
 import contextlib
@@ -131,6 +131,10 @@ _PENDING_TAIL_RE = re.compile(
 # terminates it must not stall the live progress animation forever — past this
 # the pending run is released verbatim, unfiltered.
 _MAX_PENDING = 4096
+
+# How much of the unfinished last line ``prompt_re`` is matched against: a
+# prompt ends the line, and progress redraws can make the line itself long.
+_PROMPT_TAIL = 512
 
 
 class _TerminalQueryFilter:
@@ -458,6 +462,7 @@ def run_with_pty(
     interactive: bool = False,
     clip_cargo_frames: bool = False,
     on_screen_released: Optional[Callable[[], int]] = None,
+    prompt_re: Optional[re.Pattern[str]] = None,
 ) -> int:
     """Spawn cmd with stdout+stderr attached to a pty. Returns the child's
     return code.
@@ -503,7 +508,13 @@ def run_with_pty(
     ``clip_cargo_frames`` is for a child whose cargo draws its progress bar at
     a fixed width it was handed (the sandbox, 3.5.0-B9): forwarded frames are
     cut to the terminal's current width, so a narrower window does not leave
-    wrapped frames behind (``_CargoFrameClip``, 3.5.0-B121)."""
+    wrapped frames behind (``_CargoFrameClip``, 3.5.0-B121).
+
+    ``prompt_re`` (4.1.0-B16) recognizes the child asking a question: when it
+    matches the unfinished last line (ANSI-stripped), the terminal is yielded
+    as for sysforge's own prompts, so the bar is hidden and its clock stopped,
+    until the child writes again. For a child whose stdin is the real terminal,
+    where nothing else shows that it is waiting for the user."""
     if interactive:
         reserve_bottom_rows = 0
         forward_bytes = True
@@ -563,6 +574,7 @@ def run_with_pty(
     proc: Optional[subprocess.Popen] = None
     stdin_fd: Optional[int] = None
     saved_tty = None
+    asking = contextlib.ExitStack()  # holds the yield while the child's question waits
     try:
         if is_main_thread:
             try:
@@ -676,6 +688,7 @@ def run_with_pty(
                         raise
                     if not chunk:
                         break
+                    asking.close()
                     if raw_dump is not None:
                         # Never fail a build for a diagnostic write.
                         with contextlib.suppress(Exception):
@@ -716,6 +729,10 @@ def run_with_pty(
                         line, buf = buf[:idx], buf[idx + 1:]
                         line_callback(line.rstrip("\r"))
                         last_activity = time.monotonic()
+                    if (prompt_re is not None and buf
+                            and (boundary is None or boundary.at_boundary)
+                            and prompt_re.search(strip_ansi(buf[-_PROMPT_TAIL:]))):
+                        asking.enter_context(hooks.yield_terminal("prompt"))
                 _maybe_refresh()
 
         tail = query_filter.flush() if query_filter is not None else b""
@@ -733,6 +750,7 @@ def run_with_pty(
         proc.wait()
         return proc.returncode
     finally:
+        asking.close()
         if saved_tty is not None:
             # Always give the user their terminal back in cooked mode.
             with contextlib.suppress(Exception):

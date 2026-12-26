@@ -2597,6 +2597,33 @@ def test_run_logs_stock_llvm_info_when_compiler_unset(tmp_path):
     assert not any("pgo_llvm" in m and "PGO clang" in m for m in _warn_messages(logs))
 
 
+@pytest.mark.parametrize("variant, cc", [
+    ("gcc", "/usr/bin/gcc"),
+    ("stock_llvm", "/usr/bin/clang"),
+])
+def test_run_hands_the_build_the_toolchain_fingerprint(tmp_path, monkeypatch, variant, cc):
+    """4.1.0-B17: without it the kernel's record can't show that the same
+    variant's compiler was replaced since."""
+    import sysforge.pipeline.stages.kernel as _km
+    from sysforge.primitives import build_fingerprint
+    monkeypatch.setattr(build_fingerprint, "toolchain_fingerprint",
+                        lambda method, cc: f"fp:{cc}")
+    builds = tmp_path / "builds"
+    make_pkgbuild(builds, "linux-git")
+    state = _state_with_variant(tmp_path, variant, cc=cc, cxx=cc + "++")
+    seen = []
+    with patch.object(_km.config, "KERNEL_PATH", make_kernel_toml(tmp_path, builds)), \
+         patch(_MAKEPKG_RUN, side_effect=lambda _p, options: seen.append(options)), \
+         patch("sysforge.pipeline.stages.kernel.install.subprocess.run",
+               return_value=MagicMock(returncode=0, stdout="")), \
+         patch("sysforge.primitives.prompt.is_interactive", return_value=True), \
+         patch("sysforge.pipeline.stages.kernel.source.probe_installed_bootloader",
+               return_value={"systemd-boot"}):
+        KernelStage().run({}, state, make_options(state_dir=tmp_path / "state"))
+    assert [(o.toolchain_variant, o.toolchain_fingerprint) for o in seen] == [
+        (variant, f"fp:{cc}")]
+
+
 def test_run_no_nudge_when_compiler_explicit(tmp_path):
     """kernel.toml compiler explicitly set → no variant-inheritance nudge."""
     builds = tmp_path / "builds"

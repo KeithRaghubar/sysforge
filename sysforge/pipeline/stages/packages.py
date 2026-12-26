@@ -55,6 +55,7 @@ from sysforge.primitives.config import (
     PKG_KEY_BUILD_FROM_SOURCE,
 )
 from sysforge.primitives.paths import PACKAGES_PATH, resolve_packages_path
+from sysforge.primitives.pipeline_state import get_toolchain_fingerprint
 from sysforge.build.makepkg_wrapper import AlreadyBuilt, install_built_packages
 from sysforge.build.makepkg_wrapper import run as makepkg_run
 from sysforge import build_core
@@ -253,6 +254,8 @@ def _toolchain_overrides(state):
     ``variant`` (when present) flows into BuildOptions.toolchain_variant so
     every package built by this stage stamps the active toolchain identity
     into build_state — ``sysforge update`` reads it back to flag drift.
+    ``fingerprint`` goes with it, so a rebuilt compiler of the same variant is
+    drift too (4.1.0-B17).
     """
     result = state.get_stage_result("toolchain")
     overrides = {}
@@ -264,6 +267,7 @@ def _toolchain_overrides(state):
         overrides["ld_override"] = result["ld"]
     if result.get("variant"):
         overrides["variant"] = result["variant"]
+        overrides["fingerprint"] = get_toolchain_fingerprint(state)
     return overrides
 
 
@@ -307,6 +311,7 @@ def _build_aur(pkg, build_cfg, config, options, toolchain):
         ld_override=toolchain.get("ld_override"),
         source=pkg.get("source"),
         toolchain_variant=toolchain.get("variant"),
+        toolchain_fingerprint=toolchain.get("fingerprint"),
     )
     try:
         makepkg_run(pkgbuild, options=build_opts)

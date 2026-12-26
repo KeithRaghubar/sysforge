@@ -106,9 +106,11 @@ compiled by the toolchain sysforge just built, and recorded that way, shows only
 build (`3.5.0-DEV26`). `tools/toolchain-kernel-provenance.sh` (`make release-provenance`, stage
 4c of the checklist, minor and major releases) runs `run toolchain` then `run kernel` on the
 workstation and checks provenance, never speed: the kernel's `.comment` names the clang version
-the toolchain stage recorded, the kernel record carries the expected `toolchain_variant`, and
-`update --dry-run --json` shows no toolchain drift for it, then shows drift once the stock LLVM
-suite is swapped in. An `EXIT` trap puts the sysforge suite back with `run toolchain
+the toolchain stage recorded, the kernel record carries the `toolchain_variant` that stage left in
+`pipeline_state.toml`, and `update --dry-run --include-stage-owned --json` (without the flag
+`update` never looks at a kernel) shows no toolchain drift for it, then shows drift once the stock
+LLVM suite is swapped in. When the stage installed the repos' LLVM there is no suite to swap, so
+that last step is skipped. An `EXIT` trap puts the sysforge suite back with `run toolchain
 --install-only` whether the checks pass or not.
 
 **CI** (`.github/workflows/ci.yml`, `3.4.0-DEV1`) runs every `pre-release` gate on each pull request (a newer push to

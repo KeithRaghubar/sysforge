@@ -1708,6 +1708,16 @@ def test_logged_transaction_hook_failure_with_exit_zero_is_kept(
     assert "answered=y" in capfd.readouterr().out   # and output was forwarded live
 
 
+def test_logged_transaction_stops_the_clock_at_pacmans_question(monkeypatch, pacman_tx):
+    """4.1.0-B16: the wait for an answer was recorded as install time. The
+    pause itself is tested on a real pty in test_pty_runner.py."""
+    from sysforge.primitives import pty_runner
+    seen = {}
+    monkeypatch.setattr(pty_runner, "run_with_pty", lambda argv, **kw: seen.update(kw) or 0)
+    assert pacman_tx.real(["pacman", "-U", "x.pkg.tar"]) == (0, [])
+    assert seen["prompt_re"].search(":: Proceed with installation? [Y/n] ")
+
+
 def test_logged_transaction_nonzero_returns_tail(tmp_path, monkeypatch, pacman_tx):
     (rc, tail), _logged, _warned = _run_fake_pacman(tmp_path, monkeypatch, pacman_tx, 1)
     assert rc == 1

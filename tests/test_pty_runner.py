@@ -567,7 +567,7 @@ import time  # noqa: E402
 
 import pytest  # noqa: E402
 
-from sysforge.primitives import progress_hooks, pty_runner  # noqa: E402
+from sysforge.primitives import pacman, progress_hooks, pty_runner  # noqa: E402
 from sysforge.primitives.pty_runner import _StreamBoundary  # noqa: E402
 
 _COMPLETE_SEQUENCES = [
@@ -1038,3 +1038,89 @@ def test_run_with_pty_clips_only_when_asked(tmp_path, monkeypatch):
                      env={"PATH": "/usr/bin:/bin"}, line_callback=lambda _l: None,
                      forward_bytes=True, clip_cargo_frames=clip)
         assert ("x" * 150 in sink.getvalue().decode()) is wide
+
+
+# ---------------------------------------------------------------------------
+# 4.1.0-B16: a child's own question pauses the clock
+# ---------------------------------------------------------------------------
+
+class _PromptHooks:
+    """Records when the terminal is yielded, against what was forwarded."""
+
+    def __init__(self, out: io.BytesIO):
+        self.out = out
+        self.events: list[tuple[str, bytes]] = []
+
+    def refresh(self):
+        pass
+
+    def forwarding_output(self):
+        return contextlib.nullcontext()
+
+    @contextlib.contextmanager
+    def yield_terminal(self, kind="prompt"):
+        self.events.append((f"yield {kind}", self.out.getvalue()))
+        try:
+            yield
+        finally:
+            self.events.append(("back", self.out.getvalue()))
+
+
+_ASKING_CHILD = """
+import sys, time
+print("Total Installed Size:  173.24 MiB")
+sys.stdout.write(sys.argv[1]); sys.stdout.flush()
+time.sleep(0.3)
+print("(1/2) installing", flush=True)
+"""
+
+
+def _ask(tmp_path, monkeypatch, prompt):
+    out = _capture_stdout_buffer(monkeypatch)
+    hooks = _PromptHooks(out)
+    monkeypatch.setattr(progress_hooks, "_impl", hooks)
+    lines: list[str] = []
+    rc = run_with_pty(
+        [sys.executable, "-c", _ASKING_CHILD, prompt], cwd=tmp_path,
+        env=os.environ.copy(), line_callback=lines.append, forward_bytes=True,
+        prompt_re=pacman._PROMPT_RE)
+    return rc, hooks.events, lines
+
+
+@pytest.mark.parametrize("prompt", [
+    ":: Proceed with installation? [Y/n] ",
+    "\x1b[1;34m::\x1b[0m\x1b[1m Proceed with installation? [Y/n] \x1b[0m",
+    ":: Procéder à l'installation ? [O/n] ",
+    "Enter a number (default=1): ",
+])
+def test_a_child_waiting_for_an_answer_yields_the_terminal(tmp_path, monkeypatch, prompt):
+    rc, events, lines = _ask(tmp_path, monkeypatch, prompt)
+    assert rc == 0
+    assert [e for e, _ in events] == ["yield prompt", "back"]
+    # From the question being on screen until the child's next output.
+    assert all(b"installing" not in seen for _, seen in events)
+    assert "173.24" in events[0][1].decode()
+    assert any("installing" in line for line in lines)
+
+
+@pytest.mark.parametrize("text", [
+    "(1/2) checking keys in keyring  [####----]  50%",
+    "compiling [3/7] foo.c",
+    "[Y/n] answered\n",
+])
+def test_ordinary_unfinished_output_is_not_a_question(tmp_path, monkeypatch, text):
+    _rc, events, _lines = _ask(tmp_path, monkeypatch, text)
+    assert events == []
+
+
+def test_a_child_that_dies_at_its_question_gives_the_terminal_back(tmp_path, monkeypatch):
+    out = _capture_stdout_buffer(monkeypatch)
+    hooks = _PromptHooks(out)
+    monkeypatch.setattr(progress_hooks, "_impl", hooks)
+    rc = run_with_pty(
+        [sys.executable, "-c",
+         "import sys; sys.stdout.write('Proceed? [Y/n] '); sys.stdout.flush(); sys.exit(1)"],
+        cwd=tmp_path, env=os.environ.copy(), line_callback=lambda _l: None,
+        forward_bytes=True, prompt_re=pacman._PROMPT_RE)
+    assert rc == 1
+    assert [e for e, _ in hooks.events] == ["yield prompt", "back"]
