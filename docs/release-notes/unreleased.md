@@ -171,3 +171,7 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.1.0-B14` — a sandboxed Rust build fetches its git dependencies without needing git in the chroot.** **Before:** the shipped `standard` profile, and those that extend it, set `CARGO_NET_GIT_FETCH_WITH_CLI`, and sysforge passed it into the build sandbox, where git is installed only if the PKGBUILD's `makedepends` list it. A package with a git dependency in its `Cargo.lock` and no such entry (`coppwr`) failed in `prepare()` with `` `git` is not available ``. **Now:** the setting stays on the host, and cargo uses its built-in git support inside the sandbox. Builds outside the sandbox are unchanged.
+
+---
+
+- **`4.1.0-B15` — `update` rebuilds a `-git` package that needs a library that is gone.** **Before:** without `--devel`, `update` skipped a VCS package that the linkage hook had flagged, didn't name it, and cleared the flag, so a `cosmic-comp-git` that could no longer start stayed broken. **Now:** it is rebuilt from the checkout it was last built from, with or without `--devel`. A flagged package the run can't rebuild is named with its `sysforge build` command.
