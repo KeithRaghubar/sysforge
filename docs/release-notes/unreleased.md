@@ -89,11 +89,15 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
+- **`4.1.0-DEV4` — the post-install smoke test expects every pacman hook the checkout ships.** **Before:** `tools/smoke.sh` expected exactly four, so adding `sysforge-linkage.hook` (`4.1.0-F6`) failed `make release-container` and the VM smoke on a correct package. **Now:** it counts the hooks in `etc/pacman.d/hooks/`, so a new hook needs no edit there, and one missing from the package still fails.
+
+---
+
 - **`4.1.0-DOC1` — the `depends_all` example in `profiles.toml` names a package Arch is keeping.** **Before:** the comment used `gcc-libs`, which Arch removes with its next gcc release. **Now:** it uses `libgcc`.
 
 ---
 
-- **`4.1.0-DOC2` — the guides describe the toolchain stage and `update --sysupgrade` as they work now.** **Before:** getting started said `--sysupgrade` upgrades after the builds, and offered sysforge's own optimized LLVM without saying that build is deprecated. The fresh-install guide said the toolchain stage always builds LLVM with PGO. The list of what sysforge touches left out the `pacman -Syu` that `update` runs under `repo_mode = "build_from_source"`. **Now:** the upgrade comes first, the toolchain stage installs the repos' LLVM or builds it, the PGO build is marked deprecated, and every case that runs `pacman -Syu` is listed.
+- **`4.1.0-DOC2` — the guides describe the toolchain stage and `update --sysupgrade` as they work now.** **Before:** getting started said `--sysupgrade` upgrades after the builds, and offered sysforge's own optimized LLVM without saying that build is deprecated. The fresh-install guide said the toolchain stage always builds LLVM with PGO. The list of what sysforge touches left out the `pacman -Syu` that `update` runs under `repo_mode = "build_from_source"`, and the hook that checks for missing libraries (`4.1.0-F6`). **Now:** the upgrade comes first, the toolchain stage installs the repos' LLVM or builds it, the PGO build is marked deprecated, and every case that runs `pacman -Syu`, and all five pacman hooks, are listed.
 
 ---
 
