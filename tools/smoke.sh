@@ -240,8 +240,11 @@ check "sysforge --version runs (${VERSION_OUT:-<empty>})" "$v"
 [[ $QI_RC == 0 ]] && v=ok || v=no
 check "pacman -Qi sysforge (package registered)" "$v"
 
-[[ $HOOK_COUNT == 4 ]] && v=ok || v=no
-check "4 pacman hooks installed (found ${HOOK_COUNT:-0})" "$v"
+# Every hook this checkout ships, counted rather than written down: a fifth hook
+# (4.1.0-F6) failed a hardcoded 4 at release time (4.1.0-DEV4).
+shipped_hooks=("$(dirname "${BASH_SOURCE[0]}")"/../etc/pacman.d/hooks/sysforge-*.hook)
+[[ -f ${shipped_hooks[0]} && $HOOK_COUNT == "${#shipped_hooks[@]}" ]] && v=ok || v=no
+check "all ${#shipped_hooks[@]} pacman hooks installed (found ${HOOK_COUNT:-0})" "$v"
 
 [[ $BASH_COMP == 1 ]] && v=ok || v=no
 check "bash completion installed" "$v"

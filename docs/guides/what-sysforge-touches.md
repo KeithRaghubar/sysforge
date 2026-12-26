@@ -11,10 +11,11 @@ run it. Every command it runs as root goes through `sudo` from one function in t
 - the config files in `/etc/sysforge/` (pacman keeps your edits across upgrades),
 - a `sysforge` group, and the directories `/var/lib/sysforge` (build state, logs) and
   `/var/cache/sysforge` (optimization profiles), owned by that group,
-- four pacman hooks (`/usr/share/libalpm/hooks/sysforge-*.hook`). After a pacman transaction they
+- five pacman hooks (`/usr/share/libalpm/hooks/sysforge-*.hook`). After a pacman transaction, four
   append a timestamp (and, for three of them, the changed package names) to a file under
-  `/var/lib/sysforge/sentinels/`, which the next `sysforge update` reads. They change nothing
-  else,
+  `/var/lib/sysforge/sentinels/`, which the next `sysforge update` reads. The fifth names, in
+  pacman's output and in a file there, any package you built that needs a library that is gone.
+  They change nothing else,
 - the man page and shell completions.
 
 ## As your user, without sudo

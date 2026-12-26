@@ -15,7 +15,7 @@ host, so the transport (`ssh` → `podman exec`) is substitutable without touchi
 a check.
 
 **Packaging integrity** (identical on both arms): `sysforge --version` liveness,
-`pacman -Qi sysforge` registration, 4 pacman hooks, both completions, the
+`pacman -Qi sysforge` registration, every shipped pacman hook, both completions, the
 `tmpfiles.d` sentinel dir.
 
 **Portability** — each one a *differential*: the ground truth read out of `/etc`
