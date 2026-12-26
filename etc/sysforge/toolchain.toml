@@ -238,8 +238,8 @@ enabled = false
 # pgo and non_pgo are shown at their defaults.
 #
 [packages]
-#pgo     = ["llvm", "llvm-libs"]
-#non_pgo = ["clang", "lld", "polly", "compiler-rt", "openmp", "spirv-llvm-translator"]
+#pgo     = ["llvm", "llvm-libs", "clang", "lld", "polly", "compiler-rt", "openmp"]
+#non_pgo = ["spirv-llvm-translator"]
 
 # lib32 — default: [] (none). The value shown is the full lib32 suite, for
 #   opting in. Leave it unset normally: `sysforge update` and pacman already

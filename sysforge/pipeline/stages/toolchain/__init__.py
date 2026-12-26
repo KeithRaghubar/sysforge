@@ -26,8 +26,8 @@ toolchain.toml structure:
   pgo_store   = "/var/cache/sysforge/llvm-pgo"    # dir for profraw/profdata files
 
   [packages]
-  pgo     = ["llvm", "llvm-libs"]
-  non_pgo = ["clang", "lld", "polly", "compiler-rt", "openmp", "spirv-llvm-translator"]
+  pgo     = ["llvm", "llvm-libs", "clang", "lld", "polly", "compiler-rt", "openmp"]
+  non_pgo = ["spirv-llvm-translator"]
   lib32   = ["lib32-llvm", "lib32-llvm-libs", "lib32-clang", ...]
 
 LLVM PGO bootstrap (4 passes, only when pgo = true):
@@ -35,9 +35,9 @@ LLVM PGO bootstrap (4 passes, only when pgo = true):
             LLVM's own instrumentation (-DLLVM_BUILD_INSTRUMENTED=IR
             -DLLVM_PROFILE_DATA_DIR=<pgo_store>, never CFLAGS, which reach the
             runtimes sub-build; 4.0.0-B12); builds ONLY the
-            pgo list (llvm, llvm-libs).  makepkg runs WITHOUT --install; outputs
+            pgo list: the whole llvm tree, clang included.  makepkg runs WITHOUT --install; outputs
             are extracted to pgo_staging1 (stage1) by pgo_stage_instrumented so the
-            live /usr is never touched.  Both packages stage — including the
+            live /usr is never touched.  Every package stages — including the
             cmake-config / static-lib `llvm` package — so Pass 2's
             find_package(LLVM) sees the staged headers + configs.  The
             instrumented .a archives staged alongside surface __llvm_profile_*
@@ -50,18 +50,17 @@ LLVM PGO bootstrap (4 passes, only when pgo = true):
             emit_makepkg_conf): under the CC=gcc profile's default bfd, the
             runtime would otherwise be dropped by strict left-to-right archive
             order. Spurious profraw from CMake feature probes is purged before
-            Pass 2.
-  Pass 2 — non-instrumented build of the non_pgo packages (clang, lld,
-            compiler-rt, polly, openmp, spirv-llvm-translator) against stage1.
+            Pass 2.  A stage1 without clang stops the run here (4.0.0-B20).
+  Pass 2 — non-instrumented build of the non_pgo packages
+            (spirv-llvm-translator; clang, lld, compiler-rt, polly and openmp
+            too from a split-layout checkout) against stage1.
             CMAKE_PREFIX_PATH=<staging1>/usr points find_package(LLVM) at stage1
-            so the new clang/lld link against stage1's libLLVM.so and are ABI-
-            coherent with it.  LD_LIBRARY_PATH is deliberately NOT set —
+            so they link against stage1's libLLVM.so and are ABI-coherent
+            with it.  LD_LIBRARY_PATH is deliberately NOT set —
             forcing the host /usr/bin/clang to load stage1's libLLVM would
             recreate the version-skew failure mode this refactor exists to
-            prevent.  Outputs are extracted into the same pgo_staging1, making
-            stage1 self-sufficient: it now has a working clang and a working
-            libLLVM, both built from the in-tree LLVM source, both ABI-coherent.
-  Pass 3  — training run.  CC=<staging1>/usr/bin/clang (built in Pass 2);
+            prevent.  Outputs are extracted into the same pgo_staging1.
+  Pass 3  — training run.  CC=<staging1>/usr/bin/clang (built in Pass 1);
             the Pass-3 env redirects dyld/cmake at stage1 via LD_LIBRARY_PATH,
             CMAKE_PREFIX_PATH, PATH.  The running clang and the libLLVM it
             loads are guaranteed coherent because they were built together —
@@ -91,8 +90,8 @@ LLVM PGO bootstrap (4 passes, only when pgo = true):
             ships, NOT the live /usr one (the std::-symbol-re-export profile
             flips between stock/instrumented and -fprofile-use builds, so a
             mismatch dangles libclang-cpp's _ZNSt*@LLVM_* requirements):
-            4a builds pgo (llvm/llvm-libs) and stages the optimized result
-            to stage3; 4b builds non_pgo (clang, lld, …) with
+            4a builds pgo (the llvm tree) and stages the optimized result
+            to stage3; 4b builds non_pgo (spirv-llvm-translator) with
             CMAKE_PREFIX_PATH=<stage3>/usr; 4c builds lib32 likewise.  All
             packages then installed (pgo + non_pgo + lib32) via
             pgo_install(); staging prefixes removed on success.  Profdata

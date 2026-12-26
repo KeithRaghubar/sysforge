@@ -113,9 +113,7 @@ canonical ordering.
 | ID | Item | Priority | Effort | Bump |
 |----|------|----------|--------|------|
 | `4.1.0-DOC3` | each common flow has a flowchart | med | medium | patch |
-| `4.0.0-B20` | the PGO pass plan still describes, and falls back for, the split llvm layout | low | small | patch |
 | `4.0.1-DEV3` | make vm-fetch-iso downloads the current Arch installer ISO into the VM directory | low | small | patch |
-| `4.2.0-DEV1` | make release-provenance prints "a module" in front of a vmlinux path | low | small | patch |
 | `3.5.0-DEV32` | an end-to-end scenario for package PGO (build --pgo) | low | medium | patch |
 | `4.0.1-DEV5` | the VM boots with a chosen CPU model and disk bus, so the smoke and e2e runs cover CPUs and storage other than the host's | low | medium | patch |
 | `4.0.1-DOC1` | more of the flows that set SysForge apart have a recording | low | medium | patch |
@@ -139,7 +137,6 @@ canonical ordering.
   stores. `sysforge.toml [safety]` stays, with both its keys: the source-tree pre-flight also
   covers the single-pass build and `fetch`/`update`/`build`. Only its saved-profile check goes
   (`llvm_state`'s `pgo_profdata_mismatch`), with the sentence about it in the shipped comment.
-  Closes `4.0.0-B20`, whose code goes with it.
   *Priority: low · Effort: large · Bump: major* — it removes config keys and flags, so it can only
   ship in 5.0.0.
 
@@ -161,28 +158,6 @@ canonical ordering.
 ---
 
 ### Bugs
-
-- **`4.0.0-B20` — the PGO pass plan still describes, and falls back for, the split llvm layout.**
-  Since the repos build clang, lld, polly, compiler-rt and openmp from the one `llvm` PKGBUILD,
-  `partition_by_pkgbuild` moves those names into the pgo set at run time, but the layer above it
-  still speaks the old layout. `constants.DEFAULT_LLVM_NON_PGO` and the shipped `[packages]`
-  example list all five as non-PGO. The `pgo.py` and package docstrings say Pass 2 builds clang and
-  Pass 3 runs "the clang built in Pass 2", and Pass 3's training comment names polly, compiler-rt
-  and openmp as non-PGO extras. The one with an effect: Pass 3 falls back to `/usr/bin/clang` when
-  `stage1/usr/bin/clang` is missing, on the reasoning that an empty non-PGO list skipped Pass 2.
-  Under the merged layout Pass 1 stages clang, so a missing one means Pass 1's staging failed, and
-  the fallback trains a different compiler that loads stage1's instrumented libraries through
-  `LD_LIBRARY_PATH`, the version skew the pass sequence exists to prevent, with only the
-  small-profdata warning to show for it. Fix: move the five names into `DEFAULT_LLVM_PGO` (the same
-  set after partition, so no install-set change), update the shipped example and its fixture,
-  rewrite the docstrings, and make a missing stage1 clang a hard error whenever the pgo PKGBUILD
-  builds clang, keeping the fallback only for a split-layout checkout. Whether to drop split-layout
-  support outright is the open design point; keeping `partition_by_pkgbuild` costs nothing and
-  tolerates an old user config.
-  *Priority: low · Effort: small · Bump: patch* — mostly stale prose; the fallback only misfires
-  after a staging failure, but then it trains the wrong compiler quietly.
-
----
 
 ### Documentation
 
@@ -273,17 +248,6 @@ canonical ordering.
   for less: this adds the real boot, the real `/sys` and the storage controllers.
   *Priority: low · Effort: medium · Bump: patch* — a release-checklist run beside `make vm-test`;
   `4.0.1-DEV4` covers most of the same detection paths without a VM.
-
----
-
-- **`4.2.0-DEV1` — `make release-provenance` prints "a module" in front of a `vmlinux` path.** When
-  the kernel's headers package ships `vmlinux`, the passing line reads `a module/usr/lib/modules/…/vmlinux
-  names "clang version …"`. `tools/toolchain-kernel-provenance.sh` prints `${obj/#$tmp/a module}` so
-  that a temp file unpacked from a module isn't shown by its path, but with `vmlinux` there is no temp
-  file, and an empty `$tmp` matches the start of any path. Substitute only when `$tmp` is set, and
-  assert the printed path in `tests/test_toolchain_kernel_provenance.py`, whose stubbed host already
-  takes the `vmlinux` route. The check's result is not affected.
-  *Priority: low · Effort: small · Bump: patch* — cosmetic, in a script run once per minor release.
 
 ---
 

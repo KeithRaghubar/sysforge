@@ -7,13 +7,13 @@ toolchain/pgo.py — the four-pass PGO sequence.
 
 The narrative half of the PGO build: what runs, in what order, against which
 staging prefix, and what happens when a pass fails. Pass 1 builds instrumented
-llvm/llvm-libs into stage1; Pass 2 builds the non-PGO suite against stage1 so
-the two are ABI-coherent; Pass 3 is the training run whose side effect is
-profraw; Pass 4 rebuilds everything with the merged profile. The module docstring of
-``sysforge.pipeline.stages.toolchain`` has the full account. Since upstream
-builds clang & co. from the llvm PKGBUILD (3.5.0-F2), the stage moves those
-names into the pgo map before calling in (``pkgbuilds.partition_by_pkgbuild``),
-so Pass 1 instruments clang too and Pass 2/4b build only separate pkgbases.
+LLVM, clang included, into stage1; Pass 2 builds the separate packages
+(spirv-llvm-translator) against stage1; Pass 3 is the training run, by stage1's
+clang, whose side effect is profraw; Pass 4 rebuilds everything with the merged
+profile. The module docstring of ``sysforge.pipeline.stages.toolchain`` has the
+full account. An older config may still list clang & co. as non-PGO:
+``pkgbuilds.partition_by_pkgbuild`` moves every name the llvm PKGBUILD builds
+into the pgo map before calling in.
 
 The mechanisms these passes call live in ``profdata.py`` and ``passes.py``.
 ``PGOAborted`` is the module's own control-flow signal: the PGO sub-flow is
@@ -398,26 +398,25 @@ def build_llvm_pgo_inner(
 
     Pass 1: live system clang (pinned — the resolved profile ships CC=gcc) +
              LLVM_BUILD_INSTRUMENTED=IR as a cmake option (4.0.0-B12); builds
-             ONLY the pgo list (with the merged
-             llvm pkgbase, 3.5.0-F2, the whole llvm tree, clang included;
-             with the old per-package layout llvm, llvm-libs).  makepkg
+             ONLY the pgo list: the whole llvm tree, clang included (only
+             llvm, llvm-libs from a split-layout checkout).  makepkg
              runs WITHOUT --install; outputs are extracted to pgo_staging1
              (stage1) — the live /usr is never touched.  Every package
              stages, including the cmake-config / static-lib `llvm`
              package, so Pass 2's find_package(LLVM) resolves stage1's
-             headers + configs.
+             headers + configs.  A stage1 without clang stops the run here
+             (profdata.assert_stage1_has_clang).
     Pass 2: non-instrumented build of non_pgo packages against stage1
-             (spirv-llvm-translator since the merged pkgbase; clang, lld,
-             compiler-rt, polly, openmp too with the old layout).
+             (spirv-llvm-translator; clang, lld, compiler-rt, polly and
+             openmp too from a split-layout checkout).
              CMAKE_PREFIX_PATH=<staging1>/usr; LD_LIBRARY_PATH is
              deliberately NOT set (forcing system clang to load stage1's
              libLLVM would recreate the version-skew failure mode this
              refactor exists to prevent).  Links with lld
              (toolchain_variant="pgo_llvm") + a force-loaded profile runtime so
              stage1's instrumented archives resolve __llvm_profile_*.  Outputs
-             extracted into the same pgo_staging1, making stage1 self-sufficient
-             — both a working clang and a working libLLVM, both ABI-coherent.
-    Pass 3:  training run.  CC=<staging1>/usr/bin/clang (built in Pass 2);
+             extracted into the same pgo_staging1.
+    Pass 3:  training run.  CC=<staging1>/usr/bin/clang (built in Pass 1);
              the running clang and the libLLVM it loads are guaranteed
              coherent because they were built together.  Builds pgo + non_pgo;
              generates profraw as a side effect.  CCACHE_DISABLE=1 and
@@ -433,11 +432,11 @@ def build_llvm_pgo_inner(
              (ThinLTO + IR PGO causes non-PIC vtable relocations in lld's
              ThinLTO codegen for libLLVM.so).  Built in coherent sub-passes
              so the non-pgo suite links against the libLLVM that ships (not
-             the live /usr one): 4a builds pgo (llvm/llvm-libs) and stages the
-             optimized result into ``staging3``; 4b builds non_pgo (clang,
-             lld, …) with CMAKE_PREFIX_PATH=<staging3>/usr so
+             the live /usr one): 4a builds pgo (the llvm tree) and stages the
+             optimized result into ``staging3``; 4b builds non_pgo
+             (spirv-llvm-translator) with CMAKE_PREFIX_PATH=<staging3>/usr so
              find_package(LLVM) resolves the just-built libLLVM; 4c builds
-             lib32 likewise.  Without this, clang/libclang-cpp records
+             lib32 likewise.  Without this, a non-pgo package records
              ``_M_assign@LLVM_<ver>`` (the live libLLVM re-exports the C++
              stdlib) while the shipped -fprofile-use libLLVM inlines it away
              and exports nothing — a runtime symbol-lookup brick.  All
@@ -598,6 +597,7 @@ def build_llvm_pgo_inner(
             # compiler="llvm"; the gcc path returns early before any PGO pass).
             # makepkg runs WITHOUT --install; outputs are extracted into stage1
             # by profdata.pgo_stage_instrumented so the live root is never touched.
+            profdata.assert_clang_is_staged(pgo_map)
             progress.step("instrument")
             passes.build_pass(
                 f"instrument · {passes.pkgbases(pgo_map)} (LLVM_BUILD_INSTRUMENTED)",
@@ -625,6 +625,8 @@ def build_llvm_pgo_inner(
                 intermediate=True,
             )
             profdata.pgo_stage_instrumented(pgo_map, staging1, options.dry_run)
+            if not options.dry_run:
+                profdata.assert_stage1_has_clang(pgo_map, staging1)
             _log.info("[PGO] 1/4 complete (staged to "
                     f"{staging1}: system /usr untouched)")
 
@@ -650,11 +652,10 @@ def build_llvm_pgo_inner(
                         f"from Pass 1 CMake probes",
                     )
 
-            # Pass 2 — build non_pgo packages (clang, lld, compiler-rt, …)
-            # NON-instrumented but against stage1's headers and libs. The
-            # output binaries are ABI-coherent with stage1's libLLVM, so
-            # stage1/usr/bin/clang can drive Pass 3 without version drift
-            # against the live /usr clang.
+            # Pass 2 — build the non_pgo packages (spirv-llvm-translator; clang,
+            # lld, … too from a split-layout checkout) NON-instrumented but
+            # against stage1's headers and libs, so they are ABI-coherent with
+            # stage1's libLLVM.
             #
             # CC=/usr/bin/clang here is the bootstrap host compiler — it
             # compiles C++ source into objects, not anything that loads stage1's
@@ -664,7 +665,7 @@ def build_llvm_pgo_inner(
             # mode this whole refactor exists to prevent.
             #
             # CMAKE_PREFIX_PATH points cmake's find_package(LLVM) at stage1
-            # so the new clang links against stage1's libLLVM.so. The
+            # so the packages link against stage1's libLLVM.so. The
             # instrumented .a archives staged alongside surface __llvm_profile_*
             # link errors; profdata.profile_runtime_ldflag() force-loads the clang
             # profile runtime to satisfy them. toolchain_variant="pgo_llvm"
@@ -706,7 +707,7 @@ def build_llvm_pgo_inner(
             _log.info(f"[PGO] 2/4 complete (stage1 self-sufficient at {staging1})")
 
             # Pass 3 — training run. CC is stage1's freshly built clang (built
-            # in Pass 2 against stage1's instrumented libLLVM), so the running
+            # in Pass 1 with stage1's instrumented libLLVM), so the running
             # compiler and the loaded libLLVM are guaranteed ABI-coherent —
             # no version drift, no missing weak/inlined symbols. Profraw is
             # generated by the instrumented libLLVM as a side effect of
@@ -746,25 +747,22 @@ def build_llvm_pgo_inner(
             )
             if not options.dry_run:
                 monitor.start()
-            # Include non_pgo packages (polly, compiler-rt, openmp,
-            # spirv-llvm-translator) in the training run.  They exercise different
-            # clang code paths: OpenMP structured blocks, compiler-rt intrinsics,
-            # polyhedral analysis (Polly) — all absent from LLVM self-compilation
-            # alone.  lib32 is excluded; cross-compilation paths aren't worth the
-            # extra build time here.
+            # Train on everything the run ships: the llvm tree (which has polly,
+            # compiler-rt and openmp in it) and the non_pgo packages.  lib32 is
+            # excluded; cross-compilation paths aren't worth the extra build
+            # time here.
             pass2_map = {**pgo_map, **non_pgo_map}
             stage1_clang = staging1 / "usr/bin/clang"
             stage1_clangxx = staging1 / "usr/bin/clang++"
-            # Pass 2 produces stage1's clang only when non_pgo_map is non-
-            # empty (a deliberately empty list — used by tests / minimal
-            # configs — skips Pass 2 entirely).  Fall back to /usr/bin/clang
-            # in that case; the live system stays the bootstrap for Pass 3.
+            # Only a split-layout checkout with clang left out of the config
+            # gets here without a stage1 clang: when the pgo PKGBUILD builds
+            # clang, assert_stage1_has_clang stopped the run after Pass 1.
             if stage1_clang.exists() or options.dry_run:
                 pass2_cc, pass2_cxx = str(stage1_clang), str(stage1_clangxx)
             else:
                 _log.info(
                     f"[PGO] Pass 3: stage1 clang absent at {stage1_clang} "
-                    "(non_pgo_map empty; Pass 2 skipped); falling back to "
+                    "(no configured package builds it); falling back to "
                     "/usr/bin/clang. Version skew between system clang and "
                     "in-tree LLVM source may surface here.",
                 )

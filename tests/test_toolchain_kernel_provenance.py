@@ -73,3 +73,17 @@ def test_a_gcc_toolchain_is_refused(host):
     proc, _ = host("gcc")
     assert proc.returncode == 1
     assert "covers the LLVM toolchain only" in proc.stderr
+
+
+def test_a_vmlinux_is_named_by_its_path(host):
+    """4.2.0-DEV1: "a module" is for a temp file unpacked from one."""
+    proc, _ = host("stock_llvm")
+    assert f'ok    /usr/src/linux-sysforge/vmlinux names "{CLANG}"' in proc.stdout
+
+
+def test_a_kernel_without_vmlinux_is_read_from_a_module(host, tmp_path):
+    ko = tmp_path / "ext4.ko"
+    ko.write_text("module")
+    (tmp_path / "bin" / "pacman").write_text(f"#!/bin/sh\necho {ko}\n")
+    proc, _ = host("stock_llvm")
+    assert f'ok    a module names "{CLANG}"' in proc.stdout

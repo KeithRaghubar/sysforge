@@ -25,8 +25,9 @@ _log = log.get_logger("TOOLCHAIN")
 # Constants / defaults
 # ---------------------------------------------------------------------------
 
-DEFAULT_LLVM_PGO = ["llvm", "llvm-libs"]
-DEFAULT_LLVM_NON_PGO = ["clang", "lld", "polly", "compiler-rt", "openmp", "spirv-llvm-translator"]
+# The packages the repos build from the one llvm PKGBUILD, then the separate ones.
+DEFAULT_LLVM_PGO = ["llvm", "llvm-libs", "clang", "lld", "polly", "compiler-rt", "openmp"]
+DEFAULT_LLVM_NON_PGO = ["spirv-llvm-translator"]
 # The canonical lib32 LLVM suite — lib32-llvm, lib32-llvm-libs, lib32-clang,
 # lib32-spirv-llvm-translator — is documented here for opt-in reference but NOT
 # built by the toolchain stage by default (see DEFAULT_LLVM_LIB32 below). A user

@@ -1380,3 +1380,30 @@ def test_training_on_a_bootstrapped_recipe_is_refused_before_any_purge(tmp_path,
             run()
             assert built
     assert profdata.read_bytes() == b"fake"
+
+
+def test_a_stage1_without_the_clang_pass_1_built_stops_the_run(tmp_path):
+    """4.0.0-B20: training with /usr/bin/clang would profile another compiler."""
+    with pytest.raises(RuntimeError, match=r"but .*staging1/usr/bin/clang is missing"):
+        _run_pgo(tmp_path, ["llvm", "clang"])
+
+
+def test_stage1_clang_is_required_only_when_a_pgo_pkgbuild_builds_it(tmp_path):
+    from sysforge.pipeline.stages.toolchain import profdata
+    llvm = tmp_path / "PKGBUILD"
+    stage1 = tmp_path / "stage1"
+
+    llvm.write_text("pkgbase=llvm\npkgname=('llvm' 'llvm-libs')\n")
+    profdata.assert_clang_is_staged({"llvm": llvm})
+    profdata.assert_stage1_has_clang({"llvm": llvm}, stage1)
+
+    llvm.write_text("pkgbase=llvm\npkgname=('llvm' 'llvm-libs' 'clang')\n")
+    with pytest.raises(RuntimeError, match=r'Add "clang" to \[packages\] pgo'):
+        profdata.assert_clang_is_staged({"llvm": llvm})
+    both = {"llvm": llvm, "clang": llvm}
+    profdata.assert_clang_is_staged(both)
+    with pytest.raises(RuntimeError, match="is missing"):
+        profdata.assert_stage1_has_clang(both, stage1)
+    (stage1 / "usr/bin").mkdir(parents=True)
+    (stage1 / "usr/bin/clang").touch()
+    profdata.assert_stage1_has_clang(both, stage1)

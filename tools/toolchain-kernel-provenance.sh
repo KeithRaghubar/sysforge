@@ -133,7 +133,7 @@ fi
 # vmlinux ships with the headers package; without it, read one module.
 files=$(pacman -Qlq "${kernel_names[@]}" 2>/dev/null || true)
 obj=$(grep -m1 '/vmlinux$' <<<"$files" || true)
-tmp=""
+shown=$obj
 if [[ -z $obj ]]; then
     mod=$(grep -m1 -E '\.ko(\.zst|\.xz|\.gz)?$' <<<"$files" || true)
     [[ -n $mod ]] || die "no vmlinux or module in ${kernel_names[*]}"
@@ -146,10 +146,11 @@ if [[ -z $obj ]]; then
         *)     cp "$mod" "$tmp" ;;
     esac
     obj=$tmp
+    shown="a module"
 fi
 comment=$(readelf -p .comment "$obj" 2>/dev/null || true)
 if [[ -n $recorded ]] && grep -qF "$recorded" <<<"$comment"; then
-    ok "${obj/#$tmp/a module} names \"$recorded\""
+    ok "$shown names \"$recorded\""
 elif [[ -n $recorded ]]; then
     bad "the kernel's .comment does not name \"$recorded\":"
     printf '%s\n' "$comment" | sed 's/^/        /'

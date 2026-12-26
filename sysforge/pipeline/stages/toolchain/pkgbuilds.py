@@ -159,10 +159,10 @@ def partition_by_pkgbuild(
 ) -> tuple[dict[str, Path], dict[str, Path], dict[str, Path]]:
     """Move every name a pgo PKGBUILD builds into the pgo set (3.5.0-F2).
 
-    The passes are planned per *name*, but they build per *PKGBUILD*. Upstream
-    now builds clang, lld, polly, compiler-rt and openmp from the ``llvm``
-    PKGBUILD, so after resolution those names point at the same file as
-    ``llvm``. Left in ``non_pgo`` they would send the whole llvm tree through
+    The passes are planned per *name*, but they build per *PKGBUILD*. The repos
+    build clang, lld, polly, compiler-rt and openmp from the ``llvm`` PKGBUILD,
+    and the defaults list them as pgo, but a config written for the old layout
+    may still list them as non_pgo. Left there they would send the whole llvm tree through
     Pass 2 and Pass 4b again. Moved into ``pgo``, Pass 1 instruments the whole
     tree (clang included, which gives stage1 its own clang), Pass 4a optimizes
     it once, and Pass 2/4b keep only the genuinely separate pkgbases
