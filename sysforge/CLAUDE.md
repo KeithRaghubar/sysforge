@@ -77,7 +77,9 @@ Mechanism lives in the cited §DESIGN section.
   (`3.2.0-B33`). Tests monkeypatch `sysforge.build_core.X`. §CLI Verb.
 - **PKGBUILD review gate**: `build_and_install(review=…, review_trusted=…)` →
   `pkgbuild_review.review_target`; both verbs resolve via `resolve_review_policy`; a refusal drops
-  the target (never aborts). The baseline is saved **on accept** by
+  the target (never aborts). `update` asks first via `build_core.review_before_build` (`4.1.0-F9`,
+  before its `-Syu`); the engine's gate still runs after it, so never pass `review="off"` because
+  the early pass ran: it is what stops a late rebuild going in unreviewed. The baseline is saved **on accept** by
   `build_core._save_review_baseline` into `[reviewed]`, never at the record site (`3.5.0-B8`).
   New build_state fields go in `_ENTRY_KEYS` (`primitives/build_state.py`), which
   `BuildState._serialize` writes. §primitives-layer.

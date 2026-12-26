@@ -94,6 +94,51 @@ def test_hook_main_never_fails(monkeypatch, capsys):
     assert out == "" and "linkage check skipped (local db unreadable)" in err
 
 
+# --- the forecast (4.1.0-F9) --------------------------------------------------
+
+def _forecast(tmp_path, new_files, files, names=("app-git",)):
+    return linkage.forecast(new_files, pkgnames=names, files_by_pkg=files,
+                            file_root=tmp_path)
+
+
+def test_forecast_names_the_soname_a_package_is_about_to_lose(tmp_path):
+    write_elf(tmp_path / "usr/bin/app", needed=["libfoo.so.3", "libc.so.6"])
+    files = {"app-git": ["usr/bin/app"],
+             "foo": ["usr/lib/libfoo.so", "usr/lib/libfoo.so.3", "usr/lib/libfoo.so.0.3.0"]}
+    new = {"foo": ["usr/lib/libfoo.so", "usr/lib/libfoo.so.4", "usr/lib/libfoo.so.0.4.0"]}
+    assert _forecast(tmp_path, new, files) == {
+        "app-git": [linkage.LibChange("libfoo.so", "3", "4")]}
+
+
+def test_forecast_is_empty_when_the_soname_stays(tmp_path):
+    write_elf(tmp_path / "usr/bin/app", needed=["libfoo.so.3"])
+    files = {"app-git": ["usr/bin/app"], "foo": ["usr/lib/libfoo.so.3", "usr/lib/libfoo.so.3.1"]}
+    new = {"foo": ["usr/lib/libfoo.so.3", "usr/lib/libfoo.so.3.2"]}
+    assert _forecast(tmp_path, new, files) == {}
+
+
+def test_forecast_spares_a_soname_another_package_keeps(tmp_path):
+    write_elf(tmp_path / "usr/bin/app", needed=["libfoo.so.3"])
+    files = {"app-git": ["usr/bin/app"], "foo": ["usr/lib/libfoo.so.3"],
+             "foo3-compat": ["usr/lib/libfoo.so.3"]}
+    assert _forecast(tmp_path, {"foo": ["usr/lib/libfoo.so.4"]}, files) == {}
+
+
+def test_forecast_keeps_lib32_apart(tmp_path):
+    """lib32-foo's libfoo.so.3 does not keep a 64-bit program running."""
+    write_elf(tmp_path / "usr/bin/app", needed=["libfoo.so.3"])
+    files = {"app-git": ["usr/bin/app"], "foo": ["usr/lib/libfoo.so.3"],
+             "lib32-foo": ["usr/lib32/libfoo.so.3"]}
+    assert list(_forecast(tmp_path, {"foo": ["usr/lib/libfoo.so.4"]}, files)) == ["app-git"]
+
+
+def test_forecast_says_when_nothing_replaces_the_library(tmp_path):
+    write_elf(tmp_path / "usr/bin/app", needed=["libfoo.so.3"])
+    files = {"app-git": ["usr/bin/app"], "foo": ["usr/lib/libfoo.so.3"]}
+    assert _forecast(tmp_path, {"foo": ["usr/bin/foo"]}, files) == {
+        "app-git": [linkage.LibChange("libfoo.so", "3", None)]}
+
+
 # --- the helper's `linkage` kind ----------------------------------------------
 
 def _fake_tree(tmp_path, body: str) -> Path:

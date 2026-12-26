@@ -75,7 +75,7 @@ so `sysforge update` can default to rebuilding drifted packages without passing
 the builds compile and link against the upgraded system (`--no-sysupgrade` opts out for one run).
 When the upgrade would replace a package SysForge builds, because a repo package needs a newer
 version of it, the upgrade waits until the run's own build is installed and the run says so.
-At a terminal it asks before upgrading, since the upgrade now comes before the plan. It runs unattended with
+Reviews and the plan's `Proceed?` come before the upgrade, and the plan lists its packages. It runs unattended with
 `--noconfirm` (a package conflict still cancels it rather than removing anything unasked); add
 `--interactive` to answer pacman's prompts yourself. That upgrade is summarized
 package-by-package at the end of the run. The version changes are read back off the local

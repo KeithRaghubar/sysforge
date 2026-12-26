@@ -29,3 +29,7 @@ accumulator. Run the release-notes skill first to reconcile/lint the entries and
 finalize the one-line summary below (drop this comment). Keep a Changelog:
 https://keepachangelog.com/en/1.1.0/
 -->
+
+## Changed
+
+- **`4.1.0-F9` — `update` asks its questions before the system upgrade, and shows library changes.** **Before:** with `--sysupgrade`, `update` asked `Upgrade the system now?`, ran `pacman -Syu`, and only then showed the plan and the changed sources to review, so a long upgrade sat between the questions. The plan showed package versions only. **Now:** it reviews every changed source and AUR dependency, then asks one `Proceed? [Y/n]` that covers the upgrade and the rebuilds, then upgrades and builds. Aborting or declining changes nothing. Before the upgrade it also reads the repos' file lists and finds the packages it can rebuild that link a library the upgrade removes, so those rebuilds are reviewed and listed with the rest. Each rebuild in the plan and in `--dry-run` names those libraries after its version change, for example `libicuuc.so 78 → 79`. After the upgrade it checks again: a listed rebuild that isn't needed is dropped, and one the upgrade adds is named and built. If you haven't reviewed that package's source, `update` still asks before building it. Surface: `update --dry-run --json` has a new `library_changes` list per package (`library`, `from`, `to`), and `--dry-run` with a system upgrade now previews the upgrade, which refreshes a private copy of the package databases.

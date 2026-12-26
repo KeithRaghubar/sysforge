@@ -67,6 +67,18 @@ ldd /usr/bin/e2e-sfapp | grep -q 'libsfe2e.so.2' \
     || fail "the run left e2e-sfapp needing a gone library"
 assert_no_sentinel
 
+step "a second bump, with no new release: the dry run forecasts the rebuild (4.1.0-F9)"
+publish e2e-sflib "s/^_so=.*/_so=3/; s/^pkgver=.*/pkgver=3.0/"
+out=$(sysforge update --dry-run --sysupgrade </dev/null 2>&1) || fail "update --dry-run failed: $out"
+grep -qE 'e2e-sfapp .*libsfe2e\.so 2 .* 3' <<<"$out" || fail "the plan does not name the library change: $out"
+[[ $(pacman -Q e2e-sflib) == "e2e-sflib 2.0-1" ]] || fail "the dry run upgraded the library"
+
+step "the run rebuilds it against the new library"
+sysforge update --yes --sysupgrade </dev/null
+[[ $(e2e-sfapp) == 42 ]] || fail "e2e-sfapp does not run after the second bump"
+ldd /usr/bin/e2e-sfapp | grep -q 'libsfe2e.so.3' \
+    || fail "e2e-sfapp was not rebuilt: $(ldd /usr/bin/e2e-sfapp)"
+
 step "a repo package that needs a newer version of a sysforge build"
 publish e2e-sfuser
 sudo pacman -Sy --noconfirm e2e-sfuser

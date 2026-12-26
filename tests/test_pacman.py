@@ -1861,3 +1861,39 @@ class TestSysupgradePreview:
         db.chmod(0o755)
         self._run(monkeypatch, tmp_path, up_out="")
         assert db.stat().st_mode & 0o777 == 0o700
+
+
+# ---------------------------------------------------------------------------
+# sysupgrade_file_lists (4.1.0-F9)
+# ---------------------------------------------------------------------------
+
+class TestSysupgradeFileLists:
+
+    def _run(self, monkeypatch, tmp_path, *, up="core/icu\nextra/app\n", fy_rc=0, fl=""):
+        monkeypatch.setattr(pacman, "_sysupgrade_preview_db", lambda: tmp_path / "side-db")
+        calls = []
+
+        def capture(argv, **kw):
+            calls.append(argv)
+            if "-Sup" in argv:
+                return SimpleNamespace(returncode=0, stdout=up, stderr="")
+            if "-Fy" in argv:
+                return SimpleNamespace(returncode=fy_rc, stdout="", stderr="")
+            return SimpleNamespace(returncode=0, stdout=fl, stderr="")
+
+        monkeypatch.setattr(pacman.run, "capture", capture)
+        return pacman.sysupgrade_file_lists(), calls
+
+    def test_lists_come_from_the_side_db(self, monkeypatch, tmp_path):
+        got, calls = self._run(monkeypatch, tmp_path,
+                               fl="icu usr/lib/\nicu usr/lib/libicuuc.so.79\napp usr/bin/a b\n")
+        assert got == {"icu": ["usr/lib/libicuuc.so.79"], "app": ["usr/bin/a b"]}
+        assert all(str(tmp_path / "side-db") in argv for argv in calls)
+        assert calls[-1][-2:] == ["core/icu", "extra/app"]
+
+    def test_a_failed_refresh_is_none(self, monkeypatch, tmp_path):
+        assert self._run(monkeypatch, tmp_path, fy_rc=1)[0] is None
+
+    def test_nothing_to_upgrade_downloads_nothing(self, monkeypatch, tmp_path):
+        got, calls = self._run(monkeypatch, tmp_path, up="")
+        assert got == {} and len(calls) == 1

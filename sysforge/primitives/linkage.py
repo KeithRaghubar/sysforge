@@ -16,7 +16,12 @@ ELF file the named packages own, reading the local DB once.
 ``scope_packages()`` is what sysforge can rebuild: foreign packages plus the
 members of the ``sf-build`` group.
 
-Two consumers:
+``forecast(new_files)`` answers the same question before the upgrade runs
+(4.1.0-F9), from the repos' file lists instead of the files on disk, so
+``update`` can review and list the rebuilds first. It matches file names, so
+it can miss a break; ``broken_packages`` still decides after the upgrade.
+
+Two consumers of ``broken_packages``:
 
   - ``sysforge-linkage.hook`` (PostTransaction) runs
     ``pacman-hook-helper.sh linkage``, which runs :func:`hook_main` as root. It
@@ -30,7 +35,9 @@ Two consumers:
 """
 from __future__ import annotations
 
+import re
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 from sysforge.primitives import abi_check, pacman
@@ -68,6 +75,77 @@ def broken_packages(pkgnames, *, files_by_pkg: dict[str, list[str]] | None = Non
                                               installed_names=installed_names)
         if found:
             out[name] = found
+    return out
+
+
+_SONAME_RE = re.compile(r"(?P<stem>.+\.so)\.(?P<ver>\d[\w.]*)")
+
+# A library as the loader tells them apart: (is 32-bit, file name). icu and
+# lib32-icu ship the same names.
+_LibKey = tuple[bool, str]
+
+
+@dataclass(frozen=True)
+class LibChange:
+    """A library a package links that the upgrade removes: ``libicuuc.so``,
+    ``78``, and the version that replaces it (``None``: nothing does)."""
+    stem: str
+    old: str
+    new: str | None
+
+
+def _libs(paths) -> set[_LibKey]:
+    return {("/lib32/" in f"/{p}", p.rsplit("/", 1)[-1]) for p in paths
+            if ".so" in p.rsplit("/", 1)[-1]}
+
+
+def _replacement(is32: bool, stem: str, old: str, arriving: set[_LibKey]) -> str | None:
+    """The version of *stem* that arrives in place of *old*. A package ships
+    ``.so.79`` and ``.so.79.1``: the one shaped like *old* is the soname."""
+    found = [m["ver"] for is32_, name in arriving
+             if is32_ == is32 and (m := _SONAME_RE.fullmatch(name)) and m["stem"] == stem]
+    if not found:
+        return None
+    return min(found, key=lambda v: (abs(v.count(".") - old.count(".")), len(v), v))
+
+
+def forecast(new_files: dict[str, list[str]], *, pkgnames=None,
+             files_by_pkg: dict[str, list[str]] | None = None,
+             file_root: Path = Path("/")) -> dict[str, list[LibChange]]:
+    """``{pkgname: changes}`` for each of *pkgnames* (default:
+    :func:`scope_packages`) that links a library which installing *new_files*
+    (``pacman.sysupgrade_file_lists``) removes, and so needs a rebuild.
+
+    A library is going when an upgraded package owns it now, its new version
+    does not, and no other package will. Libraries the upgrade does not touch
+    are never reported, broken or not: that is ``broken_packages``' job.
+    """
+    files = files_by_pkg if files_by_pkg is not None else pacman.get_all_package_files()
+    leaving = _libs(p for n in new_files for p in files.get(n, []))
+    arriving = _libs(p for ps in new_files.values() for p in ps)
+    going = leaving - arriving
+    if going:
+        going -= _libs(p for n, ps in files.items() if n not in new_files for p in ps)
+    if not going:
+        return {}
+    # Only names that were not there before can be a replacement.
+    fresh = arriving - leaving
+    out: dict[str, list[LibChange]] = {}
+    for name in sorted(scope_packages() if pkgnames is None else pkgnames):
+        if name in new_files or abi_check.is_abi_check_skipped_package(name):
+            continue
+        hit: set[_LibKey] = set()
+        for elf in abi_check.package_elf_files(files.get(name, []), file_root):
+            dyn = abi_check.read_elf_dynamic(elf)
+            if dyn is not None:
+                hit |= {(dyn.elf_class == "ELF32", s) for s in dyn.needed} & going
+        changes = []
+        for is32, soname in sorted(hit):
+            m = _SONAME_RE.fullmatch(soname)
+            stem, old = (m["stem"], m["ver"]) if m else (soname, "")
+            changes.append(LibChange(stem, old, _replacement(is32, stem, old, fresh)))
+        if changes:
+            out[name] = changes
     return out
 
 

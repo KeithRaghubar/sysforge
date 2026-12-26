@@ -3,12 +3,14 @@ from types import SimpleNamespace
 
 from sysforge import update_plan as up
 from sysforge.primitives.build_sandbox import SandboxPolicy
+from sysforge.primitives.linkage import LibChange
 from sysforge.primitives.net_policy import NetPolicy
 from sysforge.primitives.pkgbuild_review import ReviewPolicy
 
 
 def _r(pkgbase, inst="1-1", new="2-1"):
-    return SimpleNamespace(pkgbase=pkgbase, installed_ver=inst, pkgbuild_ver=new)
+    return SimpleNamespace(pkgbase=pkgbase, pkgnames=[pkgbase], installed_ver=inst,
+                           pkgbuild_ver=new)
 
 
 def test_posture_line(monkeypatch):
@@ -59,3 +61,28 @@ def test_profiles_override_sandbox():
     assert not up.profiles_override_sandbox({"profiles": {"x": {"cflags": "-O2"}}})
     assert up.profiles_override_sandbox({"profiles": {"x": {"sandbox_builds": False}}})
     assert up.profiles_override_sandbox({"defaults": {"sandbox_builds": True}})
+
+
+def _plan(**kw):
+    base = dict(to_build=[], pending_pacman_upgrade=[], sysupgrade_pending=False, promoted={},
+                review_marks=set(), sandbox_marks={}, posture="P")
+    return up.build_plan(**{**base, **kw})
+
+
+def test_library_changes_follow_the_version_change(monkeypatch):
+    """4.1.0-F9: libraries that move together share one version pair."""
+    monkeypatch.setenv("NO_COLOR", "1")
+    plan = _plan(to_build=[_r("app"), _r("other")], lib_changes={"app": [
+        LibChange("libicui18n.so", "78", "79"), LibChange("libicuuc.so", "78", "79"),
+        LibChange("libold.so", "1", None)]})
+    app, other = up.render_plan(plan)[1:]
+    assert app.split("2-1", 1)[1].strip() == (
+        "libicui18n.so, libicuuc.so 78 → 79; libold.so 1 gone")
+    assert ".so" not in other
+
+
+def test_the_previewed_upgrade_is_counted_and_named():
+    row, = _plan(sysupgrade_pending=True, sysupgrade_names=["icu", "zlib"]).rows
+    assert row.detail == "2 repo package(s), before the builds: icu, zlib"
+    row, = _plan(sysupgrade_pending=True, sysupgrade_deferred="why").rows
+    assert "after the builds: why" in row.detail

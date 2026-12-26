@@ -14,8 +14,10 @@ Public API:
     PlanRow, Plan
     posture_line(review, sandbox, net) -> str
     profiles_override_sandbox(config) -> bool
+    changes_for(r, lib_changes) -> list[LibChange]
     build_plan(*, to_build, pending_pacman_upgrade, sysupgrade_pending,
-               promoted, review_marks, sandbox_marks, posture) -> Plan
+               promoted, review_marks, sandbox_marks, posture,
+               sysupgrade_deferred, sysupgrade_names, lib_changes) -> Plan
     render_plan(plan) -> list[str]
 """
 from __future__ import annotations
@@ -31,6 +33,7 @@ class PlanRow:
     name: str
     detail: str
     marks: tuple[str, ...] = ()
+    libs: str = ""     # "libfoo.so 3 → 4": what it links that the upgrade changes
 
 
 @dataclass(frozen=True)
@@ -85,22 +88,49 @@ def _pair(r) -> str:
     return r.pkgbuild_ver or ""
 
 
+def changes_for(r, lib_changes) -> list:
+    """The library changes any member of *r* links, each once."""
+    return list(dict.fromkeys(c for n in r.pkgnames for c in lib_changes.get(n, ())))
+
+
+def _libs_text(changes, limit: int = 3) -> str:
+    """``libicuuc.so, libicui18n.so 78 → 79; libfoo.so 3 gone``: libraries that
+    move together share one version pair."""
+    groups: dict[tuple, list[str]] = {}
+    for c in changes:
+        groups.setdefault((c.old, c.new), []).append(c.stem)
+    out = []
+    for (old, new), stems in groups.items():
+        names = ", ".join(stems[:limit])
+        if len(stems) > limit:
+            names += f" +{len(stems) - limit} more"
+        ver = render.version_pair(old, new, equal_marker=False) if new else f"{old} gone".strip()
+        out.append(f"{names} {ver}")
+    return "; ".join(out)
+
+
 def build_plan(*, to_build, pending_pacman_upgrade, sysupgrade_pending, promoted,
-               review_marks, sandbox_marks, posture, sysupgrade_deferred=None) -> Plan:
+               review_marks, sandbox_marks, posture, sysupgrade_deferred=None,
+               sysupgrade_names=None, lib_changes=None) -> Plan:
     rows: list[PlanRow] = []
     for r in to_build:
         detail = promoted.get(r.pkgbase) or _pair(r)
         marks = tuple(m for m in ("review" if r.pkgbase in review_marks else None,
                                   sandbox_marks.get(r.pkgbase)) if m)
-        rows.append(PlanRow("rebuild", r.pkgbase, detail, marks))
+        rows.append(PlanRow("rebuild", r.pkgbase, detail, marks,
+                            _libs_text(changes_for(r, lib_changes or {}))))
     for r in pending_pacman_upgrade:
         rows.append(PlanRow("upgrade", r.pkgbase, _pair(r)))
-    if sysupgrade_pending:
-        # No count: before -Sy the local sync databases are stale. A pending
-        # upgrade in a real run is one the early phase left for the end
-        # (4.1.0-F5); in a dry run it says where it would run.
-        when = (f"after the builds: {sysupgrade_deferred}" if sysupgrade_deferred
-                else "before the builds")
+    if sysupgrade_pending and sysupgrade_names:
+        shown = ", ".join(sysupgrade_names[:8])
+        if len(sysupgrade_names) > 8:
+            shown += f", +{len(sysupgrade_names) - 8} more"
+        rows.append(PlanRow("sysupgrade", "pacman -Syu",
+                            f"{len(sysupgrade_names)} repo package(s), before the builds: {shown}"))
+    elif sysupgrade_pending:
+        # Not previewed, or left for the end (4.1.0-F5): no count, since the
+        # local sync databases are stale before -Sy.
+        when = "after the builds" + (f": {sysupgrade_deferred}" if sysupgrade_deferred else "")
         rows.append(PlanRow("sysupgrade", "pacman -Syu",
                             f"repo packages, {when}; pacman lists them as it runs"))
     return Plan(posture=posture, rows=tuple(rows))
@@ -113,5 +143,6 @@ def render_plan(plan: Plan) -> list[str]:
     width = max(len(r.name) for r in plan.rows)
     for r in plan.rows:
         marks = f"  ({'; '.join(r.marks)})" if r.marks else ""
-        lines.append(f"    {r.verb:<10} {r.name:<{width}}  {r.detail}{marks}")
+        libs = f"  {r.libs}" if r.libs else ""
+        lines.append(f"    {r.verb:<10} {r.name:<{width}}  {r.detail}{libs}{marks}")
     return lines

@@ -26,7 +26,8 @@ Phases:
     1. Package set assembly — walk pacman -Qm + override-tagged repo
     2. Source sync — batched RPC + shallow fetch via SourceSyncScheduler
     3. Version check — parallel PKGBUILD parsing + vercmp
-    4. Summary + dry-run gate
+    4. Summary + dry-run gate, then the PKGBUILD reviews and the plan's
+       confirmation, then the system upgrade when one was asked for
     5+6. Build + install — delegated to build_core.build_and_install (the
          shared engine behind `build` and `update`: makedep pre-install, AUR
          dep build, makepkg with -s/-i stripped, deferred bulk install). The
@@ -850,7 +851,13 @@ class UpdateRun:
     overrides_by_name: dict[str, dict] = field(default_factory=dict)
     review_policy: ReviewPolicy = field(default_factory=ReviewPolicy)
     system_upgrade: bool = False
-    # Phase 0.5: the system upgrade, run before anything is built (4.1.0-F5).
+    # Phase 0.5: what the system upgrade would change; None when it does not
+    # run before the builds (not requested, deferred, nothing to upgrade).
+    sysupgrade_names: list[str] | None = None
+    # {pkgname: libraries it links that the upgrade removes} (4.1.0-F9).
+    lib_changes: dict[str, list] = field(default_factory=dict)
+    llvm_preflight_text: str | None = None
+    # Phase 4.7: the system upgrade, run before anything is built (4.1.0-F5).
     # ``sysupgrade_early`` is True once it ran (whatever its exit); False
     # leaves the upgrade to the trailing Phase 6.5 -Syu, as before.
     sysupgrade_early: bool = False
@@ -879,6 +886,11 @@ class UpdateRun:
     # ("toolchain drifted" | "flags drifted") or a library it needs is gone
     # (LINKAGE_REASON, 4.1.0-F6); filled by _phase_plan.
     promoted: dict[str, str] = field(default_factory=dict)
+    # pkgbase -> its verdict before the forecast made it a rebuild; checked
+    # after the upgrade.
+    forecast_bases: dict[str, str] = field(default_factory=dict)
+    # What the review before the upgrade decided (4.1.0-F9).
+    early_review: build_core.BuildOutcome = field(default_factory=build_core.BuildOutcome)
     # What this run is about to change (3.1.0-F4); built by _phase_plan.
     plan: "update_plan.Plan | None" = None
     # Phase 5: build
@@ -1004,41 +1016,23 @@ def _run_syu(run: UpdateRun, *, noconfirm: bool
     return rc, changes, (set(changes) if changes is not None else None)
 
 
-def _phase_sysupgrade(run: UpdateRun) -> int | None:
-    """Phase 0.5: the system upgrade, before anything is built (4.1.0-F5).
-
-    Run last, it left every build of the run compiled and linked against the
-    repo state it was about to replace: a toolchain bump stamped them all with
-    the old compiler (reported as drift by the next run), a soname bump left
-    them linked against the removed library. Run first, the LLVM pre-flight,
-    the drift and version checks and the plan all see the upgraded system,
-    and the identity is re-read before any build is stamped.
+def _early_sysupgrade_names(run: UpdateRun) -> list[str] | None:
+    """The packages ``pacman -Syu`` would change now, when it can run before
+    the builds; else ``None``, with the reason in ``run.sysupgrade_deferred``.
 
     It stays at the end when it would touch a package sysforge builds (an
     ``IgnoreGroup = sf-build`` member that a newer repo package depends on):
     pacman pulls such a package into the transaction even under IgnoreGroup,
-    and ``--noconfirm`` takes the stock build over the source-built one.
-    After the builds, the run's own newer build satisfies the dependency
-    instead. It also stays at the end when the transaction cannot be
-    previewed. Nothing runs for ``--dry-run``, ``--offline`` or a report.
-
-    At a terminal that confirms the plan (3.1.0-F4), this asks first, since
-    the upgrade now happens before the plan is shown; declining changes
-    nothing. ``--interactive`` leaves the questions to pacman, as before.
+    and ``--noconfirm`` takes the stock build over the source-built one. After
+    the builds, the run's own newer build satisfies the dependency instead. It
+    also stays at the end when the transaction cannot be previewed.
     """
-    if not run.system_upgrade or run.offline or _read_only_run(run.args):
-        return None
-    _ui_progress.phase("previewing the system upgrade")
     from sysforge.primitives import pacman as _pacman
     preview = _pacman.sysupgrade_preview()
     if preview is None:
         _log.warn("system upgrade: could not preview the transaction; it runs "
                   "after the builds instead")
         run.sysupgrade_deferred = "no preview of the transaction"
-        return None
-    if not preview:
-        _log.info("system upgrade: nothing to upgrade")
-        run.sysupgrade_early = True
         return None
     touched = sorted(set(preview) & _pacman.get_group_members(_pacman.IGNORE_GROUP))
     if touched:
@@ -1048,33 +1042,152 @@ def _phase_sysupgrade(run: UpdateRun) -> int | None:
             "the builds instead, so this run's own build satisfies what needs it")
         run.sysupgrade_deferred = f"it would replace {', '.join(touched)} (sysforge builds)"
         return None
-    interactive = getattr(run.args, "interactive", False)
-    if not interactive and _asks_before_changes(run):
-        _ui_progress.phase(None)
-        more = f", +{len(preview) - 8} more" if len(preview) > 8 else ""
-        shown = ", ".join(preview[:8]) + more
-        _log.ui(f":: The system upgrade runs first: {len(preview)} package(s) ({shown}).")
-        answer = prompt_choice(":: Upgrade the system now? [Y/n] ", ("y", "yes", "n", "no"),
-                               default="y", eof_default="n")
-        if answer not in ("y", "yes"):
-            print("[SYSFORGE] Nothing changed.")
-            _emit_timings(run.timer, run.args)
-            return 0
+    return preview
+
+
+def _phase_sysupgrade_preview(run: UpdateRun) -> int | None:
+    """Phase 0.5: what the system upgrade will change, without changing it.
+
+    Also forecasts which of sysforge's builds link a library the upgrade
+    removes (4.1.0-F9), so their rebuilds are reviewed and listed with the
+    rest before it runs. A dry run previews too; the other reports do not.
+    """
+    if not run.system_upgrade or run.offline or (
+            _read_only_run(run.args) and not getattr(run.args, "dry_run", False)):
+        return None
+    _ui_progress.phase("previewing the system upgrade")
+    names = _early_sysupgrade_names(run)
+    if names is None:
+        return None
+    if not names:
+        _log.info("system upgrade: nothing to upgrade")
+        run.sysupgrade_early = True
+        return None
+    run.sysupgrade_names = names
+    run.lib_changes = _forecast_lib_changes(names)
+    return None
+
+
+def _forecast_lib_changes(names: list[str]) -> dict[str, list]:
+    """``linkage.forecast`` for an upgrade of *names*; empty, with a note, when
+    it can't be made. The check after the upgrade does not depend on it."""
+    from sysforge.primitives import linkage
+    from sysforge.primitives import pacman as _pacman
+    try:
+        files = _pacman.get_all_package_files()
+        # The files DBs are a big download: only for an upgrade with libraries.
+        if not any(".so" in p.rsplit("/", 1)[-1] for n in names for p in files.get(n, [])):
+            return {}
+        new_files = _pacman.sysupgrade_file_lists()
+        if new_files is None:
+            _log.warn("system upgrade: could not read the new packages' file lists; "
+                      "library changes are checked after it instead")
+            return {}
+        return linkage.forecast(new_files, files_by_pkg=files)
+    except Exception as e:
+        _log.warn(f"system upgrade: library changes not forecast ({e}); "
+                  "they are checked after it instead")
+        return {}
+
+
+def _phase_sysupgrade(run: UpdateRun) -> int | None:
+    """Phase 4.7: the system upgrade, before anything is built (4.1.0-F5).
+
+    Run last, it left every build of the run compiled and linked against the
+    repo state it was about to replace: a toolchain bump stamped them all with
+    the old compiler (reported as drift by the next run), a soname bump left
+    them linked against the removed library.
+
+    It runs after the reviews and the plan's confirmation (4.1.0-F9), so a run
+    asks its questions first. Reading diffs takes time and the mirror may have
+    moved, so the transaction is previewed again: one that would now replace a
+    sysforge build is left for the end.
+    """
+    if run.sysupgrade_names is None:
+        return None
+    _ui_progress.phase("previewing the system upgrade")
+    names = _early_sysupgrade_names(run)
+    if names is None:
+        return None  # sysupgrade_pending stays set: Phase 6.5 runs it
+    run.sysupgrade_early = True
+    run.sysupgrade_pending = False
+    if not names:
+        return None
     _ui_progress.phase(None)
-    _log.info(f"Running pacman -Syu before the builds ({len(preview)} package(s))")
+    _log.info(f"Running pacman -Syu before the builds ({len(names)} package(s))")
     with contextlib.ExitStack() as credentials:
         _hold_credentials(credentials)
-        rc, changes, changed = _run_syu(run, noconfirm=not interactive)
-    run.sysupgrade_early = True
+        rc, changes, changed = _run_syu(
+            run, noconfirm=not getattr(run.args, "interactive", False))
     run.sysupgrade_early_changes = changes or {}
     run.sysupgrade_early_changed = changed
     if rc != 0:
         _log.error(f"pacman -Syu exited {rc}; building against the system as it is")
         run.sysupgrade_early_failed = True
-        return None
-    _reconcile_external_demotions(run.bs, read_only=False)
-    _read_installed_state(run)
     return None
+
+
+def _phase_recheck(run: UpdateRun) -> int | None:
+    """Phase 4.8: check the build list against the upgraded system (4.1.0-F9).
+
+    The list was made, reviewed and confirmed before the upgrade. Re-reads the
+    toolchain identity and the installed set, drops what the upgrade made
+    unnecessary, and adds what it drifted or broke. An addition is built
+    without a second confirmation, but never unreviewed: the gate in
+    ``build_and_install`` still asks about any source not accepted yet.
+    """
+    planned = {r.pkgbase for r in run.to_build}
+    if run.sysupgrade_early and run.sysupgrade_names:
+        _ui_progress.phase("checking the upgraded system")
+        built_here = {n for r in run.to_build for n in r.pkgnames
+                      if (run.bs.get(n) or {}).get("build_mode") not in (None, "pacman")}
+        _reconcile_external_demotions(run.bs, read_only=False)
+        _read_installed_state(run)
+        for r in run.results:
+            r.installed_ver = next((run.all_installed[n] for n in r.pkgnames
+                                    if n in run.all_installed), r.installed_ver)
+            if r.action == "NEEDS_REBUILD" and any(
+                    n in built_here and (run.bs.get(n) or {}).get("build_mode") == "pacman"
+                    for n in r.pkgnames):
+                _log.ui(f"{r.pkgbase}: not rebuilt: the upgrade installed the repo package")
+                r.action = "UP_TO_DATE"
+        _report_llvm_state(run)
+        run.timer.start("drift detection")
+        _phase_toolchain_drift(run)
+        _phase_flag_drift(run)
+    _drop_wrong_forecasts(run)
+    _promote_drift(run)
+    _promote_broken_linkage(run)
+    decided = {*run.early_review.review_skipped, *run.early_review.review_refused}
+    _select_builds(run)
+    run.to_build = [r for r in run.to_build if r.pkgbase not in decided]
+    added = [r.pkgbase for r in run.to_build if r.pkgbase not in planned]
+    if added:
+        _log.ui(f"the system upgrade adds {len(added)} rebuild(s): " + ", ".join(
+            f"{pb} ({run.promoted.get(pb, 'outdated')})" for pb in added))
+    return None
+
+
+def _drop_wrong_forecasts(run: UpdateRun) -> None:
+    """Take back a rebuild listed only because of the forecast, once the files
+    on disk show the package still finds its libraries. When that can't be
+    checked the rebuild stays: it is only slower."""
+    if not run.forecast_bases:
+        return
+    from sysforge.primitives import linkage
+    rows = [r for r in run.results if r.pkgbase in run.forecast_bases]
+    try:
+        broken = linkage.broken_packages({n for r in rows for n in r.pkgnames})
+    except Exception as e:
+        _log.info(f"forecast rebuilds kept, the linkage check failed: {e}")
+        return
+    for r in rows:
+        if not broken.keys() & set(r.pkgnames):
+            r.action = run.forecast_bases[r.pkgbase]
+            r.force_rebuild = False
+            run.promoted.pop(r.pkgbase, None)
+            _log.info(f"{r.pkgbase}: not rebuilt: it still finds its libraries")
+    run.forecast_bases = {}
 
 
 def _asks_before_changes(run: UpdateRun) -> bool:
@@ -1161,16 +1274,24 @@ def _phase_assemble(run: UpdateRun) -> int | None:
 
 def _phase_llvm_preflight(run: UpdateRun) -> int | None:
     """Phase 1.5: LLVM safety pre-flight (informational)."""
-    if not preflight_suppressed(run.args):
-        llvm_report = collect_llvm_state(list(run.pkgbase_map.keys()), run.config)
-        if llvm_report.states:
-            _log.ui(render_llvm_preflight(llvm_report))
+    _report_llvm_state(run)
 
     # Authoritative pkgbuild versions for packages whose PKGBUILDs use bash
     # parameter expansion the static parser can't evaluate. The scheduler's
     # SourceMetaCache holds the latest AUR RPC Version per pkgbase; read again
     # after the source sync, which records this run's RPC answers.
     run.rpc_version_by_base = _cached_rpc_versions()
+
+
+def _report_llvm_state(run: UpdateRun) -> None:
+    """The LLVM summary; again after the upgrade only if it now differs."""
+    if preflight_suppressed(run.args):
+        return
+    report = collect_llvm_state(list(run.pkgbase_map.keys()), run.config)
+    text = render_llvm_preflight(report) if report.states else None
+    if text and text != run.llvm_preflight_text:
+        _log.ui(text)
+    run.llvm_preflight_text = text
 
 
 def _cached_rpc_versions() -> dict[str, str]:
@@ -1286,6 +1407,7 @@ def _phase_toolchain_drift(run: UpdateRun) -> int | None:
     # (pkgbase, recorded_variant, reason). The reason distinguishes the two
     # cases the drift check now folds together: a different variant name, or a
     # same-variant toolchain rebuild caught by the fingerprint (Q9).
+    reported = run.drifted  # an earlier pass this run (Phase 4.8 checks again)
     run.drifted = []
     _cgroups = None
     if run.active_variant != "system":
@@ -1347,7 +1469,7 @@ def _phase_toolchain_drift(run: UpdateRun) -> int | None:
                         ))
                 break
 
-    if run.drifted:
+    if run.drifted and run.drifted != reported:
         sample = ", ".join(f"{pb} ({rv})" for pb, rv, _ in run.drifted[:3])
         more = f" (+{len(run.drifted) - 3} more)" if len(run.drifted) > 3 else ""
         # Only advertise the opt-in flag when it is not already in effect —
@@ -1454,8 +1576,9 @@ def _phase_flag_drift(run: UpdateRun) -> int | None:
             flag_drifted.append((pkgbase, fd.diffs))
             fold_drifted[pkgbase] = entry.get("owner_stage")
 
+    reported = run.flag_drifted
     run.flag_drifted = flag_drifted
-    if flag_drifted:
+    if flag_drifted and flag_drifted != reported:
         sample = ", ".join(pb for pb, _ in flag_drifted[:3])
         more = f" (+{len(flag_drifted) - 3} more)" if len(flag_drifted) > 3 else ""
         if run._rebuild_fl_drift:
@@ -1552,7 +1675,10 @@ def _dry_run_document(run: UpdateRun) -> dict:
         "packages": [
             {"pkgbase": r.pkgbase, "pkgnames": list(r.pkgnames), "action": r.action,
              "installed": r.installed_ver, "available": r.pkgbuild_ver,
-             "source": r.source, "has_build_record": r.has_build_record}
+             "source": r.source, "has_build_record": r.has_build_record,
+             "library_changes": [
+                 {"library": c.stem, "from": c.old, "to": c.new}
+                 for c in update_plan.changes_for(r, run.lib_changes)]}
             for r in run.results
         ],
         "drift": {
@@ -1669,7 +1795,9 @@ def _build_run_plan(run: UpdateRun) -> update_plan.Plan:
     return update_plan.build_plan(
         to_build=run.to_build, pending_pacman_upgrade=run.pending_pacman_upgrade,
         sysupgrade_pending=run.sysupgrade_pending, promoted=run.promoted,
-        sysupgrade_deferred=run.sysupgrade_deferred, review_marks=review_marks,
+        sysupgrade_deferred=run.sysupgrade_deferred,
+        sysupgrade_names=run.sysupgrade_names, lib_changes=run.lib_changes,
+        review_marks=review_marks,
         sandbox_marks=sandbox_marks,
         posture=update_plan.posture_line(pol, sandbox, net_policy.get_policy()),
     )
@@ -1699,7 +1827,7 @@ def _force_rebuild(run: UpdateRun, r, reason: str) -> bool:
     return True
 
 
-def _promote_broken_linkage(run: UpdateRun) -> None:
+def _promote_broken_linkage(run: UpdateRun, *, final: bool = True) -> None:
     """Rebuild what the linkage hook flagged (4.1.0-F6).
 
     The ``linkage`` sentinel lists packages a pacman transaction left needing a
@@ -1711,7 +1839,9 @@ def _promote_broken_linkage(run: UpdateRun) -> None:
     that rebuilds it. A read-only run promotes in memory, so ``--dry-run``
     lists the rebuilds, and leaves the sentinel for the real run; any other run
     clears it once read: the hook flags the package again on the next
-    transaction if a rebuild here fails.
+    transaction if a rebuild here fails. ``final=False`` is the pass before the
+    confirmation: declining there must not lose the flag, so it is kept, and
+    unmanaged packages are named by the later pass.
     """
     from sysforge.primitives import install_reconcile, linkage
     # install_reconcile's own dir (the same path), which the suite isolates.
@@ -1723,7 +1853,7 @@ def _promote_broken_linkage(run: UpdateRun) -> None:
     except Exception as e:
         _log.info(f"linkage re-check skipped (non-fatal): {e}")
         return
-    if not _read_only_run(run.args):
+    if final and not _read_only_run(run.args):
         install_reconcile.clear_linkage_sentinel()
     if not broken:
         return
@@ -1742,16 +1872,26 @@ def _promote_broken_linkage(run: UpdateRun) -> None:
         _log.ui(f"rebuilding {len(promoted)} package(s) that need a library a pacman "
                 f"upgrade removed: {', '.join(sorted(promoted))}")
     unmanaged = sorted(broken.keys() - managed)
-    if unmanaged:
+    if unmanaged and final:
         _log.ui(f"{len(unmanaged)} package(s) this run does not rebuild need a library "
                 f"that is gone: {', '.join(unmanaged)}. Rebuild them: "
                 f"`sysforge build {' '.join(unmanaged)}`")
 
 
-def _phase_plan(run: UpdateRun) -> int | None:
-    """Phase 4.5: Plan. What this run will change, and --dry-run's answer."""
-    _promote_drift(run)
-    _promote_broken_linkage(run)
+FORECAST_REASON = "needs a library the system upgrade replaces"
+
+
+def _promote_forecast(run: UpdateRun) -> None:
+    """Rebuild what the coming upgrade is about to break (4.1.0-F9)."""
+    for r in run.results:
+        before = r.action
+        if (run.lib_changes.keys() & set(r.pkgnames)
+                and _force_rebuild(run, r, FORECAST_REASON)):
+            run.forecast_bases[r.pkgbase] = before
+
+
+def _select_builds(run: UpdateRun) -> None:
+    """``run.to_build`` from the verdicts, less what failed to sync."""
     # _check_one_pkgbase already resolved VCS pkgver() under --devel and set
     # NEEDS_REBUILD / UP_TO_DATE / DEVEL_EVAL_FAILED accordingly. The plain
     # NEEDS_REBUILD filter here therefore picks up genuinely-stale -git
@@ -1764,6 +1904,17 @@ def _phase_plan(run: UpdateRun) -> int | None:
     for r in run.to_build:
         r.owner_stage = next((recorded[n]["owner_stage"] for n in r.pkgnames
                               if (recorded.get(n) or {}).get("owner_stage")), None)
+    if run.sync_failures:
+        run.to_build = [r for r in run.to_build if r.pkgbase not in run.sync_failures]
+
+
+def _phase_plan(run: UpdateRun) -> int | None:
+    """Phase 4.5: Plan. What this run will change, and --dry-run's answer."""
+    dry_run = getattr(run.args, "dry_run", False)
+    _promote_drift(run)
+    _promote_broken_linkage(run, final=dry_run)
+    _promote_forecast(run)
+    _select_builds(run)
     run.pending_pacman_upgrade = [
         r for r in run.results if r.action == "NEEDS_PACMAN_UPGRADE"
     ]
@@ -1777,8 +1928,6 @@ def _phase_plan(run: UpdateRun) -> int | None:
     # failure (non-zero exit) below.
     run.frozen_sync_pkgs = {k: msg for k, (status, msg) in run.sync_failures.items()
                         if status == STATUS_FROZEN}
-    if run.sync_failures:
-        run.to_build = [r for r in run.to_build if r.pkgbase not in run.sync_failures]
 
     # New-2 (review): a run where every candidate was refused by the source
     # freeze must not take this early "nothing to rebuild" exit — that is
@@ -1795,7 +1944,7 @@ def _phase_plan(run: UpdateRun) -> int | None:
                               and not run.sysupgrade_early)
 
     run.plan = _build_run_plan(run)
-    if getattr(run.args, "dry_run", False):
+    if dry_run:
         if json_out.requested(run.args):
             json_out.emit("update-dry-run", _dry_run_document(run))
         else:
@@ -1806,13 +1955,35 @@ def _phase_plan(run: UpdateRun) -> int | None:
     return None
 
 
+def _phase_review(run: UpdateRun) -> int | None:
+    """Phase 4.55: review what the plan will build, and its AUR dependencies,
+    before the plan is confirmed and the system upgraded (4.1.0-F9)."""
+    if not run.to_build or run.install_only:
+        return None
+    _ui_progress.phase("reviewing sources")
+    run.to_build, run.early_review = build_core.review_before_build(
+        run.to_build, config=run.config, state_dir=run.state_dir,
+        review=run.review_policy.mode, review_trusted=run.review_policy.trusted)
+    run.review_refused = dict(run.early_review.review_refused)
+    run.review_accepted = list(run.early_review.review_accepted)
+    if run.early_review.aborted:
+        _raise_if_frozen(run.frozen_sync_pkgs)
+        return _failure_exit_code(failed_pkgs=[], review_refused=run.review_refused)
+    # The gate wrote baselines and refusals through its own handle; a later
+    # save of this run's older copy would undo them.
+    run.bs = BuildState(run.state_dir)
+    run.plan = _build_run_plan(run)
+    return None
+
+
 def _phase_confirm(run: UpdateRun) -> int | None:
     """Phase 4.6: confirm the plan before anything changes (3.1.0-F4).
 
     Asked only at a terminal: with no terminal the review gate (3.0.0-F3)
     already refuses unreviewed code, and a timer would answer --yes without
-    reading, so a refusal here would protect nothing. Runs before the toolchain
-    pre-flight and before any sudo prompt, so declining costs nothing.
+    reading, so a refusal here would protect nothing. Runs before the system
+    upgrade, the toolchain pre-flight and any sudo prompt, so declining costs
+    nothing.
     """
     if run.plan is None or run.plan.is_empty():
         return None
@@ -1841,7 +2012,7 @@ def _phase_build(run: UpdateRun) -> int | None:
     # which reports it and runs the mesa smoke check on what it changed.
     if (not run.to_build and not run.pending_pacman_upgrade and not run.frozen_sync_pkgs
             and not run.cleansrc_failures and not run.sysupgrade_pending
-            and not run.sysupgrade_early):
+            and not run.sysupgrade_early and not run.review_refused):
         _ui_progress.phase(None)
         print("[SYSFORGE] Nothing to rebuild.")
         _emit_timings(run.timer, run.args)
@@ -1977,13 +2148,14 @@ def _phase_build(run: UpdateRun) -> int | None:
             # aborted at a later target's review gate still count — the abort
             # exits early but does not un-fail them.
             return _failure_exit_code(failed_pkgs=run.outcome.failed_pkgs,
-                                      review_refused=run.outcome.review_refused)
+                                      review_refused={**run.review_refused,
+                                                      **run.outcome.review_refused})
         run.built_pkgs = run.outcome.built_pkgs
         run.failed_pkgs = run.outcome.failed_pkgs
         run.pgo_skipped_pkgs = run.outcome.pgo_skipped_pkgs
         run.review_skipped_pkgs = run.outcome.review_skipped
-        run.review_refused = run.outcome.review_refused
-        run.review_accepted = run.outcome.review_accepted
+        run.review_refused = {**run.review_refused, **run.outcome.review_refused}
+        run.review_accepted = run.review_accepted + run.outcome.review_accepted
         built_pkg_files = run.outcome.built_pkg_files
         run.install_failed = run.outcome.install_failed
         run.not_installed = run.outcome.not_installed
@@ -2080,10 +2252,11 @@ def _install_and_report(run: UpdateRun, credentials: contextlib.ExitStack) -> in
     # non-zero exit like PURGE_REFUSED, not print nothing and exit 0.
     run.failed_pkgs.extend(sorted(run.frozen_sync_pkgs))
 
-    # review_skipped_pkgs are inside to_build (they reached the gate), so add
-    # them back into the skipped count.
+    # review_skipped_pkgs are inside to_build (they reached the engine's gate),
+    # so add them back into the skipped count. The early review already took its
+    # skips and refusals out of to_build; a refusal is reported on its own.
     skipped = (len(run.results) - len(run.to_build) - len(run.pending_pacman_upgrade)
-               + len(run.review_skipped_pkgs))
+               + len(run.review_skipped_pkgs) - len(run.early_review.review_refused))
     if run.install_only:
         skipped += len(run.to_build) - len(run.built_pkgs) - len(run.failed_pkgs)
     installed_deps = run.outcome.installed_deps if run.outcome is not None else []
@@ -2169,7 +2342,7 @@ def _install_and_report(run: UpdateRun, credentials: contextlib.ExitStack) -> in
 # "which phase did this fail in" is a stack frame, not a comment search.
 _PHASES: tuple[Callable[[UpdateRun], int | None], ...] = (
     _phase_init,
-    _phase_sysupgrade,
+    _phase_sysupgrade_preview,
     _phase_assemble,
     _phase_llvm_preflight,
     _phase_source_sync,
@@ -2178,7 +2351,10 @@ _PHASES: tuple[Callable[[UpdateRun], int | None], ...] = (
     _phase_toolchain_drift,
     _phase_flag_drift,
     _phase_plan,
+    _phase_review,
     _phase_confirm,
+    _phase_sysupgrade,
+    _phase_recheck,
     _phase_build,
     _phase_install_and_report,
 )
