@@ -794,7 +794,7 @@ def cmd_state_profiles(args) -> int:
                 return 2
         try:
             fs_provision.remove_tree(target)
-        except OSError as exc:
+        except (OSError, fs_provision.FsProvisionError) as exc:
             _log.error(f"could not delete all of {target}: {exc}")
             return 1
         print(f"Deleted {target}.")

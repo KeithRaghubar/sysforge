@@ -403,8 +403,15 @@ def test_remove_tree_never_follows_a_link(tmp_path):
     kept.touch()
     planted = tmp_path / "store"
     planted.symlink_to(kept.parent)
-    with pytest.raises(OSError):
+    with pytest.raises(FsProvisionError, match="refusing to delete"):
         fs_provision.remove_tree(planted)
+    shared, elsewhere = _shared_tree(tmp_path)
+    (elsewhere / "mesa").mkdir()
+    (elsewhere / "mesa" / "mesa.profdata").touch()
+    (shared / "pgo").symlink_to(elsewhere)
+    with pytest.raises(FsProvisionError, match="refusing to delete"):
+        fs_provision.remove_tree(shared / "pgo" / "mesa")
+    assert (elsewhere / "mesa" / "mesa.profdata").exists()
     store = tmp_path / "real"
     store.mkdir()
     (store / "link").symlink_to(kept.parent)

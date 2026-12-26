@@ -153,8 +153,8 @@ def _heal_owned_dir_group(path: Path, group: str, mode: int) -> None:
         pass
 
 
-def _refuse_planted_symlink(path: Path) -> None:
-    """Refuse to escalate over a symlink another user could have planted.
+def _refuse_planted_symlink(path: Path, *, doing: str = "provision {} with sudo") -> None:
+    """Refuse to act (escalate, delete) over a symlink another user could have planted.
 
     ``install -d``, ``chgrp`` and ``chmod`` all follow symlinks, so a group
     member who swapped a provisioned directory under the shared, group-writable
@@ -172,7 +172,7 @@ def _refuse_planted_symlink(path: Path) -> None:
             continue
         if p == path or parent_mode & 0o022:
             raise FsProvisionError(
-                f"refusing to provision {path} with sudo: {p} is a symlink "
+                f"refusing to {doing.format(path)}: {p} is a symlink "
                 f"in a directory others can write to")
 
 
@@ -321,10 +321,12 @@ def remove_tree(path: Path | str) -> None:
     A provisioned store sits in a root-owned parent (``/var/cache/sysforge/pgo``),
     so its owner can empty it but not remove the directory itself. An empty
     directory left behind is harmless: :func:`ensure_writable_dir` reuses it and
-    no listing shows it. A file that cannot be deleted raises ``OSError``, and
-    so does a symlink in place of ``path``: the store is group-writable, and
-    ``rmtree`` neither follows a link nor resolves a path twice.
+    no listing shows it. A file that cannot be deleted raises ``OSError``.
+    The shared tree is group-writable, so a planted symlink at ``path`` or above
+    it raises :class:`FsProvisionError`; ``rmtree`` never follows one below it.
     """
+    _refuse_planted_symlink(Path(path), doing="delete {}")
+
     def _keep_empty_dir(func, _path, exc_info):
         if func is not os.rmdir:
             raise exc_info[1]
