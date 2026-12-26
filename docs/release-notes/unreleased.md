@@ -166,7 +166,7 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
-- **`4.1.0-B13` — the package description names the library and graphics checks.** **Before:** `pacman -Si`, the AUR page and `sysforge --help` said packages are tuned to your CPU "with PGO, BOLT and LTO", and the man page introduced `run toolchain` as a PGO- and BOLT-optimized LLVM build. BOLT only ever applied to that build, which is deprecated and removed in 5.0.0 (`4.0.1-F7`), PGO is opt-in, and LTO is already Arch's `makepkg` default. **Now:** they say "AUR helper that rebuilds what library updates break and checks your graphics stack", the README opens with those checks and shows how to run them, and the man page describes them and says `run toolchain` sets up gcc or LLVM. Nothing about how packages are built changes: the profiles, `--pgo`, the `--bolt` flags and the `[bolt]` keys still work, and BOLT stays documented as deprecated.
+- **`4.1.0-B13` — the package description names the library and graphics checks.** **Before:** `pacman -Si`, the AUR page and `sysforge --help` said packages are tuned to your CPU "with PGO, BOLT and LTO", and the man page introduced `run toolchain` as a PGO- and BOLT-optimized LLVM build. BOLT only ever applied to that build, which is deprecated and removed in 5.0.0 (`4.0.1-F7`), PGO is opt-in, and LTO is already Arch's `makepkg` default. **Now:** they say "AUR helper that catches library breakage after every update and diagnoses graphics stack issues", the README opens with those checks and shows how to run them, and the man page describes them and says `run toolchain` sets up gcc or LLVM. Nothing about how packages are built changes: the profiles, `--pgo`, the `--bolt` flags and the `[bolt]` keys still work, and BOLT stays documented as deprecated.
 
 ---
 
