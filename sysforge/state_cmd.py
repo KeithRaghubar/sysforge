@@ -760,10 +760,9 @@ def cmd_state_profiles(args) -> int:
     implicitly: a merged
     profile's existence is the durable PGO opt-in (``mesa_pgo.reuse_profdata``).
     """
-    import shutil
     import time
 
-    from sysforge.primitives import makepkg_pgo, prompt
+    from sysforge.primitives import fs_provision, makepkg_pgo, prompt
     from sysforge.primitives.render import fmt_bytes
 
     tcfg = _load_toolchain_cfg()
@@ -793,7 +792,11 @@ def cmd_state_profiles(args) -> int:
             if answer != "y":
                 print("Aborted: nothing deleted.")
                 return 2
-        shutil.rmtree(target)
+        try:
+            fs_provision.remove_tree(target)
+        except OSError as exc:
+            _log.error(f"could not delete all of {target}: {exc}")
+            return 1
         print(f"Deleted {target}.")
         return 0
 

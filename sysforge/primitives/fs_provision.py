@@ -313,3 +313,23 @@ def empty_dir_contents(path: Path | str, *, dry_run: bool = False) -> None:
             shutil.rmtree(child)
         else:
             child.unlink()
+
+
+def remove_tree(path: Path | str) -> None:
+    """Delete every file under ``path``, and each directory that can go.
+
+    A provisioned store sits in a root-owned parent (``/var/cache/sysforge/pgo``),
+    so its owner can empty it but not remove the directory itself. An empty
+    directory left behind is harmless: :func:`ensure_writable_dir` reuses it and
+    no listing shows it. A file that cannot be deleted raises ``OSError``.
+    """
+    for root, dirs, files in os.walk(path, topdown=False):
+        for name in files:
+            os.unlink(os.path.join(root, name))
+        for name in dirs:
+            child = os.path.join(root, name)
+            if os.path.islink(child):
+                os.unlink(child)
+    for root, _dirs, _files in os.walk(path, topdown=False):
+        with contextlib.suppress(OSError):
+            os.rmdir(root)

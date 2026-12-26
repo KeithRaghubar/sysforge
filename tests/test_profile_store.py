@@ -192,6 +192,32 @@ def test_state_profiles_delete_yes_skips_the_prompt_without_a_tty(tmp_path, monk
     assert not store.exists()
 
 
+@pytest.mark.parametrize("spec", ["pgo/htop", "pgo"])
+def test_state_profiles_delete_under_a_parent_the_user_cannot_write(
+        tmp_path, monkeypatch, capsys, spec):
+    """4.2.0-B2: ``pgo/`` is root's, so removing the store's own directory failed
+    with a traceback after its files were gone."""
+    from sysforge import state_cmd
+
+    tc = _tcfg(tmp_path)
+    store = _file(tmp_path / "root" / "pgo" / "htop" / "htop.profdata").parent
+    monkeypatch.setattr(state_cmd, "_load_toolchain_cfg", lambda: tc)
+    store.parent.chmod(0o555)
+    try:
+        assert state_cmd.cmd_state_profiles(_args(delete=spec, yes=True)) == 0
+        assert list(store.iterdir()) == []
+        assert mp.list_profile_stores(tc) == []
+        # A file that cannot go is an error, not a "Deleted".
+        _file(store / "htop.profdata")
+        store.chmod(0o555)
+        capsys.readouterr()
+        assert state_cmd.cmd_state_profiles(_args(delete=spec, yes=True)) == 1
+        assert "Deleted" not in capsys.readouterr().out
+    finally:
+        store.parent.chmod(0o755)
+        store.chmod(0o755)
+
+
 def test_state_profiles_delete_rejects_unknown_method(tmp_path, monkeypatch):
     from sysforge import state_cmd
 

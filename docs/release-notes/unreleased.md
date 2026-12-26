@@ -49,3 +49,7 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.2.0-B1` — a plain rebuild keeps a package's PGO profile when only `profiles.toml` selects clang.** **Before:** `update` and a plain `sysforge build <pkg>` looked for clang in the `CC` environment variable instead of the package's profile. Without `CC=clang` exported, the rebuild dropped the profile collected with `--pgo=record` and `--pgo=use`, built the package under its stock name, and the install then failed on the conflict with the installed `-sysforge` build. `build_state.toml` still recorded the profile as used, so `update` reported no drift. With `CC=clang` exported, a package built with gcc was given a clang profile. **Now:** the compiler comes from the package's profile, so the rebuild uses the stored profile whenever clang builds it.
+
+---
+
+- **`4.2.0-B2` — `state profiles --delete` works on a package's store without root.** **Before:** `sysforge state profiles --delete pgo/<pkg>` deleted the profile, then stopped with a Python traceback, because the store's directory sits in one that belongs to root. **Now:** it deletes the profile and reports success; the empty directory may stay and is not listed. A file it can't delete is reported as an error.
