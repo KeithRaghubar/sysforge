@@ -5,28 +5,30 @@
 #   1. the kernel's compiled code (`.comment` of vmlinux or a module) names the
 #      clang version build_state.toml recorded for the toolchain (the
 #      toolchain stage's clang record; else the kernel record's fingerprint);
-#   2. that record carries the toolchain variant the stage built
-#      (EXPECT_VARIANT, default pgo_llvm);
+#   2. that record carries the toolchain variant the stage left in
+#      pipeline_state.toml (or EXPECT_VARIANT);
 #   3. `update --dry-run --json` reports no toolchain drift for the kernel;
 #   4. the drift leg: with the stock LLVM suite put in place of the sysforge
 #      one, `update --dry-run --json` reports the kernel as drifted; the
 #      sysforge suite is then reinstalled from its cached archives
-#      (`run toolchain --install-only`), on success or failure.
+#      (`run toolchain --install-only`), on success or failure. Skipped when
+#      the stage installed the repos' LLVM: there is no sysforge suite to swap.
 #
-# Hours long (a PGO toolchain build alone is about three), so it is a step in
-# docs/RELEASE-CHECKLIST.md for minor and major releases, not CI or the VM
-# tier. Run it as your own user from a shell that can sudo.
+# LLVM toolchains only. Up to hours long (a PGO toolchain build alone is about
+# three), so it is a step in docs/RELEASE-CHECKLIST.md for minor and major
+# releases, not CI or the VM tier. Run it as your own user from a shell that
+# can sudo.
 #
 # Usage: tools/toolchain-kernel-provenance.sh [--skip-build] [--no-drift-leg]
 #   --skip-build    check what the last `run toolchain` + `run kernel` left
 #                   (for re-running the assertions without the hours of builds)
 #   --no-drift-leg  stop before step 4: changes nothing on the system
-# Env: SYSFORGE (default: sysforge), EXPECT_VARIANT (default: pgo_llvm),
+# Env: SYSFORGE (default: sysforge), EXPECT_VARIANT (default: what the stage left),
 #      SYSFORGE_STATE_DIR (default: /var/lib/sysforge)
 set -euo pipefail
 
 SYSFORGE=${SYSFORGE:-sysforge}
-EXPECT_VARIANT=${EXPECT_VARIANT:-pgo_llvm}
+EXPECT_VARIANT=${EXPECT_VARIANT:-}
 STATE_DIR=${SYSFORGE_STATE_DIR:-/var/lib/sysforge}
 BUILD=1
 DRIFT_LEG=1
@@ -34,7 +36,7 @@ for a in "$@"; do
     case $a in
         --skip-build) BUILD=0 ;;
         --no-drift-leg) DRIFT_LEG=0 ;;
-        -h|--help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown argument: $a" >&2; exit 2 ;;
     esac
 done
@@ -64,9 +66,10 @@ PY
 }
 
 # drifted PKGBASE...: the pkgbases among the arguments that
-# `update --dry-run --json` lists under toolchain drift.
+# `update --dry-run --json` lists under toolchain drift. The kernel belongs to
+# its stage, so update looks at it only with --include-stage-owned.
 drifted() {
-    "$SYSFORGE" update --dry-run --offline --json </dev/null | python3 -c '
+    "$SYSFORGE" update --dry-run --offline --include-stage-owned --json </dev/null | python3 -c '
 import json, sys
 want = set(sys.argv[1:])
 body = json.load(sys.stdin)
@@ -87,6 +90,19 @@ fi
 mapfile -t kernel_rows < <(records kernel)
 mapfile -t toolchain_rows < <(records toolchain)
 (( ${#kernel_rows[@]} )) || die "build_state.toml has no kernel-stage record; run \`run kernel\` first"
+
+if [[ -z $EXPECT_VARIANT ]]; then
+    EXPECT_VARIANT=$(python3 - "$STATE_DIR/pipeline_state.toml" <<'PY'
+import sys, tomllib
+with open(sys.argv[1], "rb") as f:
+    print(tomllib.load(f).get("stages", {}).get("toolchain", {}).get("result", {}).get("variant", ""))
+PY
+    )
+fi
+case $EXPECT_VARIANT in
+    pgo_llvm|stock_llvm) ;;
+    *) die "the toolchain stage left variant '${EXPECT_VARIANT:-none}'; this check covers the LLVM toolchain only" ;;
+esac
 
 IFS=$'\t' read -r kname kbase kvariant kfp _ <<<"${kernel_rows[0]}"
 kernel_names=()
@@ -153,6 +169,11 @@ finish() {
     exit 0
 }
 (( DRIFT_LEG )) || finish
+
+if [[ $EXPECT_VARIANT == stock_llvm ]] && (( ! ${#toolchain_rows[@]} )); then
+    step "drift leg: skipped, the toolchain is the repos' LLVM (no sysforge suite to swap out)"
+    finish
+fi
 
 step "drift leg: the stock LLVM suite in place of the sysforge one"
 (( ${#toolchain_rows[@]} )) || die "build_state.toml has no toolchain-stage record to swap out"

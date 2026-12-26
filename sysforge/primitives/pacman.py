@@ -845,6 +845,9 @@ def record_installed_artifacts(pkg_paths, sentinel_dir=None) -> None:
 # hook command exits non-zero (DKMS, mkinitcpio), and dkms/mkinitcpio print
 # ``Error!``/``==> ERROR:`` themselves. pacman still exits 0 for all of them.
 _HOOK_FAILURE_RE = re.compile(r"==> WARNING: .*exited \d+\s*$|^\s*Error!|==> ERROR:")
+# pacman waiting for an answer: ``[Y/n]`` (translated, ``[O/n]`` in French) or
+# ``(default=1):`` for a numbered choice, ending a line with no newline.
+_PROMPT_RE = re.compile(r"(?:\[[^\s\[\]/]+/[^\s\[\]/]+\]|\(\S+=[^()]*\):)\s*$")
 # Lines kept for a failing transaction's error message.
 _TRANSACTION_TAIL = 30
 
@@ -856,7 +859,9 @@ def run_logged_transaction(argv: list[str]) -> tuple[int, list[str]]:
     line is also written to the run log (``log.transcript``), so a hook's
     output (DKMS builds, mkinitcpio) survives the scrollback. A failed hook
     line is raised to ``warn()`` because pacman exits 0 for it. No rows are
-    reserved, so stdin stays inherited and pacman's prompts still work.
+    reserved, so stdin stays inherited and pacman's prompts still work. While
+    one waits the progress clock stops, so a stage's install time is not the
+    time the user took to answer (4.1.0-B16).
     Returns ``(returncode, last lines)``.
     """
     from sysforge import log as _rootlog
@@ -873,7 +878,7 @@ def run_logged_transaction(argv: list[str]) -> tuple[int, list[str]]:
 
     rc = pty_runner.run_with_pty(
         argv, cwd=Path.cwd(), env=dict(os.environ), line_callback=on_line,
-        forward_bytes=True, reserve_bottom_rows=0)
+        forward_bytes=True, reserve_bottom_rows=0, prompt_re=_PROMPT_RE)
     return rc, lines[-_TRANSACTION_TAIL:]
 
 

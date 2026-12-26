@@ -184,7 +184,11 @@ class KernelStage(Stage):
 
     def _run(self, kernel_cfg, sysforge_config, state, options):
         """Sync, configure, gate, build, audit, install and verify the kernel."""
-        from sysforge.pipeline.state import get_toolchain_variant, resolve_state_dir
+        from sysforge.pipeline.state import (
+            get_toolchain_fingerprint,
+            get_toolchain_variant,
+            resolve_state_dir,
+        )
         from sysforge.primitives.build_state import BuildState
 
         from sysforge.primitives import snapshot
@@ -601,6 +605,7 @@ class KernelStage(Stage):
                 # merges — the exact "confirm before the config is assembled"
                 # defeat B6 describes — so it is deliberately not emitted here.
                 progress.step("build")
+                toolchain_fingerprint = get_toolchain_fingerprint(state)
                 _log.info(f"Building kernel (no install): {pkgname} from {pkgbuild}")
 
                 def _kernel_build_options(extra_flags=None):
@@ -624,6 +629,7 @@ class KernelStage(Stage):
                         cxx_override=cxx,
                         source=src_kind,
                         toolchain_variant=variant if variant != "system" else None,
+                        toolchain_fingerprint=toolchain_fingerprint,
                         kernel_build_headers=build_headers,
                         kernel_build_docs=build_docs,
                         kconfig_targets=kconfig_targets,

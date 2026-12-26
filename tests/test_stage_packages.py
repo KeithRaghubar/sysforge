@@ -830,6 +830,26 @@ def test_install_repo_failure_names_the_package(monkeypatch):
 
 def test_toolchain_overrides_carry_only_what_the_stage_recorded():
     state = MagicMock()
-    state.get_stage_result.return_value = {"cc": "clang", "ld": "lld", "variant": "pgo"}
+    state.get_stage_result.return_value = {"cc": "clang", "ld": "lld"}
     assert _pkgs_mod._toolchain_overrides(state) == {
-        "cc_override": "clang", "ld_override": "lld", "variant": "pgo"}
+        "cc_override": "clang", "ld_override": "lld"}
+
+
+@pytest.mark.parametrize("variant, cc", [("gcc", "/usr/bin/gcc"),
+                                         ("stock_llvm", "/usr/bin/clang")])
+def test_built_packages_record_the_toolchain_fingerprint(
+        tmp_path, monkeypatch, variant, cc):
+    """4.1.0-B17: `build` and `update` recorded it, `run packages` did not."""
+    from sysforge.primitives import build_fingerprint
+    monkeypatch.setattr(build_fingerprint, "toolchain_fingerprint",
+                        lambda method, cc: f"fp:{cc}")
+    make_pkgbuild(tmp_path, "htop-git")
+    state = MagicMock()
+    state.get_stage_result.return_value = {"cc": cc, "variant": variant}
+    seen = []
+    monkeypatch.setattr(_pkgs_mod, "makepkg_run",
+                        lambda _p, options: seen.append(options))
+    _pkgs_mod._build_aur({"name": "htop-git"}, {"pkgbuild_src_dir": str(tmp_path)}, {},
+                         make_options(), _pkgs_mod._toolchain_overrides(state))
+    assert [(o.toolchain_variant, o.toolchain_fingerprint) for o in seen] == [
+        (variant, f"fp:{cc}")]
