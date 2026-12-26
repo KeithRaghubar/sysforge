@@ -48,6 +48,10 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
+- **`4.0.1-DOC1` — the everyday commands guide has a recording.** **Before:** only the README, getting started and the drift guide had one. **Now:** a recording shows which profile and flags a package gets, whether `update` would rebuild it, and how `state forget` stops that.
+
+---
+
 - **`4.1.0-DOC3` — the guides have a flowchart for each common flow.** **Before:** the README pictured one loop, and the order of everything else was only in prose. **Now:** getting started charts `build` and `update`, the drift guide a library breakage, everyday commands which check to run for which symptom, the kernel guide `run kernel`, the fresh-install guide the pipeline's stages, and the "what SysForge touches" page how to undo things. The README's chart covers library breakage and the graphics and system checks, and links the others. The drift guide no longer says that finding a build whose library is gone is not `update`'s job.
 
 ---

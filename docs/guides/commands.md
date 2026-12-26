@@ -44,6 +44,10 @@ sysforge packages list          # manage the package manifest
 sysforge state list             # inspect build state
 ```
 
+To see why a package got its flags, whether `update` would rebuild it, and how to stop that:
+
+![sysforge resolve cbonsai --show-flags lists the profile and compiler flags the package gets, sysforge update --dry-run finds nothing to change, and after sysforge state forget cbonsai, sysforge state list shows it as opted out](../assets/inspect.gif)
+
 ## Inspect and diagnose
 
 ```bash

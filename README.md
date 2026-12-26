@@ -52,7 +52,7 @@ the requirements to choosing gcc or LLVM.
 ## Everyday use
 
 `build`, `update` and `resolve` cover most days; `doctor`, `log` and `state` explain what
-happened. [Everyday commands](docs/guides/commands.md) lists them all by task, and shows how
+happened. [Everyday commands](docs/guides/commands.md) (**▶ recording**) lists them all by task, and shows how
 SysForge fits alongside `makepkg` and `pacman`.
 
 ---
