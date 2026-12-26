@@ -3,7 +3,7 @@
 pkgname=sysforge
 pkgver=4.1.0
 pkgrel=1
-pkgdesc="AUR helper that builds and tracks packages tuned to your CPU with PGO and LTO"
+pkgdesc="AUR helper that catches library breakage after every update and diagnoses graphics stack issues"
 arch=('any')
 url="https://github.com/KeithRaghubar/sysforge"
 license=('MIT')

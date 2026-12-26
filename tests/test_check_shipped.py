@@ -765,8 +765,8 @@ class TestManpageScdocSkewEndToEnd:
         # _downgrade_to_1_11_4 has already unescaped the hyphens, so match the
         # bare form. Assert the edit lands — a no-op replace would make this
         # test vacuous.
-        drifted = text.replace("builds and tracks packages",
-                               "builds and tracks parcels")
+        drifted = text.replace("remains the owner of the package database",
+                               "remains the owner of the parcel database")
         assert drifted != text, "drift fixture matched nothing"
         page.write_text(drifted, encoding="utf-8")
 

@@ -5,12 +5,12 @@
 .nh
 .ad l
 .\" Begin generated content:
-.TH "sysforge" "1" "2026\-12\-25"
+.TH "sysforge" "1" "2026\-12\-26"
 .PP
 .PP
 .SH NAME
 .PP
-sysforge \- AUR helper that builds and tracks packages tuned to your CPU
+sysforge \- AUR helper that catches library breakage after every update and diagnoses graphics stack issues
 .PP
 .SH SYNOPSIS
 .PP
@@ -41,7 +41,12 @@ environment through every stage.\&
 .PP
 \fBsysforge doctor\fR is the read\-only health check: \fBdoctor system\fR for the
 running system (bare \fBsysforge doctor\fR is the same sweep), \fBdoctor pkg\fR for
-individual packages.\&
+individual packages.\& \fBsysforge graphics\fR lists, checks and reverts the installed
+graphics stack.\&
+.PP
+After each pacman transaction, a hook names the packages sysforge can rebuild
+that now need a library that is gone; the next \fBsysforge update\fR rebuilds the
+ones it tracks.\&
 .PP
 Install\-bearing commands write a stage sentinel before mutating the system;
 an interrupted run is detected on the next invocation and offers a recorded

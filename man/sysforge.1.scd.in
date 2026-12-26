@@ -6,7 +6,7 @@ sysforge(1)
 
 # NAME
 
-sysforge - AUR helper that builds and tracks packages tuned to your CPU
+sysforge - AUR helper that catches library breakage after every update and diagnoses graphics stack issues
 
 # SYNOPSIS
 
@@ -37,7 +37,12 @@ environment through every stage.
 
 *sysforge doctor* is the read-only health check: *doctor system* for the
 running system (bare *sysforge doctor* is the same sweep), *doctor pkg* for
-individual packages.
+individual packages. *sysforge graphics* lists, checks and reverts the installed
+graphics stack.
+
+After each pacman transaction, a hook names the packages sysforge can rebuild
+that now need a library that is gone; the next *sysforge update* rebuilds the
+ones it tracks.
 
 Install-bearing commands write a stage sentinel before mutating the system;
 an interrupted run is detected on the next invocation and offers a recorded
