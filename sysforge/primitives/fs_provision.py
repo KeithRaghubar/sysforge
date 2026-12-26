@@ -325,8 +325,9 @@ def remove_tree(path: Path | str) -> None:
     so does a symlink in place of ``path``: the store is group-writable, and
     ``rmtree`` neither follows a link nor resolves a path twice.
     """
-    def _keep_empty_dir(func, _path, exc):
+    def _keep_empty_dir(func, _path, exc_info):
         if func is not os.rmdir:
-            raise exc
+            raise exc_info[1]
 
-    shutil.rmtree(path, onexc=_keep_empty_dir)
+    # ``onerror``, not ``onexc``: the latter needs Python 3.12.
+    shutil.rmtree(path, onerror=_keep_empty_dir)

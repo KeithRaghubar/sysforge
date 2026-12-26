@@ -341,8 +341,8 @@ def _sessions(data: PackageData, root: Path) -> dict[str, list[tuple[str, ...]]]
     """``{package: desktop names of each session file it installs}``. A file
     without ``DesktopNames`` goes by its own name."""
     out: dict[str, list[tuple[str, ...]]] = {}
-    for name, paths in data.files.items():
-        for path in paths:
+    for name, listed in data.files.items():
+        for path in listed:
             m = _SESSION.fullmatch(path)
             if not m:
                 continue

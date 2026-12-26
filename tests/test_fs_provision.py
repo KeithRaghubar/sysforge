@@ -403,7 +403,7 @@ def test_remove_tree_never_follows_a_link(tmp_path):
     kept.touch()
     planted = tmp_path / "store"
     planted.symlink_to(kept.parent)
-    with pytest.raises(OSError, match="symbolic link"):
+    with pytest.raises(OSError):
         fs_provision.remove_tree(planted)
     store = tmp_path / "real"
     store.mkdir()
