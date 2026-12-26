@@ -67,12 +67,13 @@ running `make e2e`.
 | `95-stage-dry-run` | `run toolchain`/`run kernel --dry-run` with non-default configs change nothing, and the kernel's shows its plan |
 | `96-toolchain-kernel-handoff` | the compiler `run toolchain` registers (`skip_build`, llvm then gcc) is the one `run kernel --dry-run` plans with |
 | `97-toolchain-bolt` | the BOLT sequence on a stand-in `llvm`: a full run, `--bolt-only` on the tree it left, a plain run that reuses the build, then `[bolt]` off |
+| `98-package-pgo` | the PGO guide's path on a stand-in program: `build --pgo=record`, a run, `--pgo=use`, a plain rebuild that keeps the profile, then the profile and package deleted |
 | `99-self-uninstall` | a repo package reverted, a local one kept, then the package, its data, group and `IgnoreGroup` entry gone; last, since nothing runs after it |
 
 Packages come from `pkgs/`, local PKGBUILDs with no network sources, so an outage can't flake the
-tier. Seven scenarios need the network, because it is the point: `10-quickstart` (the AUR, and
-pacman for build dependencies), `48-sandbox` (the chroot's packages and an AUR package), `60-revert-to-stock`, `65-external-install`, `97-toolchain-bolt` and
-`99-self-uninstall` (the stock packages from the mirrors) and `90-source-policy` (the AUR lookup a frozen build makes before refusing the
+tier. Eight scenarios need the network, because it is the point: `10-quickstart` (the AUR, and
+pacman for build dependencies), `48-sandbox` (the chroot's packages and an AUR package), `60-revert-to-stock`, `65-external-install`, `97-toolchain-bolt`, `98-package-pgo` and
+`99-self-uninstall` (stock packages from the mirrors) and `90-source-policy` (the AUR lookup a frozen build makes before refusing the
 clone).
 `pkgs/tree` is a stand-in named after a repo package, which puts `build` on its repo opt-in path
 without fetching Arch's packaging repo. `pkgs/e2e-hello-git` is a VCS package whose source is a git

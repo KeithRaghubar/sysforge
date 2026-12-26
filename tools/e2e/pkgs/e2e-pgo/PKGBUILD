@@ -1,0 +1,18 @@
+# Maintainer: SysForge end-to-end tests
+pkgname=e2e-pgo
+pkgver=1.0
+pkgrel=1
+pkgdesc="A program with a hot path to train a profile on"
+arch=(x86_64)
+license=(MIT)
+depends=(glibc)
+source=(e2e-pgo.c)
+sha256sums=(SKIP)
+
+build() {
+  $CC $CFLAGS $LDFLAGS -o e2e-pgo e2e-pgo.c
+}
+
+package() {
+  install -Dm755 e2e-pgo "$pkgdir/usr/bin/e2e-pgo"
+}

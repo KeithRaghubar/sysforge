@@ -114,7 +114,6 @@ canonical ordering.
 |----|------|----------|--------|------|
 | `4.1.0-DOC3` | each common flow has a flowchart | med | medium | patch |
 | `4.0.1-DEV3` | make vm-fetch-iso downloads the current Arch installer ISO into the VM directory | low | small | patch |
-| `3.5.0-DEV32` | an end-to-end scenario for package PGO (build --pgo) | low | medium | patch |
 | `4.0.1-DEV5` | the VM boots with a chosen CPU model and disk bus, so the smoke and e2e runs cover CPUs and storage other than the host's | low | medium | patch |
 | `4.0.1-DOC1` | more of the flows that set SysForge apart have a recording | low | medium | patch |
 | `4.0.1-F8` | the PGO and BOLT toolchain build is removed | low | large | major |
@@ -186,16 +185,6 @@ canonical ordering.
 ---
 
 ### Developer tooling
-
-- **`3.5.0-DEV32` — an end-to-end scenario for package PGO (`build --pgo`).** `docs/guides/pgo.md`
-  documents an instrumented build, a training run and a rebuild with the profile; the e2e tier runs
-  none of it. A stand-in C package whose program has a hot path the training run exercises: `build
-  --pgo` (instrument), run it, rebuild with the profile, then assert the profile store holds its data,
-  `state profiles` lists it, and the second build used it (the recorded flags). Asserts on what was
-  recorded and used, not on speed.
-  *Priority: low · Effort: medium · Bump: patch* — a documented guide path, used occasionally; the stand-in package is the work.
-
----
 
 - **`4.0.1-DEV3` — `make vm-fetch-iso` downloads the current Arch installer ISO into the VM
   directory.** `make vm-iso` boots the single `*.iso` in `$(VM_DIR)` (or `SYSFORGE_VM_ISO`), and
