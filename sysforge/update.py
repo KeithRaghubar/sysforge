@@ -1678,6 +1678,27 @@ def _build_run_plan(run: UpdateRun) -> update_plan.Plan:
 LINKAGE_REASON = "needs a library that is gone"
 
 
+def _force_rebuild(run: UpdateRun, r, reason: str) -> bool:
+    """Turn a verdict of "nothing newer" into a rebuild; whether it did.
+
+    Without ``--devel`` a VCS package is ``DEVEL``: its version was never
+    checked and it carries no PKGBUILD path. It is rebuilt from the checkout it
+    was last built from (4.1.0-B15).
+    """
+    if r.action == "DEVEL" and not run.install_only:
+        src = (run.pkgbase_entry.get(r.pkgbase) or {}).get("pkgbuild_dir")
+        if not src or not (Path(src) / "PKGBUILD").is_file():
+            return False
+        r.pkgbuild_path = Path(src) / "PKGBUILD"
+        r.pkgbuild_ver = r.installed_ver
+    elif r.action != "UP_TO_DATE" or r.pkgbuild_path is None:
+        return False
+    r.action = "NEEDS_REBUILD"
+    r.force_rebuild = True  # unchanged pkgver: makepkg needs -f
+    run.promoted[r.pkgbase] = reason
+    return True
+
+
 def _promote_broken_linkage(run: UpdateRun) -> None:
     """Rebuild what the linkage hook flagged (4.1.0-F6).
 
@@ -1712,18 +1733,17 @@ def _promote_broken_linkage(run: UpdateRun) -> None:
         hit = broken.keys() & set(r.pkgnames)
         if not hit:
             continue
-        managed |= hit
-        if r.action == "UP_TO_DATE" and r.pkgbuild_path is not None:
-            r.action = "NEEDS_REBUILD"
-            r.force_rebuild = True  # unchanged pkgver: makepkg needs -f
-            run.promoted[r.pkgbase] = LINKAGE_REASON
+        if r.action != "DEVEL":
+            managed |= hit
+        if _force_rebuild(run, r, LINKAGE_REASON):
             promoted.append(r.pkgbase)
+            managed |= hit
     if promoted:
         _log.ui(f"rebuilding {len(promoted)} package(s) that need a library a pacman "
                 f"upgrade removed: {', '.join(sorted(promoted))}")
     unmanaged = sorted(broken.keys() - managed)
     if unmanaged:
-        _log.ui(f"{len(unmanaged)} package(s) sysforge does not track need a library "
+        _log.ui(f"{len(unmanaged)} package(s) this run does not rebuild need a library "
                 f"that is gone: {', '.join(unmanaged)}. Rebuild them: "
                 f"`sysforge build {' '.join(unmanaged)}`")
 

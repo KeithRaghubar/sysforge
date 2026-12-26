@@ -229,3 +229,26 @@ def test_no_sentinel_means_no_scan(tmp_path, monkeypatch):
     run.results = [_result("a")]
     update._promote_broken_linkage(run)
     assert run.results[0].action == "UP_TO_DATE"
+
+
+@pytest.mark.parametrize("has_checkout", [True, False])
+def test_a_flagged_vcs_package_is_rebuilt_without_devel(tmp_path, monkeypatch, capsys,
+                                                        has_checkout):
+    """4.1.0-B15: its verdict is DEVEL, with no PKGBUILD path. With no checkout
+    to build from it is named, not dropped."""
+    if has_checkout:
+        (tmp_path / "PKGBUILD").write_text("")
+    _flag("cosmic-comp-git")
+    monkeypatch.setattr(linkage, "broken_packages", lambda names: {"cosmic-comp-git": _gone()})
+    run = _run(tmp_path)
+    r = _UpdateResult(pkgbase="cosmic-comp-git", pkgnames=["cosmic-comp-git"], action="DEVEL",
+                      installed_ver="1-1", pkgbuild_ver=None, pkgbuild_path=None)
+    run.results = [r]
+    run.pkgbase_entry = {"cosmic-comp-git": {"pkgbuild_dir": str(tmp_path)}}
+    update._promote_broken_linkage(run)
+    if has_checkout:
+        assert (r.action, r.force_rebuild) == ("NEEDS_REBUILD", True)
+        assert r.pkgbuild_path == tmp_path / "PKGBUILD"
+    else:
+        assert r.action == "DEVEL"
+        assert "sysforge build cosmic-comp-git" in "".join(capsys.readouterr())
