@@ -396,6 +396,19 @@ def test_chroot_conf_drops_host_only_wrapper_exports(tmp_path):
         assert f"export {denied}=" not in text
 
 
+def test_chroot_conf_drops_cargo_git_cli_fetch(tmp_path):
+    """4.1.0-B14: the clean chroot has no git, so telling cargo to fetch with
+    it fails every crate with a git dependency ("git is not available")
+    unless the PKGBUILD happens to list git in makedepends."""
+    conf = tmp_path / "makepkg.conf"
+    conf.write_text("")
+    text = bs.chroot_conf_text(conf, exports={
+        "CARGO_NET_GIT_FETCH_WITH_CLI": "true", "RUSTFLAGS": "-C opt-level=3",
+    })
+    assert "export RUSTFLAGS=" in text
+    assert "CARGO_NET_GIT_FETCH_WITH_CLI" not in text
+
+
 def test_dest_env_from_conf_unquotes(tmp_path):
     conf = tmp_path / "makepkg.conf"
     conf.write_text('PKGDEST="/home/u/packages"\nLOGDEST="/home/u/logs"\n')
