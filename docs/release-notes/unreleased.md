@@ -1,34 +1,6 @@
 # sysforge (unreleased)
 
-<!--
-Running accumulator for the next release. Every landing commit that COMPLETES a
-ROADMAP item appends its entry here (in the same commit that drops the item from
-ROADMAP.md), under the matching Keep a Changelog section — one of Added, Changed,
-Deprecated, Removed, Fixed, Security, in that order. An entry leads with its
-roadmap ID, in the same shape ROADMAP.md entries use:
-
-    - **`1.2.0-F35` — <title sentence>.** **Now:** <body>
-
-    ---
-
-    - **`1.2.0-F36` — …
-
-The title states the behaviour AFTER the change, never the defect (rewrite a
-bug's ROADMAP title). The body labels each part, so no sentence leaves the reader
-guessing whether it describes the old behaviour or the new one:
-
-    - **`1.2.0-B7` — <the behaviour now>.** **Before:** <what it did>. **Now:** <what it does>.
-
-`**Now:**` is required on every entry, `**Before:**` on every `B` entry (and on
-any other entry that replaces a behaviour); make check-standards enforces both.
-Entries are separated by a `---` rule and kept in ascending ID order within each
-section. Flag breaking changes with a **Breaking:** prefix opening the body, plus
-the migration path. At release time tools/release.sh (Phase 1) renames this file
-to vX.Y.Z.md, stamps the `# ` title with the version and date, and reseeds a fresh
-accumulator. Run the release-notes skill first to reconcile/lint the entries and
-finalize the one-line summary below (drop this comment). Keep a Changelog:
-https://keepachangelog.com/en/1.1.0/
--->
+sysforge now catches the library breakage an update leaves behind: after every pacman transaction a new hook names the packages you built that need a library that is gone, and the next `sysforge update` rebuilds the ones it tracks. `update --sysupgrade` upgrades the system before it builds, so builds link against what is actually installed. The new `sysforge graphics` command lists, checks and reverts the graphics stack, and `sysforge extras` lists the drivers this machine doesn't need.
 
 ## Added
 
@@ -49,7 +21,7 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
-- **`4.1.0-F6` — after each pacman transaction, sysforge names the builds it left needing a library that is gone.** **Before:** a repo upgrade that changed a library's soname removed the old library file, and a package you built that still needed it failed the next time it started. pacman allowed the upgrade, because such packages usually depend on the library by name. On 2026-12-20 `libdisplay-info` went from 0.3.0 to 0.4.0, `cosmic-comp-git` could no longer start, and the next boot ended at a text console. **Now:** a new pacman hook, `sysforge-linkage.hook`, checks the packages sysforge can rebuild (AUR and other foreign packages, and the repo packages it builds from source) after every transaction. If one needs a library that is no longer installed, pacman's output ends with the package, the file and the library, and the command to rebuild it, for example `cosmic-comp-git: /usr/bin/cosmic-comp needs libdisplay-info.so.3` and `sysforge build cosmic-comp-git`. The next `sysforge update` rebuilds the flagged packages it tracks, with `needs a library that is gone` as the reason in its plan, and `--dry-run` lists them. It names the others with their `sysforge build` command. The hook only warns and never fails the transaction. `sysforge setup` installs it on an existing system.
+- **`4.1.0-F6` — after each pacman transaction, sysforge names the builds it left needing a library that is gone.** **Before:** a repo upgrade that changed a library's soname removed the old library file, and a package you built that still needed it failed the next time it started. pacman allowed the upgrade, because such packages usually depend on the library by name. On 2026-12-20 `libdisplay-info` went from 0.3.0 to 0.4.0, `cosmic-comp-git` could no longer start, and the next boot ended at a text console. **Now:** a new pacman hook, `sysforge-linkage.hook`, checks the packages sysforge can rebuild (AUR and other foreign packages, and the repo packages it builds from source) after every transaction. If one needs a library that is no longer installed, pacman's output ends with the package, the file and the library, and the command to rebuild it, for example `cosmic-comp-git: /usr/bin/cosmic-comp needs libdisplay-info.so.3` and `sysforge build cosmic-comp-git`. The next `sysforge update` rebuilds the flagged packages it tracks, with `needs a library that is gone` as the reason in its plan, and `--dry-run` lists them. A flagged `-git` package is rebuilt from the checkout it was last built from, with or without `--devel` (`4.1.0-B15`). A flagged package the run can't rebuild is named with its `sysforge build` command. The hook only warns and never fails the transaction. `sysforge setup` installs it on an existing system.
 
 ---
 
@@ -126,19 +98,18 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.1.0-B1` — the shipped `lib32` profile changes only the compiler.** **Before:** `[profiles.lib32]` extended `hardened`, so uncommenting the example `lib32-*` rule to build 32-bit packages with gcc also turned on that profile's extra hardening flags. **Now:** it extends `standard`, the default profile, and only sets gcc. If you have edited your `profiles.toml`, it keeps the old line until you change it. To have the hardening flags, set `extends = "hardened"`.
-- **`4.1.0-B2` — `revert-to-stock` swaps an AUR build for the repo package it stands in for.** **Before:** a source-built AUR package such as `vulkan-icd-loader-git` was reverted with `pacman -S vulkan-icd-loader-git`, which no repo carries, so pacman stopped with `target not found` and the remaining targets were not processed. The `sysforge doctor system --graphics` hint names every source-built member of the mesa stack, so its suggested command failed this way whenever the stack held a `-git` package. Naming a split pkgbase and its members together, as the hint does, also reinstalled each member again on its own. **Now:** a package no sync repo carries is reverted to the one repo package it supersedes (it `conflicts` with and `provides` that name, as `-git` packages do): `vulkan-icd-loader-git` is replaced by `vulkan-icd-loader` in one `pacman -S`, which confirms the conflict. A package that supersedes no repo package is skipped and the reason names `sysforge uninstall` instead. A target an earlier one already reverts (`vulkan-radeon` after `mesa`) is skipped, so a split set is one transaction. `self-uninstall` still keeps AUR builds installed.
 
 ---
 
-- **`4.1.0-B3` — `revert-to-stock` reverts every member of a split set when one member is named before its pkgbase.** **Before:** `sysforge revert-to-stock wayland-docs-git wayland-git` reverted `wayland-docs-git`, then skipped `wayland-git` as already reverted with it, so `wayland-git` stayed installed. **Now:** a package named on its own covers only itself, so the pkgbase named after it still reverts the rest of the set. Name the pkgbase first to revert the whole set in one transaction.
+- **`4.1.0-B2` — `revert-to-stock` swaps an AUR build for the repo package it stands in for.** **Before:** a source-built AUR package such as `vulkan-icd-loader-git` was reverted with `pacman -S vulkan-icd-loader-git`, which no repo carries, so pacman stopped with `target not found` and the remaining targets were not processed. The `sysforge doctor system --graphics` hint names every source-built member of the mesa stack, so its suggested command failed this way whenever the stack held a `-git` package. Naming a split pkgbase and its members together, as the hint does, also reinstalled each member again on its own. **Now:** a package no sync repo carries is reverted to the one repo package it supersedes (it `conflicts` with and `provides` that name, as `-git` packages do): `vulkan-icd-loader-git` is replaced by `vulkan-icd-loader` in one `pacman -S`, which confirms the conflict. A package that supersedes no repo package is skipped and the reason names `sysforge uninstall` instead. A target an earlier one already reverts (`vulkan-radeon` after `mesa`) is skipped, so a split set named pkgbase first is one transaction; a member named before its pkgbase covers only itself, and the pkgbase still reverts the rest (`4.1.0-B3`). `self-uninstall` still keeps AUR builds installed.
 
 ---
 
-- **`4.1.0-B4` — the linkage check finds libraries where the system's loader finds them.** **Before:** `sysforge doctor pkg` and `sysforge graphics check` warned about healthy repo packages, and counted them as affected (exit 1): `systemd`'s libraries `NEEDED lib 'libsystemd-shared-*.so' not found in ldconfig cache`, though they load it from `/usr/lib/systemd`, and `nvidia-utils`'s pkcs11 libraries `undefined versioned symbol not found in any NEEDED lib: dlopen@GLIBC_2.2.5`, though `dlopen` is in the `libc.so.6` that `libdl.so.2` loads. **Now:** the check looks where the loader does: a library's own search path (`RUNPATH`), the system library cache, then the library's own directory, and accepts a symbol from any library loaded along with the one it names. A symbol none of them provides is still reported.
+- **`4.1.0-B4` — the linkage check finds libraries where the system's loader finds them.** **Before:** `sysforge doctor pkg` warned about healthy repo packages, and counted them as affected (exit 1): `systemd`'s libraries `NEEDED lib 'libsystemd-shared-*.so' not found in ldconfig cache`, though they load it from `/usr/lib/systemd`, and `nvidia-utils`'s pkcs11 libraries `undefined versioned symbol not found in any NEEDED lib: dlopen@GLIBC_2.2.5`, though `dlopen` is in the `libc.so.6` that `libdl.so.2` loads. **Now:** the check looks where the loader does: a library's own search path (`RUNPATH`), the system library cache, then the library's own directory, and accepts a symbol from any library loaded along with the one it names. A symbol none of them provides is still reported.
 
 ---
 
-- **`4.1.0-B5` — the linkage check covers programs, and finds any library they need that is gone.** **Before:** `sysforge doctor pkg` and `sysforge graphics check` checked only a package's `.so` files, and reported a missing library only when a versioned symbol pointed at it. When a repo upgrade moved `libdisplay-info` from 0.3.0 to 0.4.0, `libdisplay-info.so.3` was removed; `cosmic-comp-git`'s `/usr/bin/cosmic-comp` still needed it, so the compositor could not start and the next boot ended at a text console, while `graphics check` reported nothing. **Now:** every program and library a package installs is checked, and each library it needs that the system loader cannot find is reported, for example `cosmic-comp: NEEDED lib 'libdisplay-info.so.3' not found`. For a package you built (AUR or sysforge-built), the fix shown is `sysforge build <package>`, and with `--suggest` that package is its own rebuild candidate, which `--apply` rebuilds.
+- **`4.1.0-B5` — the linkage check covers programs, and finds any library they need that is gone.** **Before:** `sysforge doctor pkg` checked only a package's `.so` files, and reported a missing library only when a versioned symbol pointed at it. When a repo upgrade moved `libdisplay-info` from 0.3.0 to 0.4.0, `libdisplay-info.so.3` was removed; `cosmic-comp-git`'s `/usr/bin/cosmic-comp` still needed it, so the compositor could not start and the next boot ended at a text console, while the check reported nothing. **Now:** in `doctor pkg` and the new `graphics check`, every program and library a package installs is checked, and each library it needs that the system loader cannot find is reported, for example `cosmic-comp: NEEDED lib 'libdisplay-info.so.3' not found`. For a package you built (AUR or sysforge-built), the fix shown is `sysforge build <package>`, and with `--suggest` that package is its own rebuild candidate, which `--apply` rebuilds.
 
 ---
 
@@ -175,10 +146,6 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.1.0-B14` — a sandboxed Rust build fetches its git dependencies without needing git in the chroot.** **Before:** the shipped `standard` profile, and those that extend it, set `CARGO_NET_GIT_FETCH_WITH_CLI`, and sysforge passed it into the build sandbox, where git is installed only if the PKGBUILD's `makedepends` list it. A package with a git dependency in its `Cargo.lock` and no such entry (`coppwr`) failed in `prepare()` with `` `git` is not available ``. **Now:** the setting stays on the host, and cargo uses its built-in git support inside the sandbox. Builds outside the sandbox are unchanged.
-
----
-
-- **`4.1.0-B15` — `update` rebuilds a `-git` package that needs a library that is gone.** **Before:** without `--devel`, `update` skipped a VCS package that the linkage hook had flagged, didn't name it, and cleared the flag, so a `cosmic-comp-git` that could no longer start stayed broken. **Now:** it is rebuilt from the checkout it was last built from, with or without `--devel`. A flagged package the run can't rebuild is named with its `sysforge build` command.
 
 ---
 
