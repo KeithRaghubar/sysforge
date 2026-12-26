@@ -172,6 +172,11 @@ _ENV_EXPORT_DENY = {
     # same way an inherited ``ccache`` BUILDENV fails every C one; the *_DIR
     # keys name host paths, which is the category above.
     "RUSTC_WRAPPER", "CCACHE_DIR", "SCCACHE_DIR",
+    # Makes cargo run the ``git`` binary, which the clean chroot carries only
+    # if the PKGBUILD's makedepends name it (4.1.0-B14). It is set for the
+    # host's ssh and gitconfig setup, neither of which crosses into the
+    # container, so cargo's built-in fetcher loses nothing there.
+    "CARGO_NET_GIT_FETCH_WITH_CLI",
 }
 
 # Cargo's progress-line keys (3.5.0-B9): see chroot_conf_text. A profile that

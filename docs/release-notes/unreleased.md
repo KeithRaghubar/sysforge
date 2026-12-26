@@ -167,3 +167,7 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.1.0-B13` — the package description and `--help` no longer advertise BOLT.** **Before:** `pacman -Si`, the AUR page and `sysforge --help` said packages are tuned "with PGO, BOLT and LTO", and the man page introduced `run toolchain` as a PGO- and BOLT-optimized LLVM build. BOLT only ever applied to that build, which is deprecated and removed in 5.0.0 (`4.0.1-F7`). **Now:** the description says "with PGO and LTO", and the man page says `run toolchain` sets up gcc or LLVM. The `--bolt` flags and `[bolt]` keys still work, and stay documented as deprecated.
+
+---
+
+- **`4.1.0-B14` — a sandboxed Rust build fetches its git dependencies without needing git in the chroot.** **Before:** the shipped `standard` profile, and those that extend it, set `CARGO_NET_GIT_FETCH_WITH_CLI`, and sysforge passed it into the build sandbox, where git is installed only if the PKGBUILD's `makedepends` list it. A package with a git dependency in its `Cargo.lock` and no such entry (`coppwr`) failed in `prepare()` with `` `git` is not available ``. **Now:** the setting stays on the host, and cargo uses its built-in git support inside the sandbox. Builds outside the sandbox are unchanged.
