@@ -40,6 +40,14 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
+- **`4.0.1-DEV3` — `make vm-fetch-iso` downloads the current Arch installer ISO for the test VM.** **Before:** the ISO was downloaded and replaced by hand. **Now:** the target fetches the latest release into the VM directory and keeps it only if it matches the mirror's checksum and is signed by a key pacman trusts. It removes the ISO it fetched before, says so when that one is current, and stops without downloading when an ISO was put there by hand. `VM_ISO_MIRROR` names another mirror. The VM's make targets now follow `SYSFORGE_VM_DIR` like its scripts do, so `make vm-image` no longer creates the disk in the default directory when that is set.
+
+---
+
+- **`4.0.1-DEV5` — the test VM boots with a chosen CPU model and disk bus.** **Before:** it always had the host's CPU and a virtio disk. **Now:** `VM_CPU_MODEL` and `VM_DISK_BUS` (`virtio`, `nvme`, `sata`, `emmc`) set them for every boot target. A model the host cannot run is refused with the missing features named, and another vendor's model runs emulated. `make vm-loadvm` refuses a snapshot saved with a different CPU or disk. `make vm-matrix` boots a Zen 2 on NVMe, a Zen 4 on SATA and an Intel CPU on eMMC, and in each checks what `sysforge run hardware` recorded and runs the smoke checks.
+
+---
+
 - **`4.1.0-F9` — `update` asks its questions before the system upgrade, and shows library changes.** **Before:** with `--sysupgrade`, `update` asked `Upgrade the system now?`, ran `pacman -Syu`, and only then showed the plan and the changed sources to review, so a long upgrade sat between the questions. The plan showed package versions only. **Now:** it reviews every changed source and AUR dependency, then asks one `Proceed? [Y/n]` that covers the upgrade and the rebuilds, then upgrades and builds. Aborting or declining changes nothing. Before the upgrade it also reads the repos' file lists and finds the packages it can rebuild that link a library the upgrade removes, so those rebuilds are reviewed and listed with the rest. Each rebuild in the plan and in `--dry-run` names those libraries after its version change, for example `libicuuc.so 78 → 79`. After the upgrade it checks again: a listed rebuild that isn't needed is dropped, and one the upgrade adds is named and built. If you haven't reviewed that package's source, `update` still asks before building it. Surface: `update --dry-run --json` has a new `library_changes` list per package (`library`, `from`, `to`), and `--dry-run` with a system upgrade now previews the upgrade, which refreshes a private copy of the package databases.
 
 ---

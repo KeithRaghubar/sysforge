@@ -87,6 +87,7 @@ remote_ssh() {
         -o "StrictHostKeyChecking=accept-new"
         -o "ConnectTimeout=5"
     )
+    [[ -n ${VM_SSH_KEY:-} ]] && opts+=(-i "$VM_SSH_KEY")
     # The VM is ephemeral and regenerates SSH host keys on reinstall; evict any
     # stale entry so accept-new doesn't hard-fail. Mirrors install-pkg.sh.
     ssh-keygen -R "[$VM_HOST]:$VM_PORT" -f "$KNOWN_HOSTS" 2>/dev/null || true

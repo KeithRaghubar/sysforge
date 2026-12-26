@@ -32,6 +32,11 @@
 # so a parallel VM tree for a second one needs no code change:
 #   SYSFORGE_VM_DIR=~/.cache/sysforge-vm-other make vm-image vm-iso
 #
+# VM_CPU_MODEL (default host) and VM_DISK_BUS (virtio, nvme, sata, emmc; default
+# virtio) pick the hardware the guest sees, in every mode. A combination this
+# host cannot boot is refused with the reason (cell.sh); see README.md, "Other
+# CPUs and disks".
+#
 # QEMU monitor (for loadvm, info snapshots, etc.):
 #   make vm-monitor               (wraps socat to ~/.local/share/sysforge-vm/qemu-monitor.sock)
 #   make vm-savevm NAME=clean     — save current state as 'clean' snapshot
@@ -93,6 +98,11 @@ resolve_iso() {
 
 CPU_CORES=4
 RAM_MB=4096
+VM_CPU_MODEL="${VM_CPU_MODEL:-host}"
+VM_DISK_BUS="${VM_DISK_BUS:-virtio}"
+CELL="$VM_CPU_MODEL $VM_DISK_BUS"
+# shellcheck source=tools/vm/cell.sh
+. "$(dirname "$0")/cell.sh"
 SSH_PORT=10022   # host port forwarded to VM :22
 
 SNAPSHOT=0
@@ -126,6 +136,18 @@ if [[ -n "$LOADVM" ]]; then
         echo "--loadvm cannot be combined with --iso." >&2
         exit 1
     fi
+    # Saved guest state holds the CPU's and the disk controller's, so it only
+    # restores into the same ones. vm-savevm records them; a snapshot from
+    # before it did was saved on the defaults.
+    SAVED_CELL="host virtio"
+    if [[ -f "$VM_DIR/snapshot-$LOADVM.cell" ]]; then
+        SAVED_CELL="$(<"$VM_DIR/snapshot-$LOADVM.cell")"
+    fi
+    if [[ "$SAVED_CELL" != "$CELL" ]]; then
+        echo "Snapshot '$LOADVM' was saved with VM_CPU_MODEL=${SAVED_CELL% *} VM_DISK_BUS=${SAVED_CELL##* }," >&2
+        echo "and restores only with the same ones (now: $VM_CPU_MODEL, $VM_DISK_BUS)." >&2
+        exit 1
+    fi
 fi
 
 # Sanity checks
@@ -141,6 +163,9 @@ if [[ ! -f "$OVMF_CODE" ]]; then
     exit 1
 fi
 
+vm_disk_args "$VM_DISK_BUS" "$DISK_IMAGE" || exit 1
+vm_cpu_args "$VM_CPU_MODEL" || exit 1
+
 # Copy OVMF vars template on first run — QEMU writes EFI vars back to this
 # file; it must be a writable per-VM copy, not the system template.
 if [[ ! -f "$OVMF_VARS" ]]; then
@@ -153,8 +178,7 @@ QEMU_ARGS=(
     qemu-system-x86_64
 
     # CPU and memory
-    -enable-kvm
-    -cpu host
+    "${CPU_ARGS[@]}"
     -smp "$CPU_CORES"
     -m "$RAM_MB"
 
@@ -162,7 +186,7 @@ QEMU_ARGS=(
     # the vmstate target. bdrv_all_find_vmstate_bs() walks drives in
     # declaration order; if the writable OVMF_VARS pflash came first, savevm
     # would write guest RAM into the 528 KiB UEFI vars qcow2 instead of here.
-    -drive "file=$DISK_IMAGE,if=virtio,format=qcow2,discard=unmap"
+    "${DISK_ARGS[@]}"
 
     # UEFI firmware (no Secure Boot)
     -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE"
@@ -293,4 +317,13 @@ fi
 if [[ -n "$LOADVM" ]]; then
     echo "  Restoring from snapshot '$LOADVM'."
 fi
+if [[ "$CELL" != "host virtio" ]]; then
+    echo "  CPU:     $VM_CPU_MODEL"
+    echo "  Disk:    $VM_DISK_BUS"
+fi
+if [[ -n "$CPU_NOTE" ]]; then
+    echo "  $CPU_NOTE"
+fi
 "${QEMU_ARGS[@]}"
+# What is running, for vm-savevm to record beside the snapshot it saves.
+printf '%s\n' "$CELL" >"$VM_DIR/running.cell"

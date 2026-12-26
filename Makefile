@@ -8,8 +8,8 @@
         release-hygiene release-regen release-static release-coverage-restamp release-container \
         release-vm-stable release-vm-git release-provenance release-pr release-merge release-aur release-aur-stable release-aur-git \
         release-setup \
-        vm-deps vm-image vm-boot vm-boot-gui vm-snapshot vm-loadvm vm-iso vm-monitor vm-console vm-savevm vm-snapshots vm-ssh vm-ssh-builder vm-stop vm-clean \
-        vm-pkg-stable vm-pkg-git vm-pkg-all vm-install-stable vm-install-git vm-smoke vm-test vm-e2e \
+        vm-deps vm-image vm-boot vm-boot-gui vm-snapshot vm-loadvm vm-fetch-iso vm-iso vm-monitor vm-console vm-savevm vm-snapshots vm-ssh vm-ssh-builder vm-stop vm-clean \
+        vm-pkg-stable vm-pkg-git vm-pkg-all vm-install-stable vm-install-git vm-smoke vm-test vm-e2e vm-matrix \
         container-build container-smoke container-smoke-cachyos container-shell container-clean e2e e2e-coverage \
         ci-local
 
@@ -66,7 +66,9 @@ define pacman_needed
 @pacman -Qq $(1) >/dev/null 2>&1 || sudo pacman -S --needed $(PACMAN_FLAGS) $(1)
 endef
 
-VM_DIR ?= $(HOME)/.local/share/sysforge-vm
+# The scripts in tools/vm/ read SYSFORGE_VM_DIR: one directory for both.
+VM_DIR := $(or $(VM_DIR),$(SYSFORGE_VM_DIR),$(HOME)/.local/share/sysforge-vm)
+export SYSFORGE_VM_DIR := $(VM_DIR)
 VM_DISK = $(VM_DIR)/arch-sysforge.qcow2
 VM_DISK_SIZE ?= 40G
 VM_BUILD_DIR = $(VM_DIR)/build
@@ -99,6 +101,7 @@ help: ## List every target, grouped (this list)
 	@echo "           TYPE= (next-id)  BUMP= (check-bump)  VERSION= (check-standards-at)"
 	@echo "           PACMAN_FLAGS= (dev-deps*, e.g. --noconfirm for unattended runs)"
 	@echo "           TESTS= (coverage-ratchet-update)  NAME= (vm-loadvm/vm-savevm)  GUI= (vm-loadvm)"
+	@echo "           VM_CPU_MODEL=/VM_DISK_BUS= (every VM boot)  CELL= (vm-matrix)  VM_ISO_MIRROR= (vm-fetch-iso)"
 	@echo "           DISTRO= (container-*)  VM_USER= (vm-ssh, default root)"
 	@echo "           RUN_COVERAGE=0 RUN_VM_SMOKE=0 RUN_DISTRO_SMOKE=0 (preflight skips)"
 	@echo "           KEYID= (release-setup)"
@@ -531,7 +534,10 @@ vm-loadvm: ## Boot from a named savevm snapshot
 vm-snapshot: ## Boot from the default snapshot
 	./tools/vm/boot.sh --snapshot
 
-vm-iso: ## Build the install ISO
+vm-fetch-iso: ## Download and verify the current Arch installer ISO for vm-iso (VM_ISO_MIRROR=)
+	./tools/vm/fetch-iso.sh
+
+vm-iso: ## Boot the installer ISO in the VM directory
 	rm -f $(VM_DIR)/known_hosts
 	./tools/vm/boot.sh --iso
 
@@ -593,6 +599,7 @@ vm-savevm: ## Save a named VM snapshot
 	@if [ -z "$(NAME)" ]; then echo "Usage: make vm-savevm NAME=<snapshot-name>  (or: make vm-savevm <snapshot-name>)"; exit 2; fi
 	@test -S "$(VM_DIR)/qemu-monitor.sock" || { echo "VM not running (no monitor socket at $(VM_DIR)/qemu-monitor.sock). Start it with 'make vm-boot'."; exit 1; }
 	@printf 'savevm $(NAME)\n' | socat - UNIX-CONNECT:$(VM_DIR)/qemu-monitor.sock
+	@if [ -f "$(VM_DIR)/running.cell" ]; then cp "$(VM_DIR)/running.cell" "$(VM_DIR)/snapshot-$(NAME).cell"; fi
 	@echo "Saved snapshot '$(NAME)'. Verify with: make vm-snapshots"
 
 # List the internal qcow2 snapshots savevm wrote into the disk image.
@@ -646,7 +653,7 @@ vm-stop: ## Stop the VM and clear its runtime state
 vm-clean: ## Remove the VM disk, snapshots and sockets
 	@if [ -f "$(VM_DISK)" ]; then \
 		echo "Removing VM disk image: $(VM_DISK)"; \
-		rm -f $(VM_DISK) $(VM_DIR)/OVMF_VARS.4m.fd $(VM_DIR)/OVMF_VARS.4m.qcow2 $(VM_DIR)/known_hosts $(VM_DIR)/qemu.pid $(VM_DIR)/qemu-monitor.sock $(VM_DIR)/serial.sock; \
+		rm -f $(VM_DISK) $(VM_DIR)/OVMF_VARS.4m.fd $(VM_DIR)/OVMF_VARS.4m.qcow2 $(VM_DIR)/known_hosts $(VM_DIR)/qemu.pid $(VM_DIR)/qemu-monitor.sock $(VM_DIR)/serial.sock $(VM_DIR)/*.cell; \
 	else \
 		echo "No disk image found at $(VM_DISK)"; \
 	fi
@@ -687,6 +694,11 @@ vm-test: vm-pkg-stable vm-install-stable vm-smoke ## Build, install and smoke-te
 # systemd-nspawn. Boot with vm-snapshot: the run provisions the VM.
 vm-e2e: ## Run the end-to-end scenarios a container cannot, in the VM (SCENARIO=)
 	bash tools/vm/e2e.sh $(SCENARIO)
+
+# Boots the VM itself, once per CPU and disk (each boot's writes discarded), so
+# no VM may be running. The emulated Intel one takes several minutes.
+vm-matrix: vm-pkg-stable ## Smoke-test the VM with other CPU models and disks (CELL=)
+	bash tools/vm/matrix.sh $(CELL)
 
 # ---------------------------------------------------------------------------
 # Container tier (2.6.1-F2)

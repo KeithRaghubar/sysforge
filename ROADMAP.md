@@ -113,8 +113,6 @@ canonical ordering.
 | ID | Item | Priority | Effort | Bump |
 |----|------|----------|--------|------|
 | `4.1.0-DOC3` | each common flow has a flowchart | med | medium | patch |
-| `4.0.1-DEV3` | make vm-fetch-iso downloads the current Arch installer ISO into the VM directory | low | small | patch |
-| `4.0.1-DEV5` | the VM boots with a chosen CPU model and disk bus, so the smoke and e2e runs cover CPUs and storage other than the host's | low | medium | patch |
 | `4.0.1-DOC1` | more of the flows that set SysForge apart have a recording | low | medium | patch |
 | `4.0.1-F8` | the PGO and BOLT toolchain build is removed | low | large | major |
 <!-- END roadmap-table -->
@@ -185,43 +183,5 @@ canonical ordering.
 ---
 
 ### Developer tooling
-
-- **`4.0.1-DEV3` — `make vm-fetch-iso` downloads the current Arch installer ISO into the VM
-  directory.** `make vm-iso` boots the single `*.iso` in `$(VM_DIR)` (or `SYSFORGE_VM_ISO`), and
-  `tools/vm/README.md` step 1 has the contributor download it by hand and replace it by hand when it
-  goes stale. A new target fetches the latest release ISO from the mirror named by `VM_ISO_MIRROR`
-  (default `https://geo.mirror.pkgbuild.com/iso/latest/`), verifies it against the mirror's
-  `sha256sums.txt` and its detached signature against the Arch release-signing key (`gpg
-  --auto-key-locate wkd`, or `sq`, whichever `vm-deps` installs), and refuses to keep an ISO that
-  fails either check. It removes the ISOs it fetched earlier once the new one verifies, so `vm-iso`
-  keeps finding exactly one, and leaves any ISO a contributor placed by hand (or names it and stops)
-  rather than deleting it. Already current → says so and downloads nothing. `tools/vm/README.md`
-  step 1 becomes `make vm-fetch-iso`, with the manual drop kept as the alternative.
-  *Priority: low · Effort: small · Bump: patch* — a manual step in first-time VM setup and in
-  every reinstall; contributor-only, and the VM tier runs rarely.
-
----
-
-- **`4.0.1-DEV5` — the VM boots with a chosen CPU model and disk bus, so the smoke and e2e runs
-  cover CPUs and storage other than the host's.** `tools/vm/boot.sh` hardcodes `-cpu host` and a
-  virtio disk, so the VM tier only ever sees the maintainer's Zen 3 and virtio-blk. `VM_CPU_MODEL`
-  (default `host`) and `VM_DISK_BUS` (`virtio` default, `nvme`, `sata` via `ich9-ahci`, `emmc`) pass
-  through to QEMU. KVM can only offer a guest a subset of the host's features, so a model is one of
-  three kinds, and `boot.sh` refuses a combination it cannot boot rather than letting QEMU fail on
-  it: a **named model the host can run** (`EPYC-Rome` for Zen 2, `EPYC-Milan` for Zen 3; not
-  `EPYC-Genoa`, which needs AVX-512); **host features with a different identity**
-  (`host,family=25,model=97` makes the guest report a Zen 4, which is what `_cpu_kconfig` and
-  `detect_branch_sampling` read, without needing its instructions); or **TCG** for a different vendor
-  (an Intel model), far too slow to build in but enough to run detection, `doctor` and the smoke
-  checks. A matrix target boots each (CPU, bus) cell ephemerally (`--snapshot`; a `savevm` snapshot
-  is tied to the CPU model it was saved under, so `vm-loadvm` refuses a different one) and asserts
-  that the hardware stage's `hardware_profile.toml` records the vendor, family, model and storage the
-  cell set, and that `make vm-smoke` passes. A faked identity proves detection and the kconfig
-  choice, not that a kernel tuned for it runs well. Complements `4.0.1-DEV4`, which covers more hosts
-  for less: this adds the real boot, the real `/sys` and the storage controllers.
-  *Priority: low · Effort: medium · Bump: patch* — a release-checklist run beside `make vm-test`;
-  `4.0.1-DEV4` covers most of the same detection paths without a VM.
-
----
 
 ### Open questions
