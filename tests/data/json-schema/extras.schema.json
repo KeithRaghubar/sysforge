@@ -35,7 +35,9 @@
           "stack": {
             "enum": [
               "graphics",
-              "desktop"
+              "desktop",
+              "toolchain",
+              "kernel"
             ]
           },
           "subject": {

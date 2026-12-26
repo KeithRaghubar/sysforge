@@ -91,18 +91,21 @@ transaction = "single"
 ## What this machine doesn't need
 
 ```bash
-sysforge extras                 # graphics and desktop packages: unneeded, optional, worth adding
-sysforge extras graphics        # one of them only (or: desktop)
+sysforge extras                 # graphics, desktop, toolchain and kernel packages
+sysforge extras graphics        # one of them only (or: desktop, toolchain, kernel)
 ```
 
 `extras` changes nothing. It sorts what it finds into three groups:
 
-- **Not needed on this machine:** Vulkan drivers for a GPU you don't have, with the `pacman -Rs`
-  command that removes them and the space that frees. pacman confirms first that nothing you
-  keep would break. If no GPU is found, or its vendor is unknown, nothing is listed here.
+- **Not needed on this machine:** Vulkan drivers for a GPU you don't have, headers for a kernel
+  that isn't installed, and what building LLVM left behind once you no longer build it. Each
+  comes with the `pacman -Rs` command that removes it and the space that frees. pacman confirms
+  first that nothing you keep would break. If the GPU, the installed kernels or sysforge's config
+  can't be read, nothing that depends on it is listed here.
 - **Optional, installed:** packages nothing else depends on, each with when it is useful, such as
-  software Vulkan or your desktop's media player.
-- **Worth considering, not installed:** a few extras that fit your GPU or desktop.
+  software Vulkan, your desktop's media player or LLVM's debugger. sysforge can't see whether you
+  use them yourself.
+- **Worth considering, not installed:** a few extras that fit your GPU, desktop or Wi-Fi.
 
 Keep a driver you don't need today if you move the disk between machines or attach an external
 GPU. Add-ons whose packages don't name your desktop can't be found and aren't listed.

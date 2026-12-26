@@ -170,7 +170,7 @@ sysforge/
 ├── config_cmd.py  # `sysforge config` verbs: check, clean, reset (3.5.0-F18) and merge (interactive .sfnew adoption)
 ├── doctor.py  # health-check an installed package's depends + linkage
 ├── env_cmd.py  # `sysforge env` verb
-├── extras_cmd.py  # `sysforge extras [graphics|desktop]` (4.1.0-F7)
+├── extras_cmd.py  # `sysforge extras [STACK]` (4.1.0-F7, 4.1.0-F8)
 ├── fetch.py  # sysforge fetch subcommand
 ├── graphics_cmd.py  # `sysforge graphics list | check | drivers | revert-to-stock` (4.1.0-F2, F3)
 ├── help_cmd.py  # `sysforge help [COMMAND ...]` verb (2.5.0-F2)
@@ -271,7 +271,7 @@ sysforge/
 │   ├── env_chain.py  # snapshot, relay, and diff the runtime env chain sysforge sees
 │   ├── env_persist.py  # plan and apply environment-variable writes to system files
 │   ├── env_vars.py  # every environment variable sysforge reads, in one table (3.5.0-B128)
-│   ├── extras.py  # which installed packages this machine does not need, and which optional ones are useful (4.1.0-F7)
+│   ├── extras.py  # which installed packages this machine does not need, and which optional ones are useful (4.1.0-F7, 4.1.0-F8)
 │   ├── failure.py  # SysForge failure scenario handling
 │   ├── flag_drift.py  # detect profile/flag drift for a recorded package build
 │   ├── fs_provision.py  # one home for sysforge runtime-directory provisioning
@@ -1621,7 +1621,7 @@ A namespace over the installed graphics stack (`4.1.0-F2`, `GRAPHICS_GROUP` in `
 
 ### `extras`
 
-Which installed packages this machine does not need, which optional ones are useful and when, and extras worth adding (`4.1.0-F7`, `ExtrasVerb` in `extras_cmd.py`, Inspect tier, read-only). `extras [graphics|desktop] [--json]`; bare covers both stacks. The rules live in `primitives/extras.py` (§`extras.py`); the verb reads the package data once, renders each `StackExtras` through `ui()` and prints the removal command without running it. It is not a doctor axis: doctor reports faults, and these are choices, so advice must not reach doctor's warning count or verdict (§Scope & Non-Goals). It exits 0 whatever it finds, and 1 only when the local package database cannot be read. `--json` emits kind `extras` (`stacks`: `stack`, `subject`, `not_needed`, `undecided`, `removal` as `{command, size, also_removed, blocked}` or `null`, `optional`, `suggested`, `notes`; each package row is `{name, reason}`).
+Which installed packages this machine does not need, which optional ones are useful and when, and extras worth adding (`4.1.0-F7`, `4.1.0-F8`, `ExtrasVerb` in `extras_cmd.py`, Inspect tier, read-only). `extras [graphics|desktop|toolchain|kernel] [--json]`; bare covers all four stacks. The rules live in `primitives/extras.py` (§`extras.py`); the verb reads the package data once, renders each `StackExtras` through `ui()` and prints the removal command without running it. It is not a doctor axis: doctor reports faults, and these are choices, so advice must not reach doctor's warning count or verdict (§Scope & Non-Goals). It exits 0 whatever it finds, and 1 only when the local package database cannot be read. `--json` emits kind `extras` (`stacks`: `stack`, `subject`, `not_needed`, `undecided`, `removal` as `{command, size, also_removed, blocked}` or `null`, `optional`, `suggested`, `notes`; each package row is `{name, reason}`).
 
 ### `search`
 
@@ -3049,14 +3049,16 @@ Does the installed mesa actually create a context? (3.2.0-F10). `check_egl(*, so
 
 ### `extras.py`
 
-The rules behind `sysforge extras` (`4.1.0-F7`): pure functions over `PackageData` (one pass of the local DB) and `Hardware`, each returning a `StackExtras` with three groups.
+The rules behind `sysforge extras` (`4.1.0-F7`, `4.1.0-F8`): pure functions over `PackageData` (one pass of the local DB) and the facts read for the stack, each returning a `StackExtras` with three groups.
 
-- **Not needed** is only ever a hardware fact. Each Vulkan driver manifest (`usr/share/vulkan/icd.d/<driver>_icd*.json`, never the package name) is ruled out by architecture (`asahi`, `broadcom`, `freedreno`, `panfrost`, `powervr_mesa` on x86_64), by GPU vendor (`radeon`, `intel`, `intel_hasvk`, `nouveau`) or by not being a virtual machine (`virtio`, `gfxstream_vk`, `dzn`, per `systemd-detect-virt`). A package qualifies when all its manifests are ruled out and a Vulkan driver is its only role, so a mesa build that bundles every driver never does. An unknown manifest is never ruled out. With no GPU found, or one of an unknown vendor, nothing is, and `undecided` says why. The GPUs are read live: `hardware_profile.toml` goes stale when a card is swapped.
+- **Not needed** is only ever a fact: the hardware, the config or what is installed. For graphics, each Vulkan driver manifest (`usr/share/vulkan/icd.d/<driver>_icd*.json`, never the package name) is ruled out by architecture (`asahi`, `broadcom`, `freedreno`, `panfrost`, `powervr_mesa` on x86_64), by GPU vendor (`radeon`, `intel`, `intel_hasvk`, `nouveau`) or by not being a virtual machine (`virtio`, `gfxstream_vk`, `dzn`, per `systemd-detect-virt`). A package qualifies when all its manifests are ruled out and a Vulkan driver is its only role, so a mesa build that bundles every driver never does. An unknown manifest is never ruled out. With no GPU found, or one of an unknown vendor, nothing is, and `undecided` says why. The GPUs are read live: `hardware_profile.toml` goes stale when a card is swapped.
 - **Removable is not "required by nothing"**: `steam` depends on `vulkan-driver`, which every driver provides, so it requires all of them. `removable` takes the whole candidate set away and puts back every package a remaining dependency would lose its last provider with, until nothing changes. `plan_removal` then has `pacman -Rsp` confirm the set and reads the freed size and any extra packages `-Rs` takes; a refusal becomes `blocked`, and no command is printed.
 - **Optional** needs a reason and must be removable on its own. For graphics that is software Vulkan, nouveau beside NVIDIA's own driver, and the `GRAPHICS_OPTIONAL` table (official names, matched through `provides` and without `lib32-`). For the desktop it is the running session package's optional dependencies with the packager's own descriptions, the installed members of its repo group outside its dependency closure, and other installed sessions. Graphics packages stay out of the desktop section.
 - **Suggested** is what is not installed: the `GRAPHICS_SUGGESTED` table by GPU vendor, and the session's missing optional dependencies.
+- **Toolchain** (`toolchain_extras`): the `TOOLCHAIN_LEFTOVERS`, which only an LLVM build uses, are not needed when `read_builds_llvm` says none happens here: the toolchain stage does not build it (`enabled`, `compiler`, `pgo`, `skip_build`, `repo_mode`) and `build_state.toml` tracks no source build of it. `wasi-libc` has another use beside `wasi-compiler-rt`, which clang needs to link a WebAssembly program, so it is a leftover only without it. The install reason is not consulted: a build dependency can be marked explicitly installed. When a file can't be read, nothing is ruled out and `undecided` says so. The tools and runtimes in `TOOLCHAIN_OPTIONAL` are only ever optional, since pacman cannot see that someone runs `lldb` by hand.
+- **Kernel** (`kernel_extras`): headers are matched to kernels by release (`usr/lib/modules/<release>/build/Makefile`), never by package name, against the kernels on the disk plus the running one (`read_kernel_facts`), so a kernel installed by hand counts. Headers for a release that is not there are not needed; headers for one that is, with no `usr/src/*/dkms.conf` present, are optional. `scx-scheds` is optional, and its reason says when the running kernel has no `sched_ext`. `wireless-regdb` is suggested with a Wi-Fi device and optional without one.
 
-The desktop is the session file whose `DesktopNames` matches `XDG_CURRENT_DESKTOP`, an exact match before a shared name; without a match every installed session counts as needed, and a note says so. Nothing on the desktop is ever "not needed". An add-on with no metadata link to its desktop is not listed. Both name tables have a row in `tests/test_repo_layout.py`.
+The desktop is the session file whose `DesktopNames` matches `XDG_CURRENT_DESKTOP`, an exact match before a shared name; without a match every installed session counts as needed, and a note says so. Nothing on the desktop is ever "not needed". An add-on with no metadata link to its desktop is not listed. Every name table has a row in `tests/test_repo_layout.py`.
 
 ### `graphics_stack.py`
 

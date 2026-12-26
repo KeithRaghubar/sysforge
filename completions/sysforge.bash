@@ -408,7 +408,7 @@ _sysforge_extras() {
     if [[ $cur == -* ]]; then
         COMPREPLY=( $(compgen -W "--json" -- "$cur") )
     elif [[ -z $subverb ]]; then
-        COMPREPLY=( $(compgen -W "graphics desktop" -- "$cur") )
+        COMPREPLY=( $(compgen -W "graphics desktop toolchain kernel" -- "$cur") )
     fi
 }
 
