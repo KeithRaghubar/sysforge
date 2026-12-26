@@ -394,3 +394,19 @@ def test_private_dir_refuses_a_plain_file(tmp_path):
 
 def test_check_private_dir_passes_a_missing_path(tmp_path):
     fs_provision.check_private_dir(tmp_path / "absent")
+
+
+def test_remove_tree_never_follows_a_link(tmp_path):
+    """4.2.0-B2: the stores are group-writable, so another member can plant one."""
+    kept = tmp_path / "elsewhere" / "kept"
+    kept.parent.mkdir()
+    kept.touch()
+    planted = tmp_path / "store"
+    planted.symlink_to(kept.parent)
+    with pytest.raises(OSError, match="symbolic link"):
+        fs_provision.remove_tree(planted)
+    store = tmp_path / "real"
+    store.mkdir()
+    (store / "link").symlink_to(kept.parent)
+    fs_provision.remove_tree(store)
+    assert kept.exists() and not store.exists()

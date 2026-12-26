@@ -321,15 +321,12 @@ def remove_tree(path: Path | str) -> None:
     A provisioned store sits in a root-owned parent (``/var/cache/sysforge/pgo``),
     so its owner can empty it but not remove the directory itself. An empty
     directory left behind is harmless: :func:`ensure_writable_dir` reuses it and
-    no listing shows it. A file that cannot be deleted raises ``OSError``.
+    no listing shows it. A file that cannot be deleted raises ``OSError``, and
+    so does a symlink in place of ``path``: the store is group-writable, and
+    ``rmtree`` neither follows a link nor resolves a path twice.
     """
-    for root, dirs, files in os.walk(path, topdown=False):
-        for name in files:
-            os.unlink(os.path.join(root, name))
-        for name in dirs:
-            child = os.path.join(root, name)
-            if os.path.islink(child):
-                os.unlink(child)
-    for root, _dirs, _files in os.walk(path, topdown=False):
-        with contextlib.suppress(OSError):
-            os.rmdir(root)
+    def _keep_empty_dir(func, _path, exc):
+        if func is not os.rmdir:
+            raise exc
+
+    shutil.rmtree(path, onexc=_keep_empty_dir)
