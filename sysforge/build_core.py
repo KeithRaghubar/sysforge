@@ -325,6 +325,48 @@ def _dep_failure_reasons(deps, err) -> dict[str, str]:
     return reasons
 
 
+def _review_aur_deps(aur_deps, *, review, review_trusted, state_dir,
+                     refused_out=None, accepted_out=None):
+    """The dependency review gate: the deps still to build, or ``None`` when
+    the user aborted.
+
+    Batched, all-or-nothing (no per-dep skip: dropping a dep breaks its
+    dependent). Mirrors the target gate's modes, including saving the baseline
+    on accept (3.5.0-B8). A dep carries no pkgbase; its clone dir is named for
+    it. A refusal drops the changed deps and everything that needs them,
+    named in ``refused_out``.
+    """
+    buildable = [
+        (d, d.pkgbuild_path.parent) for d in aur_deps
+        if d.source == "aur" and getattr(d, "pkgbuild_path", None) is not None
+    ] if review in (MODE_PROMPT, MODE_ACCEPT) else []
+    if not buildable:
+        return aur_deps
+    if state_dir is None:
+        from sysforge.pipeline.state import resolve_state_dir
+        state_dir, _ = resolve_state_dir(None)
+    bs_deps = BuildState(state_dir)
+    changed: list[str] = []
+    dep_trusted = "aur" in review_trusted
+    decision = review_deps(
+        [(d.name, src, bs_deps.reviewed_commit(src.name, [d.name])) for d, src in buildable],
+        mode=review, trusted=dep_trusted, changed_out=changed,
+    )
+    if decision == DECISION_ABORT:
+        return None
+    if decision == DECISION_REFUSED:
+        affected = _requirer_closure(aur_deps, set(changed))
+        if refused_out is not None:
+            reason = f"needs {', '.join(sorted(changed))}, whose source changed"
+            refused_out.update({name: reason for name in affected})
+        return [d for d in aur_deps if d.name not in affected]
+    if decision == DECISION_ACCEPT:
+        _save_review_baseline(bs_deps, [(src.name, src) for _, src in buildable])
+        if review == MODE_ACCEPT and not dep_trusted and accepted_out is not None:
+            accepted_out.extend(changed)
+    return aur_deps
+
+
 def prepare_deps(
     pkgbuild_paths: list[Path],
     config: dict,
@@ -395,53 +437,12 @@ def prepare_deps(
                 if d.source == "unknown":
                     _log.warn(f"{d.name} is not in the repos, and AUR lookups are "
                               "off ([aur] enabled = false)")
-        # Dependency review gate — batched, all-or-nothing (no per-dep skip:
-        # dropping a dep breaks its dependent). Mirrors the target gate's
-        # modes, including saving the baseline on accept (3.5.0-B8). A dep
-        # carries no pkgbase; its clone dir is named for it.
-        buildable = [
-            d for d in aur_deps
-            if d.source == "aur" and getattr(d, "pkgbuild_path", None) is not None
-        ] if review in (MODE_PROMPT, MODE_ACCEPT) else []
-        if buildable:
-            if state_dir is None:
-                from sysforge.pipeline.state import resolve_state_dir
-                _dep_state_dir, _ = resolve_state_dir(None)
-            else:
-                _dep_state_dir = state_dir
-            bs_deps = BuildState(_dep_state_dir)
-            def _review_row(d):
-                # buildable was filtered to pkgbuild_path is not None above.
-                assert d.pkgbuild_path is not None  # noqa: S101 — buildable filter above guarantees this, not input validation
-                return (
-                    d.name,
-                    d.pkgbuild_path.parent,
-                    bs_deps.reviewed_commit(d.pkgbuild_path.parent.name, [d.name]),
-                )
-
-            changed: list[str] = []
-            dep_trusted = "aur" in review_trusted
-            decision = review_deps(
-                [_review_row(d) for d in buildable],
-                mode=review, trusted=dep_trusted, changed_out=changed,
-            )
-            if decision == DECISION_ABORT:
-                return False
-            if decision == DECISION_REFUSED:
-                affected = _requirer_closure(aur_deps, set(changed))
-                aur_deps = [d for d in aur_deps if d.name not in affected]
-                if refused_out is not None:
-                    reason = f"needs {', '.join(sorted(changed))}, whose source changed"
-                    refused_out.update({name: reason for name in affected})
-            elif decision == DECISION_ACCEPT:
-                _save_review_baseline(
-                    bs_deps,
-                    [(d.pkgbuild_path.parent.name, d.pkgbuild_path.parent)
-                     for d in buildable if d.pkgbuild_path is not None],
-                )
-                if (review == MODE_ACCEPT and not dep_trusted
-                        and accepted_out is not None):
-                    accepted_out.extend(changed)
+        kept_deps = _review_aur_deps(
+            aur_deps, review=review, review_trusted=review_trusted, state_dir=state_dir,
+            refused_out=refused_out, accepted_out=accepted_out)
+        if kept_deps is None:
+            return False
+        aur_deps = kept_deps
         if aur_deps:
             try:
                 built_dep_names = build_resolved_deps(
@@ -1042,6 +1043,99 @@ def _report_tally(tick, outcome: BuildOutcome) -> None:
     tick.tally(len(set(outcome.built_pkgs)), len(set(outcome.failed_pkgs)))
 
 
+def _review_gate(targets, bs_review: BuildState, *, review, review_trusted,
+                 state_dir, outcome: BuildOutcome) -> list:
+    """The target review gate: the targets still to build. Skips, refusals and
+    unreviewed accepts land in *outcome*; an abort sets ``outcome.aborted``
+    and returns nothing to build."""
+    kept = []
+    for t in targets:
+        reviewed = bs_review.reviewed_commit(
+            t.pkgbase, getattr(t, "pkgnames", None) or [])
+        pkgbuild_dir = Path(t.pkgbuild_path).parent
+        trusted = (getattr(t, "source", None) or "aur") in review_trusted
+        decision = review_target(
+            t.pkgbase, pkgbuild_dir, reviewed, mode=review, trusted=trusted,
+        )
+        if decision == DECISION_ABORT:
+            _log.ui(
+                "[SYSFORGE] Aborted at PKGBUILD review: "
+                "nothing was built or installed."
+            )
+            outcome.aborted = True
+            return []
+        if decision == DECISION_SKIP:
+            _log.ui(f"[SYSFORGE] {t.pkgbase}: skipped at PKGBUILD review")
+            outcome.review_skipped.append(t.pkgbase)
+            continue
+        if decision == DECISION_REFUSED:
+            outcome.review_refused[t.pkgbase] = (
+                change_summary(pkgbuild_dir, reviewed) or "unreviewed source change")
+            _record_review_refusal(state_dir, t.pkgbase, outcome.review_refused[t.pkgbase])
+            continue
+        if decision == DECISION_ACCEPT:
+            # Saved now, not after the build (3.5.0-B8): accepting is the
+            # consent, and a later abort or failed build doesn't undo it.
+            _save_review_baseline(bs_review, [(t.pkgbase, pkgbuild_dir)])
+            if review == MODE_ACCEPT and not trusted:
+                outcome.review_accepted.append(t.pkgbase)
+        kept.append(t)  # accept | clean | no_git
+    return kept
+
+
+def _drop_refused(targets, dep_refused: dict[str, str], state_dir,
+                  outcome: BuildOutcome) -> list:
+    """A refused dependency refuses every target that needs it (3.0.0-F3)."""
+    still = []
+    for t in targets:
+        hit = {t.pkgbase, *(getattr(t, "pkgnames", None) or [])} & dep_refused.keys()
+        if hit:
+            outcome.review_refused[t.pkgbase] = dep_refused[sorted(hit)[0]]
+            _record_review_refusal(state_dir, t.pkgbase, outcome.review_refused[t.pkgbase])
+        else:
+            still.append(t)
+    return still
+
+
+def review_before_build(targets, *, config, state_dir, review,
+                        review_trusted=frozenset()) -> tuple[list, BuildOutcome]:
+    """Ask every review question *targets* and their AUR dependencies raise,
+    and build nothing (4.1.0-F9): the targets to build, and an outcome holding
+    only the review results.
+
+    ``update`` calls this before its system upgrade. An accept saves the
+    baseline, so :func:`build_and_install`'s own gate passes these sources
+    without asking and still stops at any it has not seen: the gate is never
+    turned off for having run here. Dependencies that cannot be resolved now
+    are left to that gate.
+    """
+    outcome = BuildOutcome()
+    if review not in (MODE_PROMPT, MODE_ACCEPT) or not targets:
+        return list(targets), outcome
+    kept = _review_gate(targets, BuildState(state_dir), review=review,
+                        review_trusted=review_trusted, state_dir=state_dir, outcome=outcome)
+    if not kept:
+        return [], outcome
+    from sysforge.primitives.aur_resolve import resolve_aur_deps_batch
+    building = {t.pkgbase for t in kept}
+    try:
+        deps = [d for d in resolve_aur_deps_batch(
+                    [t.pkgbuild_path for t in kept if t.pkgbuild_path], config, fetch=True)
+                if d.name not in building]
+    except RuntimeError as e:
+        _log.info(f"AUR dependencies not reviewed yet, resolution failed: {e}")
+        return kept, outcome
+    refused: dict[str, str] = {}
+    if _review_aur_deps(deps, review=review, review_trusted=review_trusted,
+                        state_dir=state_dir, refused_out=refused,
+                        accepted_out=outcome.review_accepted) is None:
+        _log.ui("[SYSFORGE] Aborted at dependency PKGBUILD review: "
+                "nothing was built or installed.")
+        outcome.aborted = True
+        return [], outcome
+    return _drop_refused(kept, refused, state_dir, outcome), outcome
+
+
 @_holds_build_credentials
 def build_and_install(
     targets,
@@ -1172,39 +1266,9 @@ def build_and_install(
         else:
             _review_state_dir = state_dir
         bs_review = BuildState(_review_state_dir)
-        kept = []
-        for t in targets:
-            reviewed = bs_review.reviewed_commit(
-                t.pkgbase, getattr(t, "pkgnames", None) or [])
-            pkgbuild_dir = Path(t.pkgbuild_path).parent
-            trusted = (getattr(t, "source", None) or "aur") in review_trusted
-            decision = review_target(
-                t.pkgbase, pkgbuild_dir, reviewed, mode=review, trusted=trusted,
-            )
-            if decision == DECISION_ABORT:
-                _log.ui(
-                    "[SYSFORGE] Aborted at PKGBUILD review: "
-                    "nothing was built or installed."
-                )
-                outcome.aborted = True
-                return outcome
-            if decision == DECISION_SKIP:
-                _log.ui(f"[SYSFORGE] {t.pkgbase}: skipped at PKGBUILD review")
-                outcome.review_skipped.append(t.pkgbase)
-                continue
-            if decision == DECISION_REFUSED:
-                outcome.review_refused[t.pkgbase] = (
-                    change_summary(pkgbuild_dir, reviewed) or "unreviewed source change")
-                _record_review_refusal(state_dir, t.pkgbase, outcome.review_refused[t.pkgbase])
-                continue
-            if decision == DECISION_ACCEPT:
-                # Saved now, not after the build (3.5.0-B8): accepting is the
-                # consent, and a later abort or failed build doesn't undo it.
-                _save_review_baseline(bs_review, [(t.pkgbase, pkgbuild_dir)])
-                if review == MODE_ACCEPT and not trusted:
-                    outcome.review_accepted.append(t.pkgbase)
-            kept.append(t)  # accept | clean | no_git
-        targets = kept
+        targets = _review_gate(
+            targets, bs_review, review=review, review_trusted=review_trusted,
+            state_dir=state_dir, outcome=outcome)
         if not targets:
             return outcome
 
@@ -1287,15 +1351,12 @@ def build_and_install(
         # A refused dependency refuses every target that needs it (3.0.0-F3),
         # and one that failed to build fails them (4.0.1-B13); the rest of the
         # batch still builds.
+        targets = _drop_refused(targets, dep_refused, state_dir, outcome)
         still = []
         for t in targets:
             names = {t.pkgbase, *(getattr(t, "pkgnames", None) or [])}
-            hit = names & dep_refused.keys()
             failed_hit = names & dep_failed.keys()
-            if hit:
-                outcome.review_refused[t.pkgbase] = dep_refused[sorted(hit)[0]]
-                _record_review_refusal(state_dir, t.pkgbase, outcome.review_refused[t.pkgbase])
-            elif failed_hit:
+            if failed_hit:
                 why = dep_failed[sorted(failed_hit)[0]]
                 _log.error(f"{t.pkgbase}: skipped: {why}")
                 outcome.dep_failed[t.pkgbase] = why

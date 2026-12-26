@@ -1554,6 +1554,44 @@ def sysupgrade_preview(timeout: float = 120.0) -> list[str] | None:
     return [ln.strip() for ln in up.stdout.splitlines() if _PKGNAME_RE.fullmatch(ln.strip())]
 
 
+def sysupgrade_file_lists(timeout: float = 180.0) -> dict[str, list[str]] | None:
+    """``{pkgname: paths}`` for the packages ``pacman -Syu`` would install,
+    from the repos' files DBs (4.1.0-F9): what each will own once upgraded.
+
+    Uses the side DB :func:`sysupgrade_preview` has just refreshed, and
+    refreshes its files DBs there too (tens of MiB when they changed), so
+    neither live DB is touched. Paths are as :func:`get_all_package_files`
+    returns them. ``None`` when the lists could not be read.
+    """
+    side = ["--dbpath", str(_sysupgrade_preview_db()), "--logfile", "/dev/null"]
+    try:
+        up = run.capture(["pacman", "-Sup", *side, "--print-format", "%r/%n"], timeout=timeout)
+        if up is None or up.returncode != 0:
+            return None
+        targets = [t for t in map(str.strip, up.stdout.splitlines())
+                   if t.count("/") == 1 and all(map(_PKGNAME_RE.fullmatch, t.split("/")))]
+        if not targets:
+            return {}
+        fy = run.capture(["fakeroot", "--", "pacman", "-Fy", "--disable-sandbox-filesystem",
+                          *side], timeout=timeout)
+        if fy is None or fy.returncode != 0:
+            _log.debug(f"sysupgrade file lists: refresh failed: {fy and fy.stderr.strip()}")
+            return None
+        fl = run.capture(["pacman", "-Fl", *side, *targets], timeout=timeout)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        _log.debug(f"sysupgrade file lists: {e}")
+        return None
+    if fl is None or fl.returncode != 0:
+        _log.debug(f"sysupgrade file lists: {fl and fl.stderr.strip()}")
+        return None
+    out: dict[str, list[str]] = {}
+    for line in fl.stdout.splitlines():
+        name, _, path = line.partition(" ")
+        if path and not path.endswith("/"):
+            out.setdefault(name, []).append(path)
+    return out
+
+
 def checkupdates_map(timeout: float = 60.0) -> dict[str, str] | None:
     """Run ``checkupdates`` once and return ``{pkgname: new_version}``.
 

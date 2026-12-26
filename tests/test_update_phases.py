@@ -15,7 +15,9 @@ from pathlib import Path
 import pytest
 
 from sysforge import update
+from sysforge.primitives import install_reconcile, linkage
 from sysforge.primitives.build_state import BuildState
+from sysforge.primitives.linkage import LibChange
 from sysforge.update import UpdateRun
 from sysforge.update_result import _UpdateResult
 
@@ -35,10 +37,10 @@ def _result(pkgbase, action="UP_TO_DATE", path=Path("/x/PKGBUILD")):
 
 def test_body_is_the_ordered_phase_list():
     assert [p.__name__ for p in update._PHASES] == [
-        "_phase_init", "_phase_sysupgrade", "_phase_assemble", "_phase_llvm_preflight",
+        "_phase_init", "_phase_sysupgrade_preview", "_phase_assemble", "_phase_llvm_preflight",
         "_phase_source_sync", "_phase_version_check", "_phase_summary",
-        "_phase_toolchain_drift", "_phase_flag_drift", "_phase_plan", "_phase_confirm",
-        "_phase_build",
+        "_phase_toolchain_drift", "_phase_flag_drift", "_phase_plan", "_phase_review",
+        "_phase_confirm", "_phase_sysupgrade", "_phase_recheck", "_phase_build",
         "_phase_install_and_report",
     ]
 
@@ -188,10 +190,12 @@ def test_confirm_skipped_for_an_empty_plan(tmp_path, monkeypatch):
     assert update._phase_confirm(run) is None
 
 
-def test_confirm_runs_before_the_build_phase():
+def test_every_question_comes_before_the_first_change():
+    """4.1.0-F9: review, then confirm, then the system upgrade, then builds."""
     names = [p.__name__ for p in update._PHASES]
-    assert names.index("_phase_confirm") == names.index("_phase_plan") + 1
-    assert names.index("_phase_confirm") + 1 == names.index("_phase_build")
+    order = ["_phase_plan", "_phase_review", "_phase_confirm", "_phase_sysupgrade",
+             "_phase_recheck", "_phase_build"]
+    assert [n for n in names if n in order] == order
 
 
 def test_source_sync_phase_picks_up_rpc_versions_recorded_this_run(tmp_path, monkeypatch):
@@ -262,3 +266,65 @@ def test_toolchain_drift_phase_skips_a_repo_compiler_sandbox_build(
     run.results = [_result("foo-git")]
     update._phase_toolchain_drift(run)
     assert bool(run.drifted) is drifts
+
+
+# --- the library forecast (4.1.0-F9) ------------------------------------------
+
+_CHANGE = LibChange("libfoo.so", "3", "4")
+
+
+def test_forecast_rebuild_is_planned_and_names_the_library(tmp_path):
+    run = _run(tmp_path)
+    run.results = [_result("foo"), _result("bar")]
+    run.lib_changes = {"foo": [_CHANGE]}
+    assert update._phase_plan(run) is None
+    assert [r.pkgbase for r in run.to_build] == ["foo"]
+    text = "\n".join(update.update_plan.render_plan(run.plan))
+    assert update.FORECAST_REASON in text and "libfoo.so 3" in text
+
+
+def test_forecast_rebuilds_a_vcs_package_without_devel(tmp_path):
+    """4.1.0-B15: its verdict is DEVEL, with no PKGBUILD path."""
+    (tmp_path / "PKGBUILD").write_text("")
+    run = _run(tmp_path)
+    run.results = [_result("foo-git", action="DEVEL", path=None)]
+    run.pkgbase_entry = {"foo-git": {"pkgbuild_dir": str(tmp_path)}}
+    run.lib_changes = {"foo-git": [_CHANGE]}
+    update._phase_plan(run)
+    assert [r.pkgbuild_path for r in run.to_build] == [tmp_path / "PKGBUILD"]
+
+
+@pytest.mark.parametrize("broken, built", [({"foo-git": []}, ["foo-git"]), ({}, [])])
+def test_a_forecast_is_checked_after_the_upgrade(tmp_path, monkeypatch, broken, built):
+    monkeypatch.setattr(linkage, "broken_packages", lambda names: broken)
+    run = _run(tmp_path)
+    r = _result("foo-git", action="NEEDS_REBUILD")
+    run.results = run.to_build = [r]
+    run.promoted = {"foo-git": update.FORECAST_REASON}
+    run.forecast_bases = {"foo-git": "DEVEL"}
+    update._phase_recheck(run)
+    assert [x.pkgbase for x in run.to_build] == built
+    assert r.action == ("NEEDS_REBUILD" if built else "DEVEL")
+
+
+def test_recheck_does_not_bring_back_a_skipped_package(tmp_path):
+    run = _run(tmp_path)
+    run.results = [_result("foo", action="NEEDS_REBUILD")]
+    run.to_build = []
+    run.early_review.review_skipped = ["foo"]
+    update._phase_recheck(run)
+    assert run.to_build == []
+
+
+def test_declining_keeps_the_linkage_flag(tmp_path, monkeypatch):
+    """The pass before the confirmation reads the sentinel and leaves it."""
+    (install_reconcile.SENTINEL_DIR).mkdir(parents=True, exist_ok=True)
+    flag = install_reconcile.SENTINEL_DIR / "linkage"
+    flag.write_text("2026-12-20T22:12:54Z\nfoo\n")
+    monkeypatch.setattr(linkage, "broken_packages", lambda names: {"foo": []})
+    run = _run(tmp_path)
+    run.results = [_result("foo")]
+    update._phase_plan(run)
+    assert [r.pkgbase for r in run.to_build] == ["foo"] and flag.exists()
+    update._phase_recheck(run)
+    assert [r.pkgbase for r in run.to_build] == ["foo"] and not flag.exists()

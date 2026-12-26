@@ -3665,8 +3665,7 @@ def test_early_sysupgrade_feeds_the_report_and_the_smoke_check(
 
 
 def test_early_sysupgrade_asks_first_at_a_terminal(update_scenario, monkeypatch, capsys):
-    """It now runs before the plan is shown, so it asks on its own; declining
-    changes nothing."""
+    """The plan's confirmation covers it (4.1.0-F9); declining changes nothing."""
     from sysforge import update
     kw = _outdated_scenario(update_scenario)
     update_scenario.fake_sync()
@@ -3687,10 +3686,110 @@ def test_early_sysupgrade_under_interactive_hands_pacman_its_prompts(update_scen
     assert "--noconfirm" not in _syu_command(update_scenario)
 
 
-def test_dry_run_previews_nothing_and_plans_the_upgrade_first(update_scenario, capsys):
+def test_dry_run_plans_the_upgrade_first_and_runs_nothing(update_scenario, capsys):
     kw = _up_to_date_scenario(update_scenario)
     update_scenario.fake_sync()
     update_scenario.set_preview(["firefox"])
     update_scenario.run(_make_args(offline=False, sysupgrade=True, dry_run=True), **kw)
     assert not _syu_fired(update_scenario)
     assert "before the builds" in "".join(capsys.readouterr())
+
+
+# ---------------------------------------------------------------------------
+# 4.1.0-F9: every question comes before the system upgrade
+# ---------------------------------------------------------------------------
+
+def _review_spy(scenario, monkeypatch, decide):
+    """Fake the gate's decision; log (pkgbase, whether -Syu had run)."""
+    asked = []
+
+    def review(pkgbase, *a, **k):
+        asked.append((pkgbase, _syu_fired(scenario)))
+        return decide(pkgbase)
+
+    monkeypatch.setattr("sysforge.build_core.review_target", review)
+    return asked
+
+
+def test_review_runs_before_the_system_upgrade(update_scenario, monkeypatch):
+    from sysforge.primitives.pkgbuild_review import DECISION_ACCEPT
+    kw = _outdated_scenario(update_scenario)
+    update_scenario.fake_sync()
+    update_scenario.set_preview(["firefox"])
+    asked = _review_spy(update_scenario, monkeypatch, lambda pb: DECISION_ACCEPT)
+    update_scenario.run(_make_args(offline=False, sysupgrade=True, yes=True), **kw)
+    assert asked[0] == ("htop", False)
+    # The engine's own gate still runs: that is what catches a late addition.
+    assert asked[1:] == [("htop", True)]
+    assert _syu_fired(update_scenario) and len(update_scenario.builds) == 1
+
+
+def test_abort_at_review_upgrades_nothing(update_scenario, monkeypatch):
+    from sysforge.primitives.pkgbuild_review import DECISION_ABORT
+    kw = _outdated_scenario(update_scenario)
+    update_scenario.fake_sync()
+    update_scenario.set_preview(["firefox"])
+    _review_spy(update_scenario, monkeypatch, lambda pb: DECISION_ABORT)
+    update_scenario.run(_make_args(offline=False, sysupgrade=True, yes=True), **kw)
+    assert not _syu_fired(update_scenario) and not update_scenario.builds
+
+
+def test_a_skipped_package_is_not_asked_about_again(update_scenario, monkeypatch):
+    from sysforge.primitives.pkgbuild_review import DECISION_SKIP
+    kw = _outdated_scenario(update_scenario)
+    update_scenario.fake_sync()
+    update_scenario.set_preview(["firefox"])
+    asked = _review_spy(update_scenario, monkeypatch, lambda pb: DECISION_SKIP)
+    update_scenario.run(_make_args(offline=False, sysupgrade=True, yes=True), **kw)
+    assert asked == [("htop", False)]
+    assert _syu_fired(update_scenario) and not update_scenario.builds
+
+
+def test_a_rebuild_the_upgrade_adds_is_still_reviewed(update_scenario, monkeypatch):
+    """The forecast missed it: its source is asked about late, never built
+    unreviewed and never dropped."""
+    from sysforge.primitives import install_reconcile, linkage
+    from sysforge.primitives.pkgbuild_review import DECISION_ACCEPT
+    kw = _up_to_date_scenario(update_scenario)
+    update_scenario.fake_sync()
+    update_scenario.set_preview(["firefox"])
+    monkeypatch.setattr(install_reconcile, "linkage_targets",
+                        lambda *a: {"htop"} if _syu_fired(update_scenario) else set())
+    monkeypatch.setattr(linkage, "broken_packages", lambda names: {"htop": []})
+    asked = _review_spy(update_scenario, monkeypatch, lambda pb: DECISION_ACCEPT)
+    update_scenario.run(_make_args(offline=False, sysupgrade=True, yes=True), **kw)
+    assert asked == [("htop", True)]
+    assert len(update_scenario.builds) == 1
+
+
+def test_an_upgrade_that_changed_during_review_is_checked_again(update_scenario, monkeypatch):
+    """By the time the diffs are read, the transaction would take the stock
+    build of a sysforge package: it waits for the end."""
+    from sysforge.primitives.pkgbuild_review import DECISION_ACCEPT
+    kw = _outdated_scenario(update_scenario)
+    update_scenario.fake_sync()
+    update_scenario.set_preview(["firefox"])
+
+    def decide(pb):
+        update_scenario.set_preview(["firefox", "mesa"], sf_build={"mesa"})
+        return DECISION_ACCEPT
+
+    _review_spy(update_scenario, monkeypatch, decide)
+    during = []
+    update_scenario.on_build("htop", lambda: during.append(_syu_fired(update_scenario)))
+    update_scenario.run(_make_args(offline=False, sysupgrade=True, yes=True), **kw)
+    assert during == [False] and _syu_fired(update_scenario)
+
+
+def test_an_early_accept_survives_the_upgrade_s_state_save(update_scenario, monkeypatch):
+    """The baseline is written through another handle; the re-read after the
+    upgrade must not save an older copy over it."""
+    from sysforge.primitives.build_state import BuildState
+    from sysforge.primitives.pkgbuild_review import DECISION_ACCEPT
+    kw = _outdated_scenario(update_scenario)
+    update_scenario.fake_sync()
+    update_scenario.set_preview(["firefox"])
+    _review_spy(update_scenario, monkeypatch, lambda pb: DECISION_ACCEPT)
+    monkeypatch.setattr("sysforge.build_core.head_commit", lambda d: "abc123")
+    update_scenario.run(_make_args(offline=False, sysupgrade=True, yes=True), **kw)
+    assert BuildState(update_scenario.state_dir).reviewed_commit("htop", ["htop"]) == "abc123"

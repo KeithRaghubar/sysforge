@@ -45,7 +45,7 @@ sysforge build neovim-git -si
 sysforge update
 sysforge update --devel       # VCS packages too
 sysforge update --dry-run     # preview only
-sysforge update --sysupgrade  # run `pacman -Syu` first, then rebuild
+sysforge update --sysupgrade  # run `pacman -Syu` before the rebuilds
 ```
 
 Before step 1, [What SysForge touches](what-sysforge-touches.md) lists every file it writes,
@@ -114,8 +114,12 @@ At a terminal that also shows you each refused change to review. Nothing else is
 each entry clears as its package builds. With nothing recorded it does nothing. This is the
 usual follow-up to an unattended `update`.
 
-At a terminal, `update` first prints its plan (what it will rebuild and why, what it will
-upgrade, and the protections in force) and asks `Proceed? [Y/n]`. `--yes`, or
+At a terminal, `update` asks its questions before it changes anything. It shows each changed
+source for review, then prints its plan (what it will rebuild and why, the libraries each
+rebuild links that the system upgrade changes, what it will upgrade, and the protections in
+force) and asks `Proceed? [Y/n]`. One question can come later: when the system upgrade turns out
+to need a rebuild the plan didn't foresee, and you haven't reviewed that package's source, it
+asks before building it. `--yes`, or
 `confirm_plan = false` in `packages.toml`, skips the question. `sysforge setup` asks about
 these choices (confirmation, review, AUR, build sandbox) and saves the ones you change.
 
