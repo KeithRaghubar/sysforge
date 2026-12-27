@@ -121,10 +121,13 @@ def test_without_a_public_key_the_vm_boots_as_before(cell, key, said):
 
 
 def test_vm_key_never_replaces_a_key(tmp_path):
-    def vm_key():
-        subprocess.run(["make", "-s", "vm-key", f"VM_DIR={tmp_path}"],
-                       cwd=VM.parent.parent, check=True, capture_output=True)
-        return (tmp_path / "key").read_bytes()
-    first = vm_key()
-    assert (tmp_path / "key").stat().st_mode & 0o777 == 0o600
-    assert vm_key() == first
+    """ssh-keygen is stubbed: CI has no openssh."""
+    stub = tmp_path / "bin" / "ssh-keygen"
+    stub.parent.mkdir()
+    stub.write_text('#!/bin/sh\nwhile [ "$1" != -f ]; do shift; done\necho made >>"$2"\n')
+    stub.chmod(0o755)
+    env = {**os.environ, "PATH": f"{stub.parent}:{os.environ['PATH']}"}
+    for _ in range(2):
+        subprocess.run(["make", "-s", "vm-key", f"VM_DIR={tmp_path}/vm"],
+                       cwd=VM.parent.parent, env=env, check=True, capture_output=True)
+    assert (tmp_path / "vm" / "key").read_text() == "made\n"
