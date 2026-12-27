@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""extras_cmd.py — ``sysforge extras [graphics|desktop]`` (4.1.0-F7).
+"""extras_cmd.py — ``sysforge extras [STACK]`` (4.1.0-F7, 4.1.0-F8).
 
 Prints what ``primitives/extras.py`` works out: the packages this machine does
 not need with the command that removes them, the optional ones installed and
@@ -23,7 +23,7 @@ from sysforge.verbs.base import ExecResult, PreCheckResult, Verb
 
 _log = log.get_logger("EXTRAS")
 
-STACKS = ("graphics", "desktop")
+STACKS = ("graphics", "desktop", "toolchain", "kernel")
 
 
 def _removal_argv(removal: Removal) -> list[str]:
@@ -37,10 +37,14 @@ def _collect(stacks: tuple[str, ...], data: extras.PackageData,
     for stack in stacks:
         if stack == "graphics":
             found = extras.graphics_extras(data, extras.read_hardware())
-        else:
+        elif stack == "desktop":
             found = extras.desktop_extras(
                 data, current=os.environ.get("XDG_CURRENT_DESKTOP", ""),
                 groups=extras.read_sync_groups())
+        elif stack == "toolchain":
+            found = extras.toolchain_extras(data, builds_llvm=extras.read_builds_llvm())
+        else:
+            found = extras.kernel_extras(data, extras.read_kernel_facts())
         removal = (extras.plan_removal([a.name for a in found.not_needed])
                    if found.not_needed else None)
         out.append((found, removal))
@@ -126,8 +130,10 @@ class ExtrasVerb(Verb):
                  "Changes nothing.")
         p.add_argument("stack", nargs="?", choices=STACKS, metavar="STACK",
             help="Report on one stack only: graphics (drivers, layers and tools, "
-                 "against the GPUs found) or desktop (the extras of the desktop in "
-                 "use). Default: both.")
+                 "against the GPUs found), desktop (the extras of the desktop in "
+                 "use), toolchain (LLVM's tools and runtimes, and what building "
+                 "LLVM left behind) or kernel (headers, schedulers and Wi-Fi "
+                 "rules, against the kernels installed). Default: all of them.")
         p.add_argument("--json", action="store_true", dest="json",
             help="Print one JSON document (schema 1) on stdout instead of the "
                  "report: each stack's groups with a reason per package, and the "

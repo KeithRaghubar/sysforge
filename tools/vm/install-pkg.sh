@@ -12,7 +12,7 @@ VM_PORT=10022
 # non-default usernames / ISO runs. Override with VM_USER=<name> if needed.
 VM_USER="${VM_USER:-root}"
 VM_HOST=localhost
-KNOWN_HOSTS="${HOME}/.local/share/sysforge-vm/known_hosts"
+KNOWN_HOSTS="${SYSFORGE_VM_DIR:-${HOME}/.local/share/sysforge-vm}/known_hosts"
 
 usage() {
     cat >&2 <<EOF
@@ -72,6 +72,7 @@ SSH_OPTS=(
     -o "StrictHostKeyChecking=accept-new"
     -o "ConnectTimeout=5"
 )
+[[ -n ${VM_SSH_KEY:-} ]] && SSH_OPTS+=(-i "$VM_SSH_KEY" -o IdentitiesOnly=yes)
 
 # Evict any stale host key for this port before connecting. The VM is ephemeral
 # and regenerates its SSH host keys on every fresh install, so a known_hosts

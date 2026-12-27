@@ -163,6 +163,40 @@ def _split_members(pkgbuild_path: Path) -> list[str]:
     return [members] if isinstance(members, str) else list(members)
 
 
+def builds_clang(pgo_map: dict[str, Path]) -> bool:
+    """Whether a pgo PKGBUILD builds clang, so Pass 1 is what stages it."""
+    return any("clang" in _split_members(p) for p in dict.fromkeys(pgo_map.values()))
+
+
+def assert_clang_is_staged(pgo_map: dict[str, Path]) -> None:
+    """Refuse, before Pass 1, a config that builds clang without listing it.
+
+    Only listed packages are staged, so Pass 3 would find no clang to train
+    (4.0.0-B20).
+    """
+    if builds_clang(pgo_map) and "clang" not in pgo_map:
+        raise RuntimeError(
+            "[TOOLCHAIN] the llvm PKGBUILD builds clang, but toolchain.toml's [packages] "
+            "does not list it, so the PGO build would have no compiler to train the "
+            "profile with. Add \"clang\" to [packages] pgo."
+        )
+
+
+def assert_stage1_has_clang(pgo_map: dict[str, Path], staging1: Path) -> None:
+    """Fail when Pass 1 built clang but ``staging1`` has none (4.0.0-B20).
+
+    Training with ``/usr/bin/clang`` instead would load stage1's instrumented
+    libraries into a different compiler and profile the wrong one.
+    """
+    clang = staging1 / "usr/bin/clang"
+    if builds_clang(pgo_map) and not clang.exists():
+        raise RuntimeError(
+            f"[TOOLCHAIN] Pass 1 built clang, but {clang} is missing, so there is no "
+            "compiler to train the profile with. The live /usr was not changed. "
+            "Check Pass 1's log for the clang package, then run `sysforge run toolchain` again."
+        )
+
+
 def assert_staging_has_llvm_cmake(staging: Path) -> None:
     """Fail fast when ``staging`` lacks ``usr/lib/cmake/llvm/LLVMConfig.cmake``.
 

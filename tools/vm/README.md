@@ -33,20 +33,29 @@ Nothing in this directory is committed — it holds large binary files.
 ~/.local/share/sysforge-vm/
     arch-sysforge.qcow2    # disk image (created by make vm-image)
     OVMF_VARS.4m.qcow2     # per-VM EFI vars (qcow2 for savevm support; created on first boot)
-    *.iso                  # installer ISO (you provide this; any filename)
+    *.iso                  # installer ISO (make vm-fetch-iso, or your own; any filename)
+    .fetched-isos          # which of them make vm-fetch-iso downloaded
+    key, key.pub           # the SSH key make vm-key created
+    *.cell                 # the CPU and disk bus the VM, and each snapshot, ran with
     known_hosts            # VM-local SSH known hosts (avoids ~/.ssh/known_hosts pollution)
     qemu-monitor.sock      # QEMU monitor socket (created at runtime)
 ```
 
 ## First-time setup
 
-### 1. Place an installer ISO
+### 1. Fetch an installer ISO
 
-Download the latest Arch ISO and drop it in the VM directory — the filename does
-not matter:
+```bash
+make vm-fetch-iso
 ```
-~/.local/share/sysforge-vm/
-```
+
+Downloads the current Arch release into the VM directory, and keeps it only if it
+matches the mirror's checksum and is signed by a key pacman trusts. Run it again
+for a newer release: it replaces the ISO it fetched before, or says that one is
+current. `VM_ISO_MIRROR=<url>` names another mirror. It never deletes an ISO you
+put there yourself; with one in the directory it stops and names it.
+
+Or drop an ISO in the VM directory by hand. The filename does not matter.
 
 `make vm-iso` uses the single `*.iso` it finds there. If the directory holds more
 than one, name the one to boot:
@@ -285,6 +294,70 @@ non-zero with an actionable hint if a prerequisite is missing:
 - No built `.pkg.tar.zst` found → suggests `make vm-pkg-<flavor>`
 
 Run them directly if you need flags the Make targets don't expose.
+
+
+## Logging in without a password
+
+```bash
+make vm-key
+```
+
+This creates an SSH key for the VM only, in the VM directory. From the next boot on, every target
+that logs in uses it: `vm-ssh`, `vm-install-*`, `vm-smoke`, `vm-e2e` and `vm-matrix`. `boot.sh`
+passes the public half to the guest as a systemd credential (`ssh.authorized_keys.root`), so there
+is nothing to install in the VM. `VM_SSH_KEY=<file>` names another key, with its `.pub` beside it.
+
+It still asks for a password when:
+
+- the VM was already running, or a snapshot restored with `vm-loadvm` was saved before the key
+  existed. Boot normally and save the snapshot again;
+- the VM's root already has an `authorized_keys`, which systemd leaves alone. Add `key.pub` to it;
+- you log in as another user (`VM_USER=`, `vm-ssh-builder`).
+
+Building the package in the chroot still asks for your own sudo password.
+
+## Other CPUs and disks
+
+By default the VM has the host's CPU and a virtio disk. `VM_CPU_MODEL` and
+`VM_DISK_BUS` change that for any boot target:
+
+```bash
+make vm-snapshot VM_CPU_MODEL=EPYC-Rome VM_DISK_BUS=nvme
+```
+
+`VM_DISK_BUS` is `virtio`, `nvme`, `sata` or `emmc`. `VM_CPU_MODEL` is one of:
+
+- **A model this host can run**, from `qemu-system-x86_64 -cpu help`. One that needs a
+  feature the host lacks is refused, with the feature named; `EPYC-Milan,pcid=off` turns
+  one off.
+- **The host under another identity:** `host,family=25,model=97` reports a Zen 4, which is
+  what hardware detection reads, without needing its instructions.
+- **Another vendor's model**, such as `Skylake-Client` on an AMD host. KVM would report the
+  host's vendor, so it runs emulated: slow, but enough for detection and the smoke checks.
+
+A snapshot restores only with the CPU and disk it was saved with, so `make vm-loadvm`
+refuses any other.
+
+```bash
+make vm-matrix               # every combination in tools/vm/matrix.sh
+make vm-matrix CELL=zen2-nvme
+```
+
+`vm-matrix` builds the package, then boots the VM once per combination, discarding what
+each boot writes. In each it checks that `sysforge run hardware` records the CPU and
+storage the VM was given, and that `make vm-smoke` passes. It boots and stops the VM
+itself, so stop a running one first. Run `make vm-key` once before it, or each combination asks
+for the VM's root password several times. A failed one is listed with the step it failed at.
+This proves detection and the
+kernel options it picks, not that a kernel tuned for that CPU runs well.
+
+eMMC needs its driver in the VM's initramfs, which the installer leaves out. Add it once,
+from `make vm-boot` (not `vm-snapshot`):
+
+```bash
+echo 'MODULES+=(sdhci_pci mmc_block nvme ahci)' >/etc/mkinitcpio.conf.d/vm-disk-bus.conf
+mkinitcpio -P
+```
 
 ## Regular use
 

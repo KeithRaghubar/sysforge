@@ -578,7 +578,7 @@ _sysforge_graphics_revert_to_stock() {
 _sysforge_extras() {
   _arguments \
     '--json[print one JSON document on stdout instead of the report]' \
-    '1:stack:(graphics desktop)'
+    '1:stack:(graphics desktop toolchain kernel)'
 }
 
 _sysforge_bench() {

@@ -33,7 +33,9 @@ flavor and the stable↔git `conflicts=()` swap). Both runtime tiers install a g
 package and so depend on `make vm-pkg-stable` / `vm-pkg-all` first. They are deliberately outside
 the gates — they need a booted VM or a working podman and network, neither of which can be a hard
 prerequisite of a lint run — but a minor or major release that skips them is untested against a
-real install. See `tools/vm/README.md` and `tools/container/README.md`.
+real install. `make vm-matrix` (`4.0.1-DEV5`) boots the VM as other machines, one CPU model and disk
+bus at a time (`tools/vm/cell.sh`), and in each checks the `hardware_profile.toml` the hardware
+stage writes and runs the smoke checks. See `tools/vm/README.md` and `tools/container/README.md`.
 
 The **end-to-end tier** (`make e2e`, `tools/e2e/`, `3.5.0-DEV21`) runs the documented paths the way
 a new user meets them: the Quick start in one login session, a repo package's opt-in, flag drift

@@ -4,13 +4,15 @@
 
 """
 extras.py — which installed packages this machine does not need, and which
-optional ones are useful (4.1.0-F7).
+optional ones are useful (4.1.0-F7, 4.1.0-F8).
 
-The rules behind ``sysforge extras``. Each stack (graphics, desktop) turns the
-local package data into one :class:`StackExtras` with three groups:
+The rules behind ``sysforge extras``. Each stack (graphics, desktop, toolchain,
+kernel) turns the local package data into one :class:`StackExtras` with three
+groups:
 
-* **not needed**: the hardware rules the package out and removing it breaks no
-  dependency. Never a guess, so the desktop has none.
+* **not needed**: a fact rules the package out (the hardware, the config, what
+  is installed) and removing it breaks no dependency. Never a guess, so the
+  desktop has none.
 * **optional**: installed, and nothing installed stops working without it.
 * **suggested**: not installed, and fits this machine.
 
@@ -23,11 +25,11 @@ driver is never listed: it holds the one in use.
 them. :func:`removable` asks whether each dependency still holds once the whole
 set is gone, and :func:`plan_removal` has pacman confirm it (print only).
 
-The rules are pure functions over :class:`PackageData` and :class:`Hardware`;
+The rules are pure functions over :class:`PackageData` and what was read;
 only ``read_*`` and :func:`plan_removal` touch the system, all read-only.
 
 Public API:
-    PackageData, Hardware, Extra, Removal, StackExtras
+    PackageData, Hardware, KernelFacts, Extra, Removal, StackExtras
     read_packages() -> PackageData
     read_hardware() -> Hardware
     removable(candidates, data) -> set[str]
@@ -35,14 +37,21 @@ Public API:
     graphics_extras(data, hw) -> StackExtras
     desktop_extras(data, *, current, groups, root) -> StackExtras
     read_sync_groups() -> dict[str, set[str]]
+    toolchain_extras(data, *, builds_llvm) -> StackExtras
+    read_builds_llvm() -> bool | None
+    kernel_extras(data, facts) -> StackExtras
+    read_kernel_facts() -> KernelFacts
 """
 from __future__ import annotations
 
+import os
 import re
+import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from sysforge.primitives import pacman, run
+from sysforge.primitives import config, pacman, paths, run
+from sysforge.primitives.build_state import BuildState
 from sysforge.primitives.graphics_stack import graphics_packages
 from sysforge.primitives.hardware_probe import detect_host_arch, parse_gpu_vendors
 
@@ -332,8 +341,8 @@ def _sessions(data: PackageData, root: Path) -> dict[str, list[tuple[str, ...]]]
     """``{package: desktop names of each session file it installs}``. A file
     without ``DesktopNames`` goes by its own name."""
     out: dict[str, list[tuple[str, ...]]] = {}
-    for name, paths in data.files.items():
-        for path in paths:
+    for name, listed in data.files.items():
+        for path in listed:
             m = _SESSION.fullmatch(path)
             if not m:
                 continue
@@ -413,3 +422,152 @@ def desktop_extras(data: PackageData, *, current: str, groups: dict[str, set[str
         names[0] for p in chosen for names in sessions[p] if names))
     return StackExtras("desktop", f"{label} ({', '.join(chosen)})",
                        optional=_rows(optional), suggested=_rows(suggested), notes=notes)
+
+
+# ---------------------------------------------------------------------------
+# Toolchain
+# ---------------------------------------------------------------------------
+
+#: Installed optional toolchain packages, by official name.
+TOOLCHAIN_OPTIONAL = {
+    "libc++": "for programs built with clang's -stdlib=libc++",
+    "lldb": "LLVM's debugger, the counterpart of gdb",
+    "llvm-bolt": "optimizes a finished program from a profile; nothing runs it for you",
+    "offload": "runs OpenMP code on a GPU, for programs built with -fopenmp-targets",
+    "openmp": "runs programs clang builds with -fopenmp",
+    "polly": "extra loop optimizations in clang, used only when a build asks for them",
+    "wasi-compiler-rt": "for compiling C to WebAssembly with clang",
+    "wasi-libc++": "for compiling C++ to WebAssembly with clang",
+}
+#: What only an LLVM build uses: official name -> (the package that gives it
+#: another use, reason).
+TOOLCHAIN_LEFTOVERS = {
+    "llvm-pgo-data": (None, "only used to build LLVM, which is not built here"),
+    # clang links a WebAssembly program with wasi-compiler-rt.
+    "wasi-libc": ("wasi-compiler-rt",
+                  "left from building LLVM; compiling for WebAssembly also needs wasi-compiler-rt"),
+}
+
+
+def _load(path: Path) -> dict:
+    return tomllib.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
+def read_builds_llvm() -> bool | None:
+    """Whether LLVM is built on this machine: by the toolchain stage, or by
+    ``update`` because a source build of it is tracked. ``None`` when a file
+    that says so cannot be read."""
+    try:
+        toolchain = _load(paths.TOOLCHAIN_PATH)
+        repo_mode = config.resolve_repo_mode(_load(paths.PACKAGES_PATH).get("build"))
+        tracked = BuildState(paths.resolve_state_dir(provision=False)[0]).all_packages()
+    except (OSError, ValueError, RuntimeError):
+        return None
+    stage = (toolchain.get("enabled", False) and toolchain.get("compiler") == "llvm"
+             and not toolchain.get("skip_build", False)
+             and (toolchain.get("pgo", True) or repo_mode == config.REPO_MODE_SOURCE))
+    return bool(stage) or any(
+        e.get("pkgbase") in ("llvm", "llvm-git") and e.get("build_mode") != "pacman"
+        for e in tracked.values())
+
+
+def toolchain_extras(data: PackageData, *, builds_llvm: bool | None) -> StackExtras:
+    """*builds_llvm* is :func:`read_builds_llvm`."""
+    sat = data.satisfiers()
+    compilers = [f"{n} {data.versions[n]}" for c in ("clang", "gcc")
+                 for n in sorted(sat.get(c, ())) if n in data.versions]
+    ruled: dict[str, str] = {}
+    optional: dict[str, str] = {}
+    for name in data.fields:
+        if key := _named(name, data, TOOLCHAIN_LEFTOVERS):
+            other_use, reason = TOOLCHAIN_LEFTOVERS[key]
+            if builds_llvm is False and other_use not in sat:
+                ruled[name] = reason
+        elif (key := _named(name, data, TOOLCHAIN_OPTIONAL)) and removable({name}, data):
+            optional[name] = TOOLCHAIN_OPTIONAL[key]
+    left = any(_named(n, data, TOOLCHAIN_LEFTOVERS) for n in data.fields)
+    undecided = ("sysforge's config or state could not be read, so what an LLVM build "
+                 "left behind can't be told" if builds_llvm is None and left else None)
+    return StackExtras(
+        "toolchain", ", ".join(compilers) or "no compiler is installed",
+        _rows({n: ruled[n] for n in removable(set(ruled), data)}), undecided,
+        _rows(optional))
+
+
+# ---------------------------------------------------------------------------
+# Kernel
+# ---------------------------------------------------------------------------
+
+#: Named here, judged in :func:`kernel_extras`.
+KERNEL_OPTIONAL = ("scx-scheds", "wireless-regdb")
+_REGDB = "sets the Wi-Fi channels and power your country allows"
+
+_KERNEL_IMAGE = re.compile(r"usr/lib/modules/(?P<release>[^/]+)/vmlinuz")
+_KERNEL_HEADERS = re.compile(r"usr/lib/modules/(?P<release>[^/]+)/build/Makefile")
+
+
+@dataclass(frozen=True)
+class KernelFacts:
+    releases: frozenset[str]       # kernels on the disk, and the running one
+    dkms: bool                     # a DKMS module's source is installed
+    sched_ext: bool                # the running kernel can load CPU schedulers
+    wifi: bool
+
+
+def read_kernel_facts(root: Path = Path("/"), running: str | None = None) -> KernelFacts:
+    """Read from the disk, not the package files, so a kernel or a DKMS module
+    installed by hand counts too."""
+    modules = root / "usr/lib/modules"
+    found = {p.parent.name for pattern in ("*/vmlinuz", "*/kernel")
+             for p in modules.glob(pattern)}
+    if found:
+        found.add(running or os.uname().release)
+    return KernelFacts(
+        frozenset(found),
+        dkms=any((root / "usr/src").glob("*/dkms.conf")),
+        sched_ext=(root / "sys/kernel/sched_ext").is_dir(),
+        wifi=any((root / "sys/class/net").glob("*/phy80211")))
+
+
+def _releases(data: PackageData, pattern: re.Pattern[str]) -> dict[str, set[str]]:
+    """``{package: the kernel releases its files match *pattern* for}``."""
+    out: dict[str, set[str]] = {}
+    for name, files in data.files.items():
+        for path in files:
+            if path.startswith("usr/lib/modules/") and (m := pattern.fullmatch(path)):
+                out.setdefault(name, set()).add(m["release"])
+    return out
+
+
+def kernel_extras(data: PackageData, facts: KernelFacts) -> StackExtras:
+    """*facts* is :func:`read_kernel_facts`."""
+    kernels = sorted(_releases(data, _KERNEL_IMAGE))
+    headers = _releases(data, _KERNEL_HEADERS)
+    ruled: dict[str, str] = {}
+    optional: dict[str, str] = {}
+    for name, releases in headers.items():
+        if not releases & facts.releases:
+            ruled[name] = f"headers for {', '.join(sorted(releases))}, which is not installed"
+        elif not facts.dkms:
+            optional[name] = ("for building kernel modules yourself; no DKMS module that "
+                              "needs it is installed")
+    undecided = None
+    if not facts.releases:
+        ruled = {}
+        if headers:
+            undecided = "no kernel was found, so no headers can be ruled out"
+
+    for name in data.fields:
+        key = _named(name, data, KERNEL_OPTIONAL)
+        if key == "scx-scheds":
+            optional[name] = "CPU schedulers you can load at run time" + (
+                "" if facts.sched_ext else "; the running kernel does not support them")
+        elif key == "wireless-regdb" and not facts.wifi:
+            optional[name] = f"{_REGDB}; no Wi-Fi device was found"
+    suggested = {}
+    if facts.wifi and "wireless-regdb" not in data.satisfiers():
+        suggested["wireless-regdb"] = _REGDB
+    return StackExtras(
+        "kernel", ", ".join(kernels) or "no kernel package is installed",
+        _rows({n: ruled[n] for n in removable(set(ruled), data)}), undecided,
+        _rows({n: r for n, r in optional.items() if removable({n}, data)}), _rows(suggested))

@@ -30,6 +30,46 @@ finalize the one-line summary below (drop this comment). Keep a Changelog:
 https://keepachangelog.com/en/1.1.0/
 -->
 
+## Added
+
+- **`4.1.0-F8` — `sysforge extras` covers the toolchain and the kernel.** **Before:** it reported on graphics and the desktop only. **Now:** `sysforge extras toolchain` and `sysforge extras kernel` do the same for those, and `sysforge extras` alone prints all four. *Toolchain:* packages that only building LLVM uses (`llvm-pgo-data`, and `wasi-libc` without `wasi-compiler-rt`) are listed as not needed once this machine no longer builds LLVM, and `lldb`, `polly`, `openmp`, `offload`, `libc++`, `llvm-bolt` and the WebAssembly runtimes as optional, each with what it is for. *Kernel:* headers for a kernel that isn't installed are not needed; headers with no DKMS module to build, and `scx-scheds`, are optional; `wireless-regdb` is suggested when there is a Wi-Fi device. `extras --json` lists the two new stacks after the first two.
+
 ## Changed
 
+- **`3.5.0-DEV32` — an end-to-end scenario covers package PGO (`build --pgo`).** **Before:** no scenario ran the path `docs/guides/pgo.md` describes. **Now:** `98-package-pgo` records a stand-in program, runs it, rebuilds it with the profile and once more without `--pgo`, then deletes the profile. It checks the counts in the profile, `state profiles`, and the profile each build recorded. It found `4.2.0-B1` and `4.2.0-B2`.
+
+---
+
+- **`4.0.1-DEV3` — `make vm-fetch-iso` downloads the current Arch installer ISO for the test VM.** **Before:** the ISO was downloaded and replaced by hand. **Now:** the target fetches the latest release into the VM directory and keeps it only if it matches the mirror's checksum and is signed by a key pacman trusts. It removes the ISO it fetched before, says so when that one is current, and stops without downloading when an ISO was put there by hand. `VM_ISO_MIRROR` names another mirror. The VM's make targets now follow `SYSFORGE_VM_DIR` like its scripts do, so `make vm-image` no longer creates the disk in the default directory when that is set.
+
+---
+
+- **`4.0.1-DEV5` — the test VM boots with a chosen CPU model and disk bus.** **Before:** it always had the host's CPU and a virtio disk. **Now:** `VM_CPU_MODEL` and `VM_DISK_BUS` (`virtio`, `nvme`, `sata`, `emmc`) set them for every boot target. A model the host cannot run is refused with the missing features named, and another vendor's model runs emulated. `make vm-loadvm` refuses a snapshot saved with a different CPU or disk. `make vm-matrix` boots a Zen 2 on NVMe, a Zen 4 on SATA and an Intel CPU on eMMC, and in each checks what `sysforge run hardware` recorded and runs the smoke checks. A failed one is listed with the step it failed at. `make vm-key` creates an SSH key that each boot hands to the VM, so none of its targets asks for the VM's password.
+
+---
+
+- **`4.0.1-DOC1` — the everyday commands guide has a recording.** **Before:** only the README, getting started and the drift guide had one. **Now:** a recording shows which profile and flags a package gets, whether `update` would rebuild it, and how `state forget` stops that.
+
+---
+
+- **`4.1.0-DOC3` — the guides have a flowchart for each common flow.** **Before:** the README pictured one loop, and the order of everything else was only in prose. **Now:** getting started charts `build` and `update`, the drift guide a library breakage, everyday commands which check to run for which symptom, the kernel guide `run kernel`, the fresh-install guide the pipeline's stages, and the "what SysForge touches" page how to undo things. The README's chart covers library breakage and the graphics and system checks, and links the others. The drift guide no longer says that finding a build whose library is gone is not `update`'s job.
+
+---
+
 - **`4.1.0-F9` — `update` asks its questions before the system upgrade, and shows library changes.** **Before:** with `--sysupgrade`, `update` asked `Upgrade the system now?`, ran `pacman -Syu`, and only then showed the plan and the changed sources to review, so a long upgrade sat between the questions. The plan showed package versions only. **Now:** it reviews every changed source and AUR dependency, then asks one `Proceed? [Y/n]` that covers the upgrade and the rebuilds, then upgrades and builds. Aborting or declining changes nothing. Before the upgrade it also reads the repos' file lists and finds the packages it can rebuild that link a library the upgrade removes, so those rebuilds are reviewed and listed with the rest. Each rebuild in the plan and in `--dry-run` names those libraries after its version change, for example `libicuuc.so 78 → 79`. After the upgrade it checks again: a listed rebuild that isn't needed is dropped, and one the upgrade adds is named and built. If you haven't reviewed that package's source, `update` still asks before building it. Surface: `update --dry-run --json` has a new `library_changes` list per package (`library`, `from`, `to`), and `--dry-run` with a system upgrade now previews the upgrade, which refreshes a private copy of the package databases.
+
+---
+
+- **`4.2.0-DEV1` — `make release-provenance` prints a `vmlinux` by its path.** **Before:** the passing line read `a module/usr/lib/modules/…/vmlinux names "clang version …"`. **Now:** it says `a module` only when it unpacked one, and otherwise prints the path of the `vmlinux` it read.
+
+## Fixed
+
+- **`4.0.0-B20` — the PGO toolchain build stops when its first pass leaves no clang to train with.** **Before:** when the first pass's clang was missing, training went on with `/usr/bin/clang`, a different compiler loading the first pass's libraries, and only a warning about a small profile hinted at it. The package defaults also still listed `clang`, `lld`, `polly`, `compiler-rt` and `openmp` as separate non-PGO packages. **Now:** the run stops right after that pass, with the live system unchanged, and says which file is missing. A `toolchain.toml` whose `[packages]` builds clang without listing it is refused before anything is built. The defaults for `[packages] pgo` and `non_pgo` match the repos' `llvm` PKGBUILD, which builds those five itself; the installed packages are the same, and a config with the old lists still works.
+
+---
+
+- **`4.2.0-B1` — a plain rebuild keeps a package's PGO profile when only `profiles.toml` selects clang.** **Before:** `update` and a plain `sysforge build <pkg>` looked for clang in the `CC` environment variable instead of the package's profile. Without `CC=clang` exported, the rebuild dropped the profile collected with `--pgo=record` and `--pgo=use`, built the package under its stock name, and the install then failed on the conflict with the installed `-sysforge` build. `build_state.toml` still recorded the profile as used, so `update` reported no drift. With `CC=clang` exported, a package built with gcc was given a clang profile. **Now:** the compiler comes from the package's profile, so the rebuild uses the stored profile whenever clang builds it.
+
+---
+
+- **`4.2.0-B2` — `state profiles --delete` works on a package's store without root.** **Before:** `sysforge state profiles --delete pgo/<pkg>` deleted the profile, then stopped with a Python traceback, because the store's directory sits in one that belongs to root. **Now:** it deletes the profile and reports success; the empty directory may stay and is not listed. A file it can't delete is reported as an error.

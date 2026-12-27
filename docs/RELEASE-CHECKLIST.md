@@ -223,9 +223,18 @@ make release-vm-git     # vm-snapshot, vm-pkg-all (both flavors), vm-install-sta
                         # vm-install-git (replaces stable via conflicts=()), vm-smoke, vm-stop
 ```
 
+For a minor or major release, also boot the VM as other machines. The emulated Intel one is slow
+(several minutes); `tools/vm/README.md`, "Other CPUs and disks", has the one-time setup:
+
+```bash
+make vm-matrix          # a Zen 2 on NVMe, a Zen 4 on SATA and an Intel CPU on eMMC, each
+                        # smoke-tested and checked against what the hardware stage recorded
+```
+
 - [ ] `vm-smoke` passes on the `stable` flavor
 - [ ] `vm-e2e` reports `PASS   48-sandbox`
 - [ ] `vm-smoke` passes on the `git` flavor
+- [ ] `vm-matrix` reports `PASS` for every combination (minor/major)
 - [ ] the stable/git conflict pair swapped cleanly (the install step fails otherwise)
 - [ ] the smoked VM reports the current `pyproject.toml` version, not an older build
 

@@ -97,8 +97,8 @@ enabled = false
 # Package lists — override built-in defaults if needed
 #
 # [packages]
-# pgo     = ["llvm", "llvm-libs", "clang", "lld"]
-# non_pgo = ["polly", "compiler-rt", "openmp", "spirv-llvm-translator"]
+# pgo     = ["llvm", "llvm-libs", "clang", "lld", "polly", "compiler-rt", "openmp"]
+# non_pgo = ["spirv-llvm-translator"]
 # lib32   = ["lib32-llvm", "lib32-llvm-libs", "lib32-clang", "lib32-spirv-llvm-translator"]
 #
 # training_corpus — extra Pass-3 corpus (mesa) to enrich clang.profdata;

@@ -12,7 +12,7 @@ import pytest
 from cli_args import cli_args
 from sysforge import extras_cmd
 from sysforge.primitives import extras
-from sysforge.primitives.extras import Hardware, PackageData, Removal
+from sysforge.primitives.extras import Hardware, KernelFacts, PackageData, Removal
 from sysforge.verbs.runner import run_verb
 from test_json_output import _schema, _validate
 
@@ -255,6 +255,130 @@ def test_no_desktop(tmp_path):
     assert found.subject == "no desktop session is installed"
 
 
+# --- toolchain ----------------------------------------------------------------
+
+LEFTOVERS = {"llvm_pgo_data": {}, "wasi_libc": {}}
+
+
+def test_llvm_build_leftovers_are_not_needed_once_llvm_is_not_built():
+    data = _data(clang={}, **LEFTOVERS)
+    assert _names(extras.toolchain_extras(data, builds_llvm=False).not_needed) == [
+        "llvm-pgo-data", "wasi-libc"]
+    built = extras.toolchain_extras(data, builds_llvm=True)
+    assert (built.not_needed, built.undecided) == ((), None)
+    unknown = extras.toolchain_extras(data, builds_llvm=None)
+    assert unknown.not_needed == () and "could not be read" in unknown.undecided
+
+
+def test_wasi_libc_has_a_use_beside_its_compiler_runtime():
+    data = _data(wasi_libc={}, wasi_compiler_rt={"depends": ["wasi-libc"]})
+    found = extras.toolchain_extras(data, builds_llvm=False)
+    assert found.not_needed == ()
+    assert _names(found.optional) == ["wasi-compiler-rt"]
+
+
+def test_a_leftover_something_requires_stays():
+    data = _data(wasi_libc={}, app={"depends": ["wasi-libc"]})
+    assert extras.toolchain_extras(data, builds_llvm=False).not_needed == ()
+
+
+def test_an_optional_tool_is_never_called_unneeded():
+    """pacman cannot see that someone runs lldb by hand."""
+    data = _data(clang={}, lldb={}, polly={}, openmp={}, app={"depends": ["openmp"]})
+    found = extras.toolchain_extras(data, builds_llvm=False)
+    assert (found.not_needed, _names(found.optional)) == ((), ["lldb", "polly"])
+    assert found.subject == "clang 1-1"
+
+
+@pytest.fixture
+def llvm_config(tmp_path, monkeypatch):
+    def write(toolchain="", packages="", state=""):
+        for name, text in (("toolchain", toolchain), ("packages", packages),
+                           ("build_state", state)):
+            (tmp_path / f"{name}.toml").write_text(text)
+        monkeypatch.setattr(extras.paths, "TOOLCHAIN_PATH", tmp_path / "toolchain.toml")
+        monkeypatch.setattr(extras.paths, "PACKAGES_PATH", tmp_path / "packages.toml")
+        monkeypatch.setattr(extras.paths, "resolve_state_dir",
+                            lambda *a, **k: (tmp_path, "test"))
+        return extras.read_builds_llvm()
+    return write
+
+
+STAGE = 'enabled = true\ncompiler = "llvm"\n'
+SOURCE = '[build]\nrepo_mode = "build_from_source"\n'
+
+
+@pytest.mark.parametrize(("toolchain", "packages", "state", "builds"), [
+    ("", "", "", False),
+    (STAGE, "", "", True),                                     # pgo defaults to true
+    (STAGE + "pgo = false\n", "", "", False),
+    (STAGE + "pgo = false\n", SOURCE, "", True),
+    (STAGE + "skip_build = true\n", "", "", False),
+    ('enabled = true\ncompiler = "gcc"\n', SOURCE, "", False),
+    ("", "", '[clang]\npkgbase = "llvm"\nbuild_mode = "source_built"\n', True),
+    ("", "", '[clang]\npkgbase = "llvm"\nbuild_mode = "pacman"\n', False),
+    ("enabled = \n", "", "", None),
+])
+def test_whether_llvm_is_built_here(llvm_config, toolchain, packages, state, builds):
+    assert llvm_config(toolchain, packages, state) is builds
+
+
+# --- kernel -------------------------------------------------------------------
+
+def _kernel(release):
+    return {"files": [f"usr/lib/modules/{release}/vmlinuz"]}
+
+
+def _headers(release):
+    return {"files": [f"usr/lib/modules/{release}/build/Makefile"]}
+
+
+def _facts(*releases, dkms=True, sched_ext=True, wifi=True):
+    return KernelFacts(frozenset(releases), dkms, sched_ext, wifi)
+
+
+def test_headers_are_judged_by_the_kernel_release_not_the_name():
+    data = _data(linux=_kernel("7.3"), linux_headers=_headers("7.3"),
+                 linux_lts_headers=_headers("6.18"), linux_api_headers={})
+    found = extras.kernel_extras(data, _facts("7.3"))
+    assert _names(found.not_needed) == ["linux-lts-headers"]
+    assert "6.18" in found.not_needed[0].reason
+    assert found.optional == () and found.subject == "linux"
+
+
+def test_headers_with_no_dkms_module_are_optional():
+    """Someone may build modules by hand, so this is not "not needed"."""
+    data = _data(linux=_kernel("7.3"), linux_headers=_headers("7.3"))
+    found = extras.kernel_extras(data, _facts("7.3", dkms=False))
+    assert (found.not_needed, _names(found.optional)) == ((), ["linux-headers"])
+
+
+def test_without_a_kernel_no_headers_are_ruled_out():
+    found = extras.kernel_extras(_data(linux_headers=_headers("7.3")), _facts())
+    assert found.not_needed == () and "no kernel was found" in found.undecided
+
+
+def test_schedulers_and_wifi_rules_follow_the_machine():
+    both = _data(scx_scheds={}, wireless_regdb={})
+    fits = extras.kernel_extras(both, _facts("7.3"))
+    assert _names(fits.optional) == ["scx-scheds"] and fits.suggested == ()
+    without = extras.kernel_extras(both, _facts("7.3", sched_ext=False, wifi=False))
+    assert _names(without.optional) == ["scx-scheds", "wireless-regdb"]
+    assert "does not support them" in without.optional[0].reason
+    assert _names(extras.kernel_extras(_data(), _facts("7.3")).suggested) == ["wireless-regdb"]
+    assert extras.kernel_extras(_data(), _facts("7.3", wifi=False)).suggested == ()
+
+
+def test_kernel_facts_come_from_the_disk(tmp_path):
+    assert extras.read_kernel_facts(tmp_path, "7.3") == KernelFacts(
+        frozenset(), dkms=False, sched_ext=False, wifi=False)
+    for d in ("usr/lib/modules/7.2/kernel", "usr/lib/modules/7.1/build",
+              "usr/src/nvidia-1", "sys/kernel/sched_ext", "sys/class/net/wlan0/phy80211"):
+        (tmp_path / d).mkdir(parents=True)
+    (tmp_path / "usr/src/nvidia-1/dkms.conf").touch()
+    assert extras.read_kernel_facts(tmp_path, "7.3") == _facts("7.2", "7.3")
+
+
 # --- the command --------------------------------------------------------------
 
 @pytest.fixture
@@ -263,6 +387,8 @@ def system(monkeypatch):
         monkeypatch.setattr(extras, "read_packages", lambda: data)
         monkeypatch.setattr(extras, "read_hardware", lambda: PC)
         monkeypatch.setattr(extras, "read_sync_groups", dict)
+        monkeypatch.setattr(extras, "read_builds_llvm", lambda: False)
+        monkeypatch.setattr(extras, "read_kernel_facts", lambda: _facts("7.3"))
         monkeypatch.setattr(extras, "plan_removal",
                             lambda names: removal or Removal(tuple(names), (), 2 * 1024 ** 2))
     return _set
@@ -286,12 +412,13 @@ def test_a_refused_removal_prints_no_command(system, capsys):
     assert "pacman -Rs" not in err
 
 
-def test_json_covers_both_stacks_and_matches_its_schema(system, capsys):
+def test_json_covers_every_stack_and_matches_its_schema(system, capsys):
     system(_data(vulkan_asahi=_driver("asahi"), vulkan_swrast=_driver("lvp")))
     assert run_verb(extras_cmd.ExtrasVerb(), cli_args("extras", json=True)) == 0
     doc = json.loads(capsys.readouterr().out)
     _validate(doc, _schema("extras"))
-    assert [s["stack"] for s in doc["stacks"]] == ["graphics", "desktop"]
+    assert [s["stack"] for s in doc["stacks"]] == [
+        "graphics", "desktop", "toolchain", "kernel"]
     assert doc["stacks"][0]["removal"]["command"][-1] == "vulkan-asahi"
 
 

@@ -77,6 +77,10 @@ NAMED = {
         [p for e in pkg_catalog.DESKTOP_CATALOG.values() if e.defaults.get("source") == "repo"
          for p in e.packages],
     "extras graphics tables": [*extras.GRAPHICS_OPTIONAL, *extras.GRAPHICS_SUGGESTED],
+    "extras toolchain tables": [
+        *extras.TOOLCHAIN_OPTIONAL, *extras.TOOLCHAIN_LEFTOVERS,
+        *(use for use, _ in extras.TOOLCHAIN_LEFTOVERS.values() if use)],
+    "extras kernel names": extras.KERNEL_OPTIONAL,
     "PKGBUILD depends": _own_dependencies(),
 }
 

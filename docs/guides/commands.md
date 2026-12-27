@@ -44,6 +44,10 @@ sysforge packages list          # manage the package manifest
 sysforge state list             # inspect build state
 ```
 
+To see why a package got its flags, whether `update` would rebuild it, and how to stop that:
+
+![sysforge resolve cbonsai --show-flags lists the profile and compiler flags the package gets, sysforge update --dry-run finds nothing to change, and after sysforge state forget cbonsai, sysforge state list shows it as opted out](../assets/inspect.gif)
+
 ## Inspect and diagnose
 
 ```bash
@@ -55,6 +59,23 @@ sysforge env                    # show the inherited build environment and its s
 sysforge bench toolchain        # time the installed clang against the stock repo clang
 sysforge bench package mesa     # time one package's build with the stock clang and yours
 sysforge help [COMMAND]         # help for sysforge or one command (same as --help)
+```
+
+Which check to run depends on what is wrong:
+
+```mermaid
+flowchart LR
+    accTitle: Which check to run for which symptom
+    accDescr: For one program that will not start, run doctor pkg. For a black screen, stutter or missing acceleration, run graphics check. For the machine in general, run doctor system. For a build that failed, run state failed and then log.
+    q{"What is wrong?"}
+    q -- "One program won't start" --> pkg["sysforge doctor pkg PKG"]
+    q -- "Desktop, driver or game trouble" --> gfx["sysforge graphics check<br/>(--perf for stutter)"]
+    q -- "Something after an update,<br/>or you're not sure" --> sys["sysforge doctor"]
+    q -- "A build failed" --> failed["sysforge state failed,<br/>then sysforge log PKG"]
+    pkg --> pkgl["Its dependencies, the libraries it links,<br/>its Rust toolchain and its files on disk"]
+    gfx --> gfxl["Driver, Wayland and session, plus the<br/>libraries every graphics package links"]
+    sys --> sysl["Toolchain, hardware, boot, storage,<br/>services, pacman, config and more"]
+    failed --> faill["What failed or was refused,<br/>the likely fix, and the build output"]
 ```
 
 ## The graphics stack
@@ -91,18 +112,21 @@ transaction = "single"
 ## What this machine doesn't need
 
 ```bash
-sysforge extras                 # graphics and desktop packages: unneeded, optional, worth adding
-sysforge extras graphics        # one of them only (or: desktop)
+sysforge extras                 # graphics, desktop, toolchain and kernel packages
+sysforge extras graphics        # one of them only (or: desktop, toolchain, kernel)
 ```
 
 `extras` changes nothing. It sorts what it finds into three groups:
 
-- **Not needed on this machine:** Vulkan drivers for a GPU you don't have, with the `pacman -Rs`
-  command that removes them and the space that frees. pacman confirms first that nothing you
-  keep would break. If no GPU is found, or its vendor is unknown, nothing is listed here.
+- **Not needed on this machine:** Vulkan drivers for a GPU you don't have, headers for a kernel
+  that isn't installed, and what building LLVM left behind once you no longer build it. Each
+  comes with the `pacman -Rs` command that removes it and the space that frees. pacman confirms
+  first that nothing you keep would break. If the GPU, the installed kernels or sysforge's config
+  can't be read, nothing that depends on it is listed here.
 - **Optional, installed:** packages nothing else depends on, each with when it is useful, such as
-  software Vulkan or your desktop's media player.
-- **Worth considering, not installed:** a few extras that fit your GPU or desktop.
+  software Vulkan, your desktop's media player or LLVM's debugger. sysforge can't see whether you
+  use them yourself.
+- **Worth considering, not installed:** a few extras that fit your GPU, desktop or Wi-Fi.
 
 Keep a driver you don't need today if you move the disk between machines or attach an external
 GPU. Add-ons whose packages don't name your desktop can't be found and aren't listed.
