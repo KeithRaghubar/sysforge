@@ -41,7 +41,7 @@ Wait+Screen /undefined versioned symbol/
 Wait+Line /^\$ ?$/
 Sleep 6s
 Type "clear" Enter
-Type "sysforge build ./demo-plugin -si" Sleep 400ms Enter
+Type "sysforge build ./demo-plugin --rebuild -si" Sleep 400ms Enter
 Wait+Line /^\$ ?$/
 Sleep 1500ms
 Type "demo-app" Sleep 300ms Enter
