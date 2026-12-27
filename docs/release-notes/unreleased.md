@@ -62,6 +62,10 @@ https://keepachangelog.com/en/1.1.0/
 
 - **`4.2.0-DEV1` — `make release-provenance` prints a `vmlinux` by its path.** **Before:** the passing line read `a module/usr/lib/modules/…/vmlinux names "clang version …"`. **Now:** it says `a module` only when it unpacked one, and otherwise prints the path of the `vmlinux` it read.
 
+---
+
+- **`4.2.0-DOC1` — the README and drift guide show `doctor` finding a dropped symbol.** **Before:** no recording or diagram covered a library that loses a symbol while its version and soname stay the same, and the drift guide said the symbol check covers programs. **Now:** a recording shows a program failing after such a rebuild, `sysforge doctor pkg` naming the symbol, and a rebuild fixing it. A diagram in the drift guide and the shared libraries page shows why it happens. The guide says what is checked: the symbols a package's shared libraries need by version. A program's own file is checked for missing libraries only.
+
 ## Fixed
 
 - **`4.0.0-B20` — the PGO toolchain build stops when its first pass leaves no clang to train with.** **Before:** when the first pass's clang was missing, training went on with `/usr/bin/clang`, a different compiler loading the first pass's libraries, and only a warning about a small profile hinted at it. The package defaults also still listed `clang`, `lld`, `polly`, `compiler-rt` and `openmp` as separate non-PGO packages. **Now:** the run stops right after that pass, with the live system unchanged, and says which file is missing. A `toolchain.toml` whose `[packages]` builds clang without listing it is refused before anything is built. The defaults for `[packages] pgo` and `non_pgo` match the repos' `llvm` PKGBUILD, which builds those five itself; the installed packages are the same, and a config with the old lists still works.

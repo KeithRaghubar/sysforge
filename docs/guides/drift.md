@@ -43,8 +43,23 @@ flowchart TD
 ```
 
 The hook looks for missing libraries only. `sysforge doctor pkg --all` checks every installed
-package, and also finds a library that is present but no longer has a symbol version a program
-needs. [Shared libraries and ABI](../concepts/shared-libraries-and-abi.md) explains how both happen.
+package for them, and also finds dropped symbols.
+
+### When a library drops a symbol
+
+A library can be rebuilt at the same version, with the same soname, and still lose a symbol that
+something you built needs. `pacman` and the hook see nothing wrong; the program fails when it starts:
+
+![Before, a plugin needs two symbols and the library exports both. After the library is rebuilt at the same version and soname, it no longer exports std::string::~basic_string. pacman sees no change; sysforge doctor pkg names the missing symbol](../assets/symbols.svg)
+
+`sysforge doctor pkg` names the symbol, and rebuilding the package that needs it fixes it. Pass
+`--rebuild`: the version hasn't changed, so without it `build` can install the old package file again.
+
+![pacman -Q shows demo-render at its old version, and demo-app stops with a symbol lookup error; sysforge doctor pkg demo-plugin names the missing std::string symbol; after sysforge build --rebuild, demo-app runs and doctor finds nothing](../assets/symbols.gif)
+
+This check reads the shared libraries (`.so` files) a package installs, and the symbols they need by
+version. A program's own file gets the missing-library check only.
+[Shared libraries and ABI](../concepts/shared-libraries-and-abi.md) explains how both breakages happen.
 
 ---
 
