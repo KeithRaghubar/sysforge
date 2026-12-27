@@ -1,6 +1,6 @@
 # SysForge
 
-SysForge is an AUR helper for Arch Linux that catches library breakage after every update and diagnoses graphics stack issues. It builds packages with the compiler flags you choose, tracks what each one was built from, and rebuilds the ones an update breaks.
+SysForge is a package health checker and AUR helper for Arch Linux that finds and repairs what library updates break. After every `pacman` transaction it names the AUR packages, and the ones it built, that lost a library they need. It also diagnoses graphics stack issues, and builds packages with the compiler flags you choose.
 
 ![A PKGBUILD from the AUR, the repos or your own gets the profile a rule picks for it, is built with those compiler flags and installed by pacman; sysforge update repeats the build when the source moves on or an upgrade removes a library the build needs; sysforge graphics check and sysforge doctor check the installed system](docs/assets/loop.svg)
 

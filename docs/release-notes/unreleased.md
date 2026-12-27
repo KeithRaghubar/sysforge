@@ -77,3 +77,7 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.2.0-B2` — `state profiles --delete` works on a package's store without root.** **Before:** `sysforge state profiles --delete pgo/<pkg>` deleted the profile, then stopped with a Python traceback, because the store's directory sits in one that belongs to root. **Now:** it deletes the profile and reports success; the empty directory may stay and is not listed. A file it can't delete is reported as an error.
+
+---
+
+- **`4.2.0-B9` — the package description and man page start with checking and repairing packages.** **Before:** `pacman -Si`, the AUR page and `sysforge --help` called sysforge an "AUR helper that catches library breakage after every update and diagnoses graphics stack issues", and sysforge(1) opened with compiler-flag profiles. **Now:** they say "Package health checker and AUR helper that finds and repairs what library updates break". sysforge(1) describes the three ways to use it: the check after each pacman transaction, the repair commands, which need no setup, and the full build suite.

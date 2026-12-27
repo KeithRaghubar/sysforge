@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "sysforge"
 version = "4.2.0"
-description = "AUR helper that catches library breakage after every update and diagnoses graphics stack issues"
+description = "Package health checker and AUR helper that finds and repairs what library updates break"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"

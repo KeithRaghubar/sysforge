@@ -3,7 +3,7 @@
 pkgname=sysforge
 pkgver=4.2.0
 pkgrel=1
-pkgdesc="AUR helper that catches library breakage after every update and diagnoses graphics stack issues"
+pkgdesc="Package health checker and AUR helper that finds and repairs what library updates break"
 arch=('any')
 url="https://github.com/KeithRaghubar/sysforge"
 license=('MIT')

@@ -5,12 +5,12 @@
 .nh
 .ad l
 .\" Begin generated content:
-.TH "sysforge" "1" "2026\-12\-26"
+.TH "sysforge" "1" "2026\-12\-27"
 .PP
 .PP
 .SH NAME
 .PP
-sysforge \- AUR helper that catches library breakage after every update and diagnoses graphics stack issues
+sysforge \- package health checker and AUR helper that finds and repairs what library updates break
 .PP
 .SH SYNOPSIS
 .PP
@@ -18,35 +18,40 @@ sysforge \- AUR helper that catches library breakage after every update and diag
 .PP
 .SH DESCRIPTION
 .PP
-SysForge builds AUR and custom packages with rule\-matched compiler\-flag
-profiles: every package is built with the optimization flags its matching
-profile resolves (\-march=native, LTO, linker choice, caches), while pacman
-remains the owner of the package database.\& Build metadata (versions, the
-resolved flags, toolchain identity, source provenance, and the reviewed
-source commit) is recorded per package in build_state.\&toml and drives
-update, drift detection, and diagnostics.\&
+SysForge can be used at three levels, and none needs the ones after it.\&
+.PP
+\fBPassive check.\&\fR After each pacman transaction, whichever tool started it, a
+hook names the AUR packages and SysForge builds that now need a library that is
+gone.\& It needs no setup and changes nothing.\&
+.PP
+\fBRepair and diagnose.\&\fR \fBsysforge doctor\fR is the read\-only health check: \fBdoctor
+system\fR for the running system (bare \fBsysforge doctor\fR is the same sweep),
+\fBdoctor pkg\fR for individual packages.\& \fBsysforge build \-\-rebuild\fR compiles a
+broken package again, and \fBsysforge revert\-to\-stock\fR returns a SysForge build to
+the repo version.\& \fBsysforge graphics\fR lists, checks and reverts the installed
+graphics stack, and \fBsysforge extras\fR suggests optional packages and names ones
+this machine does not need.\& These work on the shipped defaults, before any setup.\&
+.PP
+\fBFull suite.\&\fR SysForge builds AUR and custom packages with rule\-matched
+compiler\-flag profiles: every package is built with the optimization flags its
+matching profile resolves (\-march=native, LTO, linker choice, caches), while
+pacman remains the owner of the package database.\& Build metadata (versions, the
+resolved flags, toolchain identity, source provenance, and the reviewed source
+commit) is recorded per package in build_state.\&toml and drives update, drift
+detection, and diagnostics.\&
 .PP
 \fBsysforge update\fR is the steady\-state entry point: it walks the live install
 set (all foreign packages, plus repo packages selected by overrides or
 repo_mode = "build_from_source"), syncs sources, reports drift, and rebuilds
-what changed.\& A changed source is shown as a diff for approval before it is
-built (the PKGBUILD review gate), and at a terminal the whole plan is shown
-before anything changes.\&
+what changed, along with the packages it tracks that lost a library.\& A changed
+source is shown as a diff for approval before it is built (the PKGBUILD review
+gate), and at a terminal the whole plan is shown before anything changes.\&
 .PP
 \fBsysforge run\fR builds by stage: \fBrun toolchain\fR sets up the compiler (the
 system gcc, or LLVM from the repos or built from source), \fBrun kernel\fR builds a
 custom kernel under boot\-safety gates, and \fBrun packages\fR builds everything in
 packages.\&toml.\& \fBrun pipeline\fR is the fresh\-install bootstrap, from an Arch ISO
 environment through every stage.\&
-.PP
-\fBsysforge doctor\fR is the read\-only health check: \fBdoctor system\fR for the
-running system (bare \fBsysforge doctor\fR is the same sweep), \fBdoctor pkg\fR for
-individual packages.\& \fBsysforge graphics\fR lists, checks and reverts the installed
-graphics stack.\&
-.PP
-After each pacman transaction, a hook names the packages sysforge can rebuild
-that now need a library that is gone; the next \fBsysforge update\fR rebuilds the
-ones it tracks.\&
 .PP
 Install\-bearing commands write a stage sentinel before mutating the system;
 an interrupted run is detected on the next invocation and offers a recorded
