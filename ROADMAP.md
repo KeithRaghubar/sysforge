@@ -165,7 +165,12 @@ canonical ordering.
   `4.2.0-DOC1` makes the first pair, `symbols.gif` and `symbols.svg`. The others have one half:
   `quickstart`, `drift`, `inspect` and `repo-build` are recordings only, `loop.svg` is a diagram only,
   and the guides' flowcharts are Mermaid. List the scenarios, give each a `docs/assets/<name>.{tape,gif,svg}`
-  set, and add a check that no set is missing a part. **If it works out**, put the diagram in the
+  set, and add a check that no set is missing a part. The SVGs replace the guides' Mermaid charts,
+  which GitHub lays out and themes by itself, so they look nothing like the README's. A small
+  generator in `tools/` holds the palette, fonts and box styles of `loop.svg` and `symbols.svg` and
+  draws each chart from a short description of its steps, so changing a step doesn't mean moving
+  boxes by hand. Each SVG keeps a `<title>` and `<desc>`, as the Mermaid charts have `accTitle` and
+  `accDescr`. **If it works out**, put the diagram in the
   recording with the active step highlighted throughout. `vhs` records only the terminal, so
   `tools/record-demo.sh` would have to render the SVG once per step and join it to the frames
   afterwards. The step changes can't be fixed times, because the tapes wait for real commands to
