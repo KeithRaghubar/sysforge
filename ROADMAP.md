@@ -114,14 +114,18 @@ canonical ordering.
 |----|------|----------|--------|------|
 | `4.2.0-B3` | the rebuild command doctor and the linkage hook print does not always rebuild | high | small | patch |
 | `4.2.0-B4` | doctor pkg --suggest and --apply name the library's package for a dropped symbol, not the broken one | high | small | patch |
+| `4.2.0-B7` | doctor doesn't fail a system that has no use for [multilib] | high | small | patch |
+| `4.2.0-DEV2` | an end-to-end scenario covers the hooks and repair commands with nothing set up | high | small | patch |
 | `4.2.0-F3` | update can rebuild only the packages that are broken | high | medium | minor |
 | `4.2.0-F4` | a desktop notification names the packages an upgrade broke | high | medium | minor |
 | `4.2.0-B5` | an AUR package rebuilt by another tool at the same version stays recorded as sysforge's build | med | small | patch |
+| `4.2.0-B6` | the first-install notice doesn't ask for setup that the hooks and repair commands don't need | med | small | patch |
 | `4.2.0-DOC3` | the docs say that sysforge works alongside another AUR helper | med | small | patch |
 | `4.2.0-F2` | doctor queues the broken packages it finds, and the next update rebuilds them | med | medium | minor |
 | `4.2.0-DOC2` | every pictured scenario has a recording and a diagram, and the recording shows the diagram | med | large | patch |
 | `4.2.0-F1` | doctor has a deep scan that also checks programs, and what the quick scan leaves out | med | large | minor |
 | `4.2.0-F5` | sysforge can build the repair in the background, and installs it when you confirm | med | large | minor |
+| `4.2.0-B8` | the hooks' notes don't grow without limit when update is never run | low | small | patch |
 | `4.0.1-F8` | the PGO and BOLT toolchain build is removed | low | large | major |
 <!-- END roadmap-table -->
 
@@ -265,6 +269,33 @@ canonical ordering.
 
 ---
 
+- **`4.2.0-B6` — the first-install notice doesn't ask for setup that the hooks and repair commands don't need.** Until
+  `run reconfigure` and `run hardware` have both completed, `init_notice.maybe_emit_init_notice` warns on every
+  command (at `-v`) to run them "before other commands". `doctor`, `extras`, `graphics check` and
+  `build --rebuild` work without them, so the notice pushes a user to a level they didn't choose. Show it only
+  for commands that use what those stages set up, and reword it as an offer. `sysforge.install`'s
+  comments say the same thing and change with it.
+  *Priority: med · Effort: small · Bump: patch* — wrong advice, but only shown with `-v`.
+
+---
+
+- **`4.2.0-B7` — `doctor` doesn't fail a system that has no use for `[multilib]`.** `graphics_probe._check_multilib_enabled`
+  reports an error whenever an NVIDIA, AMD or Intel GPU is present, so bare `doctor` and `graphics check`
+  exit 1 on a healthy machine with no 32-bit software. Seen on 2026-12-27 in a fresh container. Report it
+  only when something installed needs 32-bit drivers, and otherwise say nothing.
+  *Priority: high · Effort: small · Bump: patch* — a false alarm in the command people run to learn whether something is wrong.
+
+---
+
+- **`4.2.0-B8` — the hooks' notes don't grow without limit when `update` is never run.** The kernel, toolchain,
+  buildstate and artifacts hooks append a timestamp, and most of them package names, to
+  `/var/lib/sysforge/sentinels/`. Only `update` clears those files, and someone who uses sysforge only for
+  its checks never runs it. Cap the files in `tools/pacman-hook-helper.sh`, without losing the names that
+  `install_reconcile` needs to notice a package replaced outside sysforge.
+  *Priority: low · Effort: small · Bump: patch* — the files are small and the growth is slow.
+
+---
+
 ### Documentation
 
 - **`4.2.0-DOC2` — every pictured scenario has a recording and a diagram, and the recording shows the diagram.**
@@ -298,5 +329,13 @@ canonical ordering.
 ---
 
 ### Developer tooling
+
+- **`4.2.0-DEV2` — an end-to-end scenario covers the hooks and repair commands with nothing set up.** The levels of
+  use (§Philosophy) promise that the check and the repair work right after install. Only `10-quickstart`
+  starts from there, and its first step is the setup. Add a scenario marked `# start: installed` that never runs
+  `setup` or a `run` stage: the hook names a package broken by plain `pacman -U`, `doctor pkg` finds it, the
+  command they print repairs it, and `extras`, `graphics check` and `revert-to-stock --dry-run` run. It ships
+  with or after `4.2.0-B3`, since the printed command doesn't repair the package until then.
+  *Priority: high · Effort: small · Bump: patch* — nothing else would catch a change that breaks the promise.
 
 ### Open questions

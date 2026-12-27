@@ -2,12 +2,12 @@
 
 SysForge's lane is **the health of the packages on the system, and building them
 well**. It checks what an update broke, repairs it, and builds and maintains
-packages with the user's flags, in the three levels §Philosophy describes — not a general configuration-management, backup, or system-provisioning
-tool. This boundary is what keeps the project focused; it is stated here (rather
+packages with the user's flags, in the three levels §Philosophy describes. It is
+not a general configuration-management, backup, or system-provisioning tool. This boundary is what keeps the project focused; it is stated here (rather
 than rediscovered per feature) so proposed work can be measured against it.
 
-**In scope.** Anything that affects what SysForge builds/installs or the
-steady-state health of a SysForge-managed system:
+**In scope.** Anything that affects the health of the installed packages, whoever
+installed them, or what SysForge builds and installs:
 
 - full-system upgrade / partial-upgrade avoidance (owned by the `update` verb);
 - orphan and unused-package cleanup, package-cache reclaim (`paccache`);
@@ -22,7 +22,7 @@ mutates the system stays behind an explicit verb with the same sentinel/gate
 discipline the rest of SysForge uses.
 
 **Out of scope.** Concerns that belong to general system administration rather
-than a package builder:
+than to its packages:
 
 - backups, snapshot-as-policy, and disk-space *strategy* (the user's own
   btrfs/snapshot/backup tooling — the only adjacency is an optional pre-build
