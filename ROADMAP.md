@@ -115,11 +115,13 @@ canonical ordering.
 | `4.2.0-B3` | the rebuild command doctor and the linkage hook print does not always rebuild | high | small | patch |
 | `4.2.0-B4` | doctor pkg --suggest and --apply name the library's package for a dropped symbol, not the broken one | high | small | patch |
 | `4.2.0-F3` | update can rebuild only the packages that are broken | high | medium | minor |
+| `4.2.0-F4` | a desktop notification names the packages an upgrade broke | high | medium | minor |
 | `4.2.0-B5` | an AUR package rebuilt by another tool at the same version stays recorded as sysforge's build | med | small | patch |
 | `4.2.0-DOC3` | the docs say that sysforge works alongside another AUR helper | med | small | patch |
 | `4.2.0-F2` | doctor queues the broken packages it finds, and the next update rebuilds them | med | medium | minor |
 | `4.2.0-DOC2` | every pictured scenario has a recording and a diagram, and the recording shows the diagram | med | large | patch |
 | `4.2.0-F1` | doctor has a deep scan that also checks programs, and what the quick scan leaves out | med | large | minor |
+| `4.2.0-F5` | sysforge can build the repair in the background, and installs it when you confirm | med | large | minor |
 | `4.0.1-F8` | the PGO and BOLT toolchain build is removed | low | large | major |
 <!-- END roadmap-table -->
 
@@ -191,6 +193,36 @@ canonical ordering.
   probably leave the package to the tool that installed it. It ships an end-to-end scenario in which a
   package installed outside sysforge loses a library.
   *Priority: high · Effort: medium · Bump: minor* — the README is to lead with breakage, and this is that feature on its own.
+
+---
+
+- **`4.2.0-F4` — a desktop notification names the packages an upgrade broke.** The linkage hook's warning
+  appears only in the transaction's own output. A graphical updater may hide it, and in a long upgrade it
+  scrolls past. Show a notification in the user's session with the packages and the command that repairs them
+  (`4.2.0-F3`'s, once it exists), and show it again at the next login while they are still broken.
+  The hook runs as root with no session, so it shouldn't send anything itself. One way is a systemd user
+  path unit that watches the `linkage` sentinel the hook already writes, and checks the packages again
+  before it notifies. Decide how the unit gets enabled, since the passive check should need no setup, and
+  first confirm that the hook itself works on a system where neither `setup` nor `reconfigure` has run.
+  With no notification service it does nothing, and the hook's warning stays as it is.
+  A setting, `notify` by default, holds this and `4.2.0-F5`'s `prepare`, and can be turned off.
+  *Priority: high · Effort: medium · Bump: minor* — the warning only helps someone who sees it.
+
+---
+
+- **`4.2.0-F5` — sysforge can build the repair in the background, and installs it when you confirm.** An opt-in
+  value, `prepare`, of `4.2.0-F4`'s setting. After a transaction breaks a package, a job outside the hook
+  runs `4.2.0-F3`'s repair as the user, at low priority, up to the install. The notification then says the fix is
+  ready, and one confirmation installs it. Nothing is installed without the user.
+  It can't run in the hook: `pacman` still holds its database lock there, hooks run as root, and a long build
+  would hold up the upgrade. It builds only the exact source the user last accepted at review, a
+  `-git` package's upstream commit included, never newer code. If there is no accepted source, as
+  for a package only another helper has built, or if it no longer builds, it falls back to `notify`
+  and says why. Building dependencies that aren't installed need root, so those fall back too.
+  Before the install it checks again that the package is still broken and that the build fits what
+  is installed now. Installing without a confirmation is out of scope: it would need standing root
+  permission for packages nobody looked at. Needs `4.2.0-F3` and `4.2.0-F4`.
+  *Priority: med · Effort: large · Bump: minor* — the slow part of a repair is done before the user sits down to it.
 
 ---
 
