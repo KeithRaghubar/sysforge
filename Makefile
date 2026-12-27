@@ -8,7 +8,7 @@
         release-hygiene release-regen release-static release-coverage-restamp release-container \
         release-vm-stable release-vm-git release-provenance release-pr release-merge release-aur release-aur-stable release-aur-git \
         release-setup \
-        vm-deps vm-image vm-boot vm-boot-gui vm-snapshot vm-loadvm vm-fetch-iso vm-iso vm-monitor vm-console vm-savevm vm-snapshots vm-ssh vm-ssh-builder vm-stop vm-clean \
+        vm-deps vm-image vm-boot vm-boot-gui vm-snapshot vm-loadvm vm-fetch-iso vm-key vm-iso vm-monitor vm-console vm-savevm vm-snapshots vm-ssh vm-ssh-builder vm-stop vm-clean \
         vm-pkg-stable vm-pkg-git vm-pkg-all vm-install-stable vm-install-git vm-smoke vm-test vm-e2e vm-matrix \
         container-build container-smoke container-smoke-cachyos container-shell container-clean e2e e2e-coverage \
         ci-local
@@ -69,6 +69,8 @@ endef
 # The scripts in tools/vm/ read SYSFORGE_VM_DIR: one directory for both.
 VM_DIR := $(or $(VM_DIR),$(SYSFORGE_VM_DIR),$(HOME)/.local/share/sysforge-vm)
 export SYSFORGE_VM_DIR := $(VM_DIR)
+# The key the VM targets log in with; boot.sh hands its public half to the guest.
+export VM_SSH_KEY := $(or $(VM_SSH_KEY),$(wildcard $(VM_DIR)/key))
 VM_DISK = $(VM_DIR)/arch-sysforge.qcow2
 VM_DISK_SIZE ?= 40G
 VM_BUILD_DIR = $(VM_DIR)/build
@@ -101,7 +103,7 @@ help: ## List every target, grouped (this list)
 	@echo "           TYPE= (next-id)  BUMP= (check-bump)  VERSION= (check-standards-at)"
 	@echo "           PACMAN_FLAGS= (dev-deps*, e.g. --noconfirm for unattended runs)"
 	@echo "           TESTS= (coverage-ratchet-update)  NAME= (vm-loadvm/vm-savevm)  GUI= (vm-loadvm)"
-	@echo "           VM_CPU_MODEL=/VM_DISK_BUS= (every VM boot)  CELL= (vm-matrix)  VM_ISO_MIRROR= (vm-fetch-iso)"
+	@echo "           VM_CPU_MODEL=/VM_DISK_BUS= (every VM boot)  CELL= (vm-matrix)  VM_ISO_MIRROR= (vm-fetch-iso)  VM_SSH_KEY= (default: vm-key)"
 	@echo "           DISTRO= (container-*)  VM_USER= (vm-ssh, default root)"
 	@echo "           RUN_COVERAGE=0 RUN_VM_SMOKE=0 RUN_DISTRO_SMOKE=0 (preflight skips)"
 	@echo "           KEYID= (release-setup)"
@@ -534,6 +536,14 @@ vm-loadvm: ## Boot from a named savevm snapshot
 vm-snapshot: ## Boot from the default snapshot
 	./tools/vm/boot.sh --snapshot
 
+# No passphrase, and used for nothing but this VM, which only listens on
+# localhost. Every later boot gives the guest the public half (cell.sh).
+vm-key: ## Create an SSH key for the VM, so its targets stop asking for a password
+	@mkdir -p "$(VM_DIR)"
+	@if [ -f "$(VM_DIR)/key" ]; then echo "$(VM_DIR)/key exists already."; \
+	else ssh-keygen -q -t ed25519 -N '' -C sysforge-vm -f "$(VM_DIR)/key" && echo "Created $(VM_DIR)/key."; fi
+	@echo "The VM accepts it for root from its next boot (a running VM: make vm-stop first)."
+
 vm-fetch-iso: ## Download and verify the current Arch installer ISO for vm-iso (VM_ISO_MIRROR=)
 	./tools/vm/fetch-iso.sh
 
@@ -541,7 +551,7 @@ vm-iso: ## Boot the installer ISO in the VM directory
 	rm -f $(VM_DIR)/known_hosts
 	./tools/vm/boot.sh --iso
 
-VM_SSH = ssh -p 10022 -o UserKnownHostsFile=$(VM_DIR)/known_hosts -o StrictHostKeyChecking=accept-new
+VM_SSH = ssh -p 10022 -o UserKnownHostsFile=$(VM_DIR)/known_hosts -o StrictHostKeyChecking=accept-new $(if $(VM_SSH_KEY),-i $(VM_SSH_KEY) -o IdentitiesOnly=yes)
 
 # Default to root: it is the only account guaranteed to exist in every state the
 # VM tooling targets — the live ISO, a half-installed system mid-pipeline, and an

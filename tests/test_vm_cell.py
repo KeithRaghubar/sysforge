@@ -5,6 +5,7 @@
 """tools/vm/cell.sh and boot.sh's snapshot check (4.0.1-DEV5), with QEMU
 stubbed: which accelerator a CPU model gets, and what is refused. That each
 combination really boots is `make vm-matrix`."""
+import base64
 import os
 import subprocess
 from pathlib import Path
@@ -102,3 +103,28 @@ def test_a_snapshot_restores_only_on_the_hardware_it_was_saved_with(
     assert proc.returncode == 1
     assert ("restores only with the same ones" in proc.stderr) is refused
     assert ("Disk image not found" in proc.stdout) is not refused
+
+
+def test_the_key_reaches_the_guest_as_a_credential(cell, tmp_path):
+    (tmp_path / "key.pub").write_text("ssh-ed25519 AAAA sysforge-vm\n")
+    out = cell(f'vm_key_args "{tmp_path}/key"; echo "${{KEY_ARGS[*]}}"').stdout
+    name, _, value = out.splitlines()[0].rpartition("root=")
+    assert name.endswith("io.systemd.credential.binary:ssh.authorized_keys.")
+    assert base64.b64decode(value) == b"ssh-ed25519 AAAA sysforge-vm\n"
+
+
+@pytest.mark.parametrize(("key", "said"), [("", False), ("/nonexistent/key", True)])
+def test_without_a_public_key_the_vm_boots_as_before(cell, key, said):
+    proc = cell(f'vm_key_args "{key}"; echo "${{#KEY_ARGS[@]}}"')
+    assert proc.returncode == 0 and proc.stdout.startswith("0\n")
+    assert ("no public key" in proc.stderr) is said
+
+
+def test_vm_key_never_replaces_a_key(tmp_path):
+    def vm_key():
+        subprocess.run(["make", "-s", "vm-key", f"VM_DIR={tmp_path}"],
+                       cwd=VM.parent.parent, check=True, capture_output=True)
+        return (tmp_path / "key").read_bytes()
+    first = vm_key()
+    assert (tmp_path / "key").stat().st_mode & 0o777 == 0o600
+    assert vm_key() == first

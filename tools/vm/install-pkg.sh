@@ -72,7 +72,7 @@ SSH_OPTS=(
     -o "StrictHostKeyChecking=accept-new"
     -o "ConnectTimeout=5"
 )
-[[ -n ${VM_SSH_KEY:-} ]] && SSH_OPTS+=(-i "$VM_SSH_KEY")
+[[ -n ${VM_SSH_KEY:-} ]] && SSH_OPTS+=(-i "$VM_SSH_KEY" -o IdentitiesOnly=yes)
 
 # Evict any stale host key for this port before connecting. The VM is ephemeral
 # and regenerates its SSH host keys on every fresh install, so a known_hosts

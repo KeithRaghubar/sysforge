@@ -44,7 +44,7 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
-- **`4.0.1-DEV5` — the test VM boots with a chosen CPU model and disk bus.** **Before:** it always had the host's CPU and a virtio disk. **Now:** `VM_CPU_MODEL` and `VM_DISK_BUS` (`virtio`, `nvme`, `sata`, `emmc`) set them for every boot target. A model the host cannot run is refused with the missing features named, and another vendor's model runs emulated. `make vm-loadvm` refuses a snapshot saved with a different CPU or disk. `make vm-matrix` boots a Zen 2 on NVMe, a Zen 4 on SATA and an Intel CPU on eMMC, and in each checks what `sysforge run hardware` recorded and runs the smoke checks.
+- **`4.0.1-DEV5` — the test VM boots with a chosen CPU model and disk bus.** **Before:** it always had the host's CPU and a virtio disk. **Now:** `VM_CPU_MODEL` and `VM_DISK_BUS` (`virtio`, `nvme`, `sata`, `emmc`) set them for every boot target. A model the host cannot run is refused with the missing features named, and another vendor's model runs emulated. `make vm-loadvm` refuses a snapshot saved with a different CPU or disk. `make vm-matrix` boots a Zen 2 on NVMe, a Zen 4 on SATA and an Intel CPU on eMMC, and in each checks what `sysforge run hardware` recorded and runs the smoke checks. A failed one is listed with the step it failed at. `make vm-key` creates an SSH key that each boot hands to the VM, so none of its targets asks for the VM's password.
 
 ---
 

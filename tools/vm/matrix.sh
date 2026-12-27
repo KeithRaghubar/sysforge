@@ -9,8 +9,8 @@
 # "Other CPUs and disks".
 #
 # Usage: matrix.sh [CELL...]    default: all; a CELL is a name from the table
-# Env: VM_SSH_KEY  a private key root accepts; without one, every cell asks for
-#                  the VM's root password several times
+# Env: VM_SSH_KEY  a private key for the VM (make vm-key); without one, every cell
+#                  asks for root's password several times
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -28,7 +28,7 @@ CELLS=(
 host_vendor=$(awk -F': *' '/^vendor_id/ { print $2; exit }' /proc/cpuinfo)
 ssh_opts=(-p "$VM_PORT" -o "UserKnownHostsFile=$VM_DIR/known_hosts"
     -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30)
-[[ -n ${VM_SSH_KEY:-} ]] && ssh_opts+=(-i "$VM_SSH_KEY")
+[[ -n ${VM_SSH_KEY:-} ]] && ssh_opts+=(-i "$VM_SSH_KEY" -o IdentitiesOnly=yes)
 
 # The forwarded port accepts before the guest listens, so wait for sshd's banner.
 wait_for_ssh() {
@@ -64,30 +64,45 @@ sys.exit(bool(bad))
 ' "$@"
 }
 
+# The step a cell is in, for the summary. A file, since a cell is a subshell.
+step_file=$(mktemp)
+trap 'rm -f "$step_file"' EXIT
+step() { echo "$1" >"$step_file"; }
+
 run_cell() {
     local cpu=$1 bus=$2 vendor=$3 family=$4 model=$5 disk=$6 option=$7 out limit=120
     [[ $vendor == host ]] && vendor=$host_vendor
     [[ $vendor == "$host_vendor" ]] || limit=900   # emulated
     if [[ $option == CONFIG_MZEN* && $vendor != AuthenticAMD ]]; then option=-; fi
+    step "starting the VM"
     VM_CPU_MODEL=$cpu VM_DISK_BUS=$bus "$here/boot.sh" --snapshot || return 1
     trap 'make -s -C "$here/../.." vm-stop' EXIT
+    step "waiting for SSH"
     if ! wait_for_ssh "$limit"; then
         echo "  FAIL  no SSH after ${limit}s. If the disk was not found (make vm-console), the VM's" >&2
         echo "        initramfs lacks the $bus driver: tools/vm/README.md, \"Other CPUs and disks\"." >&2
         return 1
     fi
     ssh-keygen -R "[localhost]:$VM_PORT" -f "$VM_DIR/known_hosts" >/dev/null 2>&1 || true
+    step "logging in and installing the package"
     "$here/install-pkg.sh" stable --pkg-dir="$VM_DIR/build" || return 1
+    step "sysforge run hardware"
     out=$(ssh "${ssh_opts[@]}" root@localhost '
         sysforge run hardware >&2 &&
         lsblk -nsro NAME,TYPE "$(findmnt -nvo SOURCE /)" | awk "\$2 == \"disk\" { print \$1; exit }" &&
         cat "${SYSFORGE_STATE_DIR:-/var/lib/sysforge}/hardware_profile.toml"') || return 1
+    step "checking hardware_profile.toml"
     check_profile "$vendor" "$family" "$model" "$disk" "$option" <<<"$out" || return 1
+    step "the smoke checks"
     "$here/../smoke.sh"
 }
 
 wanted=("$@")
 summary=() failed=0
+if [[ -z ${VM_SSH_KEY:-} ]]; then
+    echo "No SSH key for the VM: each cell asks for root's password several times, and a prompt"
+    echo "left for two minutes fails it. 'make vm-key' creates one."
+fi
 for cell in "${CELLS[@]}"; do
     IFS='|' read -r name cpu bus vendor family model disk option <<<"$cell"
     [[ ${#wanted[@]} -eq 0 || " ${wanted[*]} " == *" $name "* ]] || continue
@@ -96,7 +111,7 @@ for cell in "${CELLS[@]}"; do
     if (set +e; run_cell "$cpu" "$bus" "$vendor" "$family" "$model" "$disk" "$option"); then
         summary+=("PASS  $name")
     else
-        summary+=("FAIL  $name"); failed=1
+        summary+=("FAIL  $name, at: $(<"$step_file")"); failed=1
     fi
 done
 if [[ ${#summary[@]} -eq 0 ]]; then

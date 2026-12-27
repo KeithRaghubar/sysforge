@@ -5,6 +5,7 @@
 #
 #   vm_cpu_args MODEL        -> CPU_ARGS, and CPU_NOTE when there is one
 #   vm_disk_args BUS IMAGE   -> DISK_ARGS
+#   vm_key_args KEY          -> KEY_ARGS, for a guest that accepts KEY as root
 
 VM_CPUINFO=${VM_CPUINFO:-/proc/cpuinfo}
 
@@ -74,4 +75,18 @@ vm_disk_args() {
         *)      echo "VM_DISK_BUS: '$bus' is not one of virtio, nvme, sata, emmc." >&2
                 return 1 ;;
     esac
+}
+
+# systemd reads the credential from the firmware tables and its tmpfiles.d
+# writes root's authorized_keys at boot, unless the VM already has that file.
+vm_key_args() {
+    local public
+    KEY_ARGS=()
+    [[ -n $1 ]] || return 0
+    if [[ ! -r $1.pub ]]; then
+        echo "VM_SSH_KEY: no public key at $1.pub, so the VM is not given one." >&2
+        return 0
+    fi
+    public=$(base64 -w0 <"$1.pub")
+    KEY_ARGS=(-smbios "type=11,value=io.systemd.credential.binary:ssh.authorized_keys.root=$public")
 }

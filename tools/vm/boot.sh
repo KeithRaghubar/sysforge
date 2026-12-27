@@ -37,6 +37,9 @@
 # host cannot boot is refused with the reason (cell.sh); see README.md, "Other
 # CPUs and disks".
 #
+# VM_SSH_KEY names a private key whose public half (KEY.pub) the guest accepts
+# for root from this boot on; the make targets set it once `make vm-key` ran.
+#
 # QEMU monitor (for loadvm, info snapshots, etc.):
 #   make vm-monitor               (wraps socat to ~/.local/share/sysforge-vm/qemu-monitor.sock)
 #   make vm-savevm NAME=clean     — save current state as 'clean' snapshot
@@ -165,6 +168,7 @@ fi
 
 vm_disk_args "$VM_DISK_BUS" "$DISK_IMAGE" || exit 1
 vm_cpu_args "$VM_CPU_MODEL" || exit 1
+vm_key_args "${VM_SSH_KEY:-}"
 
 # Copy OVMF vars template on first run — QEMU writes EFI vars back to this
 # file; it must be a writable per-VM copy, not the system template.
@@ -191,6 +195,9 @@ QEMU_ARGS=(
     # UEFI firmware (no Secure Boot)
     -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE"
     -drive "if=pflash,format=qcow2,file=$OVMF_VARS"
+
+    # root's SSH key, when there is one (make vm-key)
+    "${KEY_ARGS[@]}"
 
     # Network: user-mode NAT, SSH port forwarded to host
     -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:${SSH_PORT}-:22"

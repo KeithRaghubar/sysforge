@@ -36,7 +36,7 @@ control=$(mktemp -d)
 ssh_opts=(-p "$VM_PORT"
     -o "UserKnownHostsFile=$VM_DIR/known_hosts" -o StrictHostKeyChecking=accept-new
     -o ControlMaster=auto -o "ControlPath=$control/ssh" -o ControlPersist=yes)
-[[ -n ${VM_SSH_KEY:-} ]] && ssh_opts+=(-i "$VM_SSH_KEY")
+[[ -n ${VM_SSH_KEY:-} ]] && ssh_opts+=(-i "$VM_SSH_KEY" -o IdentitiesOnly=yes)
 trap 'ssh "${ssh_opts[@]}" -O exit root@localhost 2>/dev/null || true; rm -rf "$control"' EXIT
 
 echo "==> Copying the checkout to the VM"
