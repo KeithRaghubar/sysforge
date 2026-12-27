@@ -116,10 +116,15 @@ canonical ordering.
 | `4.2.0-B4` | doctor pkg --suggest and --apply name the library's package for a dropped symbol, not the broken one | high | small | patch |
 | `4.2.0-B7` | doctor doesn't fail a system that has no use for [multilib] | high | small | patch |
 | `4.2.0-DEV2` | an end-to-end scenario covers the hooks and repair commands with nothing set up | high | small | patch |
+| `4.2.0-DEV3` | a test fails when a lower level of use depends on a higher one | high | medium | patch |
 | `4.2.0-F3` | update can rebuild only the packages that are broken | high | medium | minor |
 | `4.2.0-F4` | a desktop notification names the packages an upgrade broke | high | medium | minor |
+| `4.2.0-F6` | doctor --apply and update rebuild a broken package through one shared repair | high | medium | minor |
 | `4.2.0-B5` | an AUR package rebuilt by another tool at the same version stays recorded as sysforge's build | med | small | patch |
 | `4.2.0-B6` | the first-install notice doesn't ask for setup that the hooks and repair commands don't need | med | small | patch |
+| `4.2.0-B10` | doctor reads boot and state settings without loading the pipeline | med | small | patch |
+| `4.2.0-B11` | the linkage hook loads only the code it uses | med | small | patch |
+| `4.2.0-B12` | doctor gives no build advice where sysforge has built nothing | med | small | patch |
 | `4.2.0-DOC3` | the docs say that sysforge works alongside another AUR helper | med | small | patch |
 | `4.2.0-F2` | doctor queues the broken packages it finds, and the next update rebuilds them | med | medium | minor |
 | `4.2.0-DOC2` | every pictured scenario has a recording and a diagram, and the recording shows the diagram | med | large | patch |
@@ -194,7 +199,7 @@ canonical ordering.
   and `4.2.0-F2`'s queue once that exists, whichever tool installed them. The hook's report names that
   command. Also decide what a repaired package becomes: today it joins the `sf-build` group with
   sysforge's flags, so with `IgnoreGroup` set the other helper stops updating it. A repair should
-  probably leave the package to the tool that installed it. It ships an end-to-end scenario in which a
+  probably leave the package to the tool that installed it. The rebuild itself is `4.2.0-F6`. It ships an end-to-end scenario in which a
   package installed outside sysforge loses a library.
   *Priority: high · Effort: medium · Bump: minor* — the README is to lead with breakage, and this is that feature on its own.
 
@@ -230,6 +235,18 @@ canonical ordering.
 
 ---
 
+- **`4.2.0-F6` — `doctor --apply` and `update` rebuild a broken package through one shared repair.** Today
+  `doctor._apply_rebuilds` builds a stand-in argument object and calls `update.cmd_update`, so the level 2 repair is a
+  level 3 command (§Philosophy "Levels of use"): it syncs sources and plans a whole update, and never forces the
+  rebuild, so a package at its current version is left alone. Add one repair operation over
+  `build_core.build_and_install` that takes the broken packages, always compiles them, checks them again
+  afterwards, and exits non-zero naming any still broken. `doctor --apply` and `update`'s broken-library rebuilds call it, as
+  do `4.2.0-F3` and `4.2.0-F5`; it never calls `update`. Whether a repaired package stays with the tool
+  that installed it (`4.2.0-F3`) is decided here.
+  *Priority: high · Effort: medium · Bump: minor* — `4.2.0-F3` and `4.2.0-F5` build on it.
+
+---
+
 ### Bugs
 
 - **`4.2.0-B3` — the rebuild command `doctor` and the linkage hook print does not always rebuild.** Both say
@@ -239,7 +256,9 @@ canonical ordering.
   container with a dropped symbol. `update` is not affected, since it forces the rebuilds it promotes.
   Either print `sysforge build --rebuild <pkg>` everywhere the command is suggested (the hook, `doctor`,
   `update`'s unmanaged line, the guides), or have `build` compile when the installed package fails the
-  linkage check. `build` should also say when it installs an existing file instead of building. An
+  linkage check. The command is written out separately in `linkage.format_report`, `doctor` and `update`, so give
+  it one home. The hook also ends with "the next `sysforge update` rebuilds the ones it tracks" when it
+  tracks none of the packages it named; print that line only when it applies. `build` should also say when it installs an existing file instead of building. An
   end-to-end scenario covers it, since `66-linkage` rebuilds only through `update`.
   *Priority: high · Effort: small · Bump: patch* — the advertised fix reports success and fixes nothing.
 
@@ -248,10 +267,10 @@ canonical ordering.
 - **`4.2.0-B4` — `doctor pkg --suggest` and `--apply` name the library's package for a dropped symbol, not the broken one.**
   For an undefined versioned symbol, `doctor._collect_suggestions` looks up who owns the libraries the
   broken file needs and offers those as rebuild candidates. In `4.2.0-DOC1`'s demo that is `demo-render`, while
-  the fix is to rebuild `demo-plugin`. `--apply` then hands the names to `update` without forcing a
-  rebuild, so a package at its current version is left alone. Without `--suggest`, a symbol finding has no
+  the fix is to rebuild `demo-plugin`. Without `--suggest`, a symbol finding has no
   fix line at all. Found by reading the code; reproduce it first. When the broken package is foreign or
-  tracked, suggest that package, as the missing-library case does, and have `--apply` force the rebuild.
+  tracked, suggest that package, as the missing-library case does. That `--apply` doesn't force the
+  rebuild is `4.2.0-F6`.
   *Priority: high · Effort: small · Bump: patch* — the offered fix doesn't fix the finding.
 
 ---
@@ -296,6 +315,31 @@ canonical ordering.
 
 ---
 
+- **`4.2.0-B10` — `doctor` reads boot and state settings without loading the pipeline.** Its boot check imports
+  `pipeline.stages.kernel.config` to learn the bootloader, which loads all the stage modules (32 on
+  2026-12-27), so a fault in a level 3 stage can break a level 2 check. Move the reader it needs to
+  `primitives/`, leaving a re-export. `doctor`, `graphics_cmd`, `revert_cmd`, `build_cmd` and `build_core` also import
+  `resolve_state_dir` through `pipeline.state`; take it from `primitives/paths.py`, its home.
+  *Priority: med · Effort: small · Bump: patch* — nothing fails today, but `4.2.0-DEV3` lists it as a violation.
+
+---
+
+- **`4.2.0-B11` — the linkage hook loads only the code it uses.** `linkage.py` needs `pacman.py`, which imports
+  `aur_resolve` for one name-parsing helper (`dep_name`). That pulls the AUR, git, network-policy, config and prompt
+  modules into a process that runs as root in every pacman transaction. Move `dep_name` to a small
+  module of its own, leaving a re-export, and see what else can go.
+  *Priority: med · Effort: small · Bump: patch* — less to break in the one part that must never fail.
+
+---
+
+- **`4.2.0-B12` — `doctor` gives no build advice where sysforge has built nothing.** On a system where it has built
+  no package, bare `doctor` still reports on compile caches and suggests installing `ccache` or `sccache`. Skip
+  the compile-cache check and other advice about building there, and say it was skipped. A check
+  the user names (`doctor system --cache`) still runs.
+  *Priority: med · Effort: small · Bump: patch* — it is noise for someone who only wants the health check.
+
+---
+
 ### Documentation
 
 - **`4.2.0-DOC2` — every pictured scenario has a recording and a diagram, and the recording shows the diagram.**
@@ -337,5 +381,17 @@ canonical ordering.
   command they print repairs it, and `extras`, `graphics check` and `revert-to-stock --dry-run` run. It ships
   with or after `4.2.0-B3`, since the printed command doesn't repair the package until then.
   *Priority: high · Effort: small · Bump: patch* — nothing else would catch a change that breaks the promise.
+
+---
+
+- **`4.2.0-DEV3` — a test fails when a lower level of use depends on a higher one.** §Philosophy "Levels of use" sets the
+  rule, and nothing checks it: `tests/test_module_layering.py` only keeps `primitives/` from importing
+  upward. Add a table giving each command its level, or none for a supporting command, and fail on a
+  command missing from it. Follow the imports from each level 1 and 2 entry point, imports inside functions
+  included, since that is how `doctor` reaches `update` and `pipeline.stages`. The linkage hook gets a short list
+  of allowed modules; level 2 may not reach `update` or `pipeline.stages`. Start from the entry points' own modules,
+  not `verbs/registry.py`, which imports every command. Existing violations (`4.2.0-F6`, `4.2.0-B10`, `4.2.0-B11`) go on
+  a list that may only shrink. `4.2.0-DEV2` covers what imports can't show, such as needing a setting.
+  *Priority: high · Effort: medium · Bump: patch* — first, so that the violations are listed and can't grow.
 
 ### Open questions
