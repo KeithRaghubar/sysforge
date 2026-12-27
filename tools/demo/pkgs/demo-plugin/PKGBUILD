@@ -1,0 +1,25 @@
+# The build that breaks in the symbols recording (docs/assets/symbols.tape):
+# a plugin that takes a std::string function from demo-render's copy, and
+# demo-app, the program that loads it.
+pkgname=demo-plugin
+pkgver=1.0
+pkgrel=1
+pkgdesc="sysforge demo: a plugin linked against demo-render"
+arch=('x86_64')
+license=('MIT')
+depends=('demo-render')
+source=('plugin.cpp' 'app.cpp')
+sha256sums=('SKIP' 'SKIP')
+
+build() {
+    # -ldemo-render comes before the libstdc++ the compiler adds, so the
+    # linker takes the std::string function from it.
+    ${CXX:-c++} $CPPFLAGS $CXXFLAGS $LDFLAGS -shared -fPIC \
+        -o libdemo-plugin.so plugin.cpp -ldemo-render
+    ${CXX:-c++} $CPPFLAGS $CXXFLAGS $LDFLAGS -o demo-app app.cpp -L. -ldemo-plugin
+}
+
+package() {
+    install -Dm755 libdemo-plugin.so "$pkgdir/usr/lib/libdemo-plugin.so"
+    install -Dm755 demo-app "$pkgdir/usr/bin/demo-app"
+}

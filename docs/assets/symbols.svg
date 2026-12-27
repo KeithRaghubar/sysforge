@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 560" width="1000" height="560" role="img" aria-labelledby="t d" font-family="ui-sans-serif, -apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+  <title id="t">A library drops a symbol without changing its version</title>
+  <desc id="d">Before: a plugin needs demo_render and std::string::~basic_string, both tagged DEMO_1, and libdemo-render.so.1 at version 1.0-1 exports both. After the library is rebuilt it has the same version and soname but no longer exports std::string::~basic_string, so the plugin cannot load. pacman sees no change. sysforge doctor pkg compares the two lists and names the missing symbol; rebuilding the plugin fixes it.</desc>
+  <defs>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#3fb950"/></marker>
+  </defs>
+  <rect x="1" y="1" width="998" height="558" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="2"/>
+  <g fill="#161b22" stroke="#30363d" stroke-width="1.5">
+    <rect x="36" y="62" width="400" height="136" rx="8"/><rect x="564" y="62" width="400" height="136" rx="8"/>
+    <rect x="36" y="262" width="400" height="136" rx="8"/><rect x="564" y="262" width="400" height="136" rx="8"/>
+  </g>
+  <rect x="580" y="356" width="368" height="30" rx="5" fill="none" stroke="#f85149" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <g stroke="#3fb950" stroke-width="2" fill="none" marker-end="url(#g)">
+    <path d="M438 137H560"/><path d="M438 171H560"/><path d="M438 337H560"/>
+  </g>
+  <path d="M438 371H560" stroke="#f85149" stroke-width="2" stroke-dasharray="6 4"/>
+  <path d="M491 363L507 379M507 363L491 379" stroke="#f85149" stroke-width="3"/>
+  <g fill="#f0f6fc" font-size="19" font-weight="600">
+    <text x="36" y="42">Before</text><text x="36" y="242">After the library is rebuilt</text>
+  </g>
+  <g fill="#b1bac4" font-size="16">
+    <text x="52" y="90">The plugin needs</text><text x="580" y="90">The library exports</text>
+    <text x="52" y="290">The plugin needs</text><text x="580" y="290">The library exports</text>
+  </g>
+  <g font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="16">
+    <g fill="#58a6ff">
+      <text x="52" y="112">libdemo-render.so.1</text><text x="580" y="112">libdemo-render.so.1  (1.0-1)</text>
+      <text x="52" y="312">libdemo-render.so.1</text><text x="580" y="312">libdemo-render.so.1  (1.0-1)</text>
+    </g>
+    <g fill="#f0f6fc">
+      <text x="52" y="143">demo_render@DEMO_1</text><text x="580" y="143">demo_render@DEMO_1</text>
+      <text x="52" y="177">std::string::~basic_string@DEMO_1</text><text x="580" y="177">std::string::~basic_string@DEMO_1</text>
+      <text x="52" y="343">demo_render@DEMO_1</text><text x="580" y="343">demo_render@DEMO_1</text>
+      <text x="52" y="377">std::string::~basic_string@DEMO_1</text>
+    </g>
+    <text x="764" y="377" fill="#f85149" text-anchor="middle">no longer exported</text>
+  </g>
+  <g fill="#161b22" stroke="#30363d" stroke-width="1.5">
+    <rect x="36" y="440" width="400" height="88" rx="8"/><rect x="564" y="440" width="400" height="88" rx="8" stroke="#3fb950"/>
+  </g>
+  <g text-anchor="middle">
+    <g font-size="18" font-weight="600" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace">
+      <text x="236" y="476" fill="#b1bac4">pacman</text><text x="764" y="476" fill="#3fb950">sysforge doctor pkg</text>
+    </g>
+    <g fill="#b1bac4" font-size="16">
+      <text x="236" y="504">same version, same soname: all fine</text><text x="764" y="504">names the missing symbol, so you can rebuild</text>
+    </g>
+  </g>
+</svg>

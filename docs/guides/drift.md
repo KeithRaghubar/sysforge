@@ -43,8 +43,24 @@ flowchart TD
 ```
 
 The hook looks for missing libraries only. `sysforge doctor pkg --all` checks every installed
-package, and also finds a library that is present but no longer has a symbol version a program
-needs. [Shared libraries and ABI](../concepts/shared-libraries-and-abi.md) explains how both happen.
+package for them, and also finds dropped symbols.
+
+### When a library drops a symbol
+
+A library can be rebuilt at the same version, with the same soname, and still lose a symbol that
+something you built needs. `pacman` and the hook see nothing wrong; the program fails when it starts:
+
+![Before, a plugin needs two symbols and the library exports both. After the library is rebuilt at the same version and soname, it no longer exports std::string::~basic_string. pacman sees no change; sysforge doctor pkg names the missing symbol](../assets/symbols.svg)
+
+`sysforge doctor pkg` names the symbol, and rebuilding the package that needs it fixes it. Pass
+`--rebuild`: the version hasn't changed, so without it `build` can install the old package file again.
+
+![demo-render was rebuilt at the same version, and demo-app stops with a symbol lookup error; sysforge doctor pkg demo-plugin names the missing std::string symbol; after sysforge build --rebuild, demo-app runs and doctor finds nothing](../assets/symbols.gif)
+
+This check reads the shared libraries (`.so` files) a package installs, and only the symbols that carry a
+[version tag](../concepts/shared-libraries-and-abi.md#symbol-versioning), such as `memcpy@GLIBC_2.14`.
+A program's own file gets the missing-library check only.
+[Shared libraries and ABI](../concepts/shared-libraries-and-abi.md) explains how both breakages happen.
 
 ---
 
@@ -87,7 +103,8 @@ When the diff is what you meant, rebuild the drifted packages:
 sysforge update --rebuild-on-flag-drift
 ```
 
-To rebuild a single package instead, use `sysforge build <pkg>`.
+To rebuild a single package instead, use `sysforge build --rebuild <pkg>`. Without `--rebuild`, `build`
+can install the package file from the earlier build again, because the version hasn't changed.
 
 The whole cycle on a fresh install: a package built with the shipped `standard` profile, the
 default switched to `optimized`, the drift reported, then rebuilt with the new flags.
@@ -256,7 +273,7 @@ rebuilding (--rebuild-on-flag-drift): mesa, ffmpeg; not queued: linux-sysforge (
 | see all drift, touching nothing | `sysforge update --explain-drift` |
 | rebuild what my profile change affected | `sysforge update --rebuild-on-flag-drift` |
 | rebuild after switching compilers | `sysforge update --rebuild-on-toolchain-drift` |
-| rebuild one package | `sysforge build <pkg>` |
+| rebuild one package | `sysforge build --rebuild <pkg>` |
 | keep one package on the other compiler | `sysforge build <pkg> --toolchain gcc --save-toolchain` |
 | rebuild a drifted kernel or LLVM package | the `sysforge run` command the drift line names |
 | check for broken library links | `sysforge doctor pkg --all` |

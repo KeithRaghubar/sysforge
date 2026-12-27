@@ -1,0 +1,26 @@
+# The library in the symbols recording (docs/assets/symbols.tape). With _std=1
+# it also exports copies of libstdc++'s std::string functions, as libLLVM can;
+# rebuilt with _std=0 it has the same version and soname without them.
+pkgname=demo-render
+_std=1
+pkgver=1.0
+pkgrel=1
+pkgdesc="sysforge demo: a library that can drop symbols"
+arch=('x86_64')
+license=('MIT')
+depends=('libstdc++')
+source=('render.cpp' 'render.map')
+sha256sums=('SKIP' 'SKIP')
+
+build() {
+    local std=()
+    if ((_std)); then std=(-DEXPORT_STD); fi
+    ${CXX:-c++} $CPPFLAGS $CXXFLAGS "${std[@]}" $LDFLAGS -shared -fPIC \
+        -Wl,-soname,libdemo-render.so.1 -Wl,--version-script=render.map \
+        -o libdemo-render.so.1 render.cpp
+}
+
+package() {
+    install -Dm755 libdemo-render.so.1 "$pkgdir/usr/lib/libdemo-render.so.1"
+    ln -s libdemo-render.so.1 "$pkgdir/usr/lib/libdemo-render.so"
+}
