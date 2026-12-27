@@ -202,8 +202,8 @@ canonical ordering.
   (`4.2.0-F3`'s, once it exists), and show it again at the next login while they are still broken.
   The hook runs as root with no session, so it shouldn't send anything itself. One way is a systemd user
   path unit that watches the `linkage` sentinel the hook already writes, and checks the packages again
-  before it notifies. Decide how the unit gets enabled, since the passive check should need no setup, and
-  first confirm that the hook itself works on a system where neither `setup` nor `reconfigure` has run.
+  before it notifies. Decide how the unit gets enabled, since the passive check needs no setup (§Philosophy
+  "Levels of use"). The hook itself was tried on 2026-12-27 where neither `setup` nor `reconfigure` had run, and works.
   With no notification service it does nothing, and the hook's warning stays as it is.
   A setting, `notify` by default, holds this and `4.2.0-F5`'s `prepare`, and can be turned off.
   *Priority: high · Effort: medium · Bump: minor* — the warning only helps someone who sees it.

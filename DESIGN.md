@@ -41,13 +41,34 @@ SysForge manages the profiled AUR-helper surface (install, update, and manage AU
 
 ## Philosophy
 
-SysForge was motivated by source-based distros' compile-time control and performance tuning, without their fragility and maintenance overhead. The core insight is that source-based systems conflate several concerns that are better separated:
+SysForge keeps an Arch system working through its updates, and builds packages the way the user wants them. The two are offered as levels, so a user can stop at the one they need (below).
+
+The building side was motivated by source-based distros' compile-time control and performance tuning, without their fragility and maintenance overhead. The core insight is that source-based systems conflate several concerns that are better separated:
 
 - **Hardware profiling** — what the machine has
 - **Compiler flags** — how to build for it
 - **Feature selection** — what to enable
 
 SysForge separates these into distinct config layers and produces a standard mutable Arch system as output. It is not a distro. There is no ISO, no divergence from upstream Arch, no custom package ecosystem.
+
+### Levels of use
+
+| Level | The user | SysForge | Main parts |
+|---|---|---|---|
+| **1. Passive check** | installs it and updates as before, with `pacman` or another AUR helper | names each foreign or source-built package a transaction left without a library it needs | the pacman hooks (§Primitives Layer) |
+| **2. Repair and diagnose** | runs a command when something is wrong | finds the cause, rebuilds what broke, goes back to the repo version | `doctor`, `graphics check`, `build --rebuild`, `revert-to-stock`, `extras` |
+| **3. Full suite** | lets SysForge manage builds | builds AUR and repo packages with chosen flags, tracks drift, upgrades the system and rebuilds in one run | `update`, profiles, PGO, the sandbox, `run kernel`, `run toolchain`, the bootstrap |
+
+`setup`, `config`, `state`, `log` and the other supporting commands belong to no level.
+
+**A lower level never depends on a higher one:**
+
+- Level 1 needs no command, setup or config. The linkage hook reads only pacman's local database and the packages' files. It never prompts, builds, or fails the transaction.
+- Level 2 needs no level 3 choice. It works on the shipped defaults, on packages SysForge did not build, and before `setup` or `run reconfigure` has run.
+- A level 1 or 2 feature may offer a higher level, but never moves the user there unasked.
+- Levels 1 and 2 leave other tools' packages to those tools. A check reports a package whoever installed it.
+
+A new feature names its level. One that needs something from a higher level belongs to that level, or needs a different design. Two parts of level 2 don't meet the rules yet (§Known Gaps).
 
 This document describes only **implemented** design. Planned features, candidate enhancements, and the rationale for purposely-excluded or abandoned ideas live in `/ROADMAP.md`. Roadmap items carry version-prefixed IDs (`<version>-<TYPE><n>`, counter reset only on a major/minor bump, not patch) that appear only in the roadmap and release notes — never here.
 
@@ -4591,14 +4612,16 @@ DAG stages are categorised as **bootstrap-only** (install, configure) or **repea
 
 Implemented behaviour that is incomplete or has known limitations. These are not deferred features — they are holes in currently active code. Planned and abandoned work is tracked in `/ROADMAP.md` and `docs/ROADMAP-ABANDONED.md`, not here; how the working parts behave is described in their own sections.
 
+**Repairing a package takes it over.** By the rules in §Philosophy "Levels of use", a repair should leave a package with the tool that installed it. Two things break that. `sysforge build` and `update` install every rebuild as a SysForge build: it gets the resolved profile's flags, joins `sf-build` (so `IgnoreGroup = sf-build` hides it from another helper's upgrades) and is tracked from then on. And `update`, the command that rebuilds what the linkage hook flagged, covers every installed foreign package, so it also builds their ordinary updates; only `sysforge build --rebuild <pkg>` repairs one package alone.
+
 **A repo package installed with plain `pacman -S` is not source-tracked.** `sysforge update` walks every installed AUR package, every package sysforge source-built (`build_state.toml`) and every repo package with a behaviour-changing override (§`sysforge update` → Phase 1). A repo package sysforge never built and has no override for is outside that set, so it gets no drift detection and no source rebuild, unless you build it once (`sysforge build <pkg>`), add an override in `packages.toml`, or set `[build] repo_mode = "build_from_source"`, which pulls every installed repo package into the walk.
 
 ---
 ## Scope & Non-Goals
 
-SysForge's lane is **build/package optimization and the health of what it
-builds**. It is a profiled package builder and the maintainer of the packages it
-produces — not a general configuration-management, backup, or system-provisioning
+SysForge's lane is **the health of the packages on the system, and building them
+well**. It checks what an update broke, repairs it, and builds and maintains
+packages with the user's flags, in the three levels §Philosophy describes — not a general configuration-management, backup, or system-provisioning
 tool. This boundary is what keeps the project focused; it is stated here (rather
 than rediscovered per feature) so proposed work can be measured against it.
 

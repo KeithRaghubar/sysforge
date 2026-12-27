@@ -1,8 +1,8 @@
 ## Scope & Non-Goals
 
-SysForge's lane is **build/package optimization and the health of what it
-builds**. It is a profiled package builder and the maintainer of the packages it
-produces — not a general configuration-management, backup, or system-provisioning
+SysForge's lane is **the health of the packages on the system, and building them
+well**. It checks what an update broke, repairs it, and builds and maintains
+packages with the user's flags, in the three levels §Philosophy describes — not a general configuration-management, backup, or system-provisioning
 tool. This boundary is what keeps the project focused; it is stated here (rather
 than rediscovered per feature) so proposed work can be measured against it.
 
