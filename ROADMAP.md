@@ -114,6 +114,9 @@ canonical ordering.
 |----|------|----------|--------|------|
 | `4.2.0-B3` | the rebuild command doctor and the linkage hook print does not always rebuild | high | small | patch |
 | `4.2.0-B4` | doctor pkg --suggest and --apply name the library's package for a dropped symbol, not the broken one | high | small | patch |
+| `4.2.0-F3` | update can rebuild only the packages that are broken | high | medium | minor |
+| `4.2.0-B5` | an AUR package rebuilt by another tool at the same version stays recorded as sysforge's build | med | small | patch |
+| `4.2.0-DOC3` | the docs say that sysforge works alongside another AUR helper | med | small | patch |
 | `4.2.0-F2` | doctor queues the broken packages it finds, and the next update rebuilds them | med | medium | minor |
 | `4.2.0-DOC2` | every pictured scenario has a recording and a diagram, and the recording shows the diagram | med | large | patch |
 | `4.2.0-F1` | doctor has a deep scan that also checks programs, and what the quick scan leaves out | med | large | minor |
@@ -178,6 +181,19 @@ canonical ordering.
 
 ---
 
+- **`4.2.0-F3` — `update` can rebuild only the packages that are broken.** Someone who uses another AUR helper,
+  or none, may want sysforge only to find what an upgrade broke and repair it. `sysforge update` can't do that:
+  it covers every installed AUR package, so it also builds each ordinary update. Add a repair-only run
+  (`update --broken` is a working name) that rebuilds just the packages needing a library that is gone,
+  and `4.2.0-F2`'s queue once that exists, whichever tool installed them. The hook's report names that
+  command. Also decide what a repaired package becomes: today it joins the `sf-build` group with
+  sysforge's flags, so with `IgnoreGroup` set the other helper stops updating it. A repair should
+  probably leave the package to the tool that installed it. It ships an end-to-end scenario in which a
+  package installed outside sysforge loses a library.
+  *Priority: high · Effort: medium · Bump: minor* — the README is to lead with breakage, and this is that feature on its own.
+
+---
+
 ### Bugs
 
 - **`4.2.0-B3` — the rebuild command `doctor` and the linkage hook print does not always rebuild.** Both say
@@ -204,6 +220,19 @@ canonical ordering.
 
 ---
 
+- **`4.2.0-B5` — an AUR package rebuilt by another tool at the same version stays recorded as sysforge's build.**
+  `install_reconcile.consume_external_installs` gives up a replaced package only if a sync repo carries it, so
+  that a lost self-install event can't drop every `-git` package. An AUR package therefore keeps its
+  record. A different version is caught, because the record no longer matches the installed one. At the
+  same version `state list` still says `source_built` and `update` reports no flag drift, while the
+  installed build has the other tool's flags. Reproduced on 2026-12-27 with another AUR helper in the
+  demo container. It needs a signal that doesn't depend on the event: the installed package has lost
+  the `sf-build` group, or its build date isn't the recorded build's. The end-to-end scenario
+  `65-external-install` gets this case.
+  *Priority: med · Effort: small · Bump: patch* — the record is wrong, but no package breaks.
+
+---
+
 ### Documentation
 
 - **`4.2.0-DOC2` — every pictured scenario has a recording and a diagram, and the recording shows the diagram.**
@@ -222,6 +251,17 @@ canonical ordering.
   finish: they have to come from the recording itself. Try it on one pair first, checking that the
   diagram is readable at README width and what it adds to the file size (three of the GIFs are already 2.5 to 3.6 MB).
   *Priority: med · Effort: large · Bump: patch* — visuals are how a new reader sees what sysforge does.
+
+---
+
+- **`4.2.0-DOC3` — the docs say that sysforge works alongside another AUR helper.** Getting started lists "No
+  other AUR helper" under Requirements. It means none is needed, but it reads as though none may be
+  installed. Say instead that sysforge handles AUR builds itself and works beside another helper: the
+  hooks run after every `pacman` transaction, whichever tool started it, and name any broken AUR
+  package. Say what to expect too: `update` covers every AUR package, a rebuilt package becomes a
+  sysforge build, and `IgnoreGroup = sf-build` (offered by `sysforge setup`) keeps the other helper off
+  it. Tried on 2026-12-27 with one helper and one package, so an end-to-end scenario should back the claim.
+  *Priority: med · Effort: small · Bump: patch* — the wording turns away users who could try sysforge as it is.
 
 ---
 
