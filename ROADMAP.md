@@ -113,6 +113,7 @@ canonical ordering.
 | ID | Item | Priority | Effort | Bump |
 |----|------|----------|--------|------|
 | `4.2.0-B3` | the rebuild command doctor and the linkage hook print does not always rebuild | high | small | patch |
+| `4.2.0-B4` | doctor pkg --suggest and --apply name the library's package for a dropped symbol, not the broken one | high | small | patch |
 | `4.2.0-F2` | doctor queues the broken packages it finds, and the next update rebuilds them | med | medium | minor |
 | `4.2.0-DOC2` | every pictured scenario has a recording and a diagram, and the recording shows the diagram | med | large | patch |
 | `4.2.0-F1` | doctor has a deep scan that also checks programs, and what the quick scan leaves out | med | large | minor |
@@ -160,8 +161,8 @@ canonical ordering.
 ---
 
 - **`4.2.0-F2` — `doctor` queues the broken packages it finds, and the next `update` rebuilds them.** `doctor pkg`
-  names a package with a missing library or symbol, but nothing remembers it: the user has to run the
-  command or pass `--apply`. Only the pacman hook's findings reach `update`, through the `linkage` sentinel.
+  names a package with a missing library or symbol, but nothing remembers it: the user has to rebuild it by
+  hand, and for a missing symbol `doctor` prints no command and `--apply` picks the wrong package (`4.2.0-B4`). Only the pacman hook's findings reach `update`, through the `linkage` sentinel.
   `doctor pkg` and `graphics check` add each broken package sysforge can rebuild (`linkage.scope_packages`)
   to a queue, and say so. Broken repo packages are only reported. `doctor` still builds and installs nothing.
   `--json` and a new `--no-queue` leave the queue alone, so scripts and timers have no side effects.
@@ -189,6 +190,17 @@ canonical ordering.
   linkage check. `build` should also say when it installs an existing file instead of building. An
   end-to-end scenario covers it, since `66-linkage` rebuilds only through `update`.
   *Priority: high · Effort: small · Bump: patch* — the advertised fix reports success and fixes nothing.
+
+---
+
+- **`4.2.0-B4` — `doctor pkg --suggest` and `--apply` name the library's package for a dropped symbol, not the broken one.**
+  For an undefined versioned symbol, `doctor._collect_suggestions` looks up who owns the libraries the
+  broken file needs and offers those as rebuild candidates. In `4.2.0-DOC1`'s demo that is `demo-render`, while
+  the fix is to rebuild `demo-plugin`. `--apply` then hands the names to `update` without forcing a
+  rebuild, so a package at its current version is left alone. Without `--suggest`, a symbol finding has no
+  fix line at all. Found by reading the code; reproduce it first. When the broken package is foreign or
+  tracked, suggest that package, as the missing-library case does, and have `--apply` force the rebuild.
+  *Priority: high · Effort: small · Bump: patch* — the offered fix doesn't fix the finding.
 
 ---
 

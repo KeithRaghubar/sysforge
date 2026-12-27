@@ -28,8 +28,9 @@ sysforge graphics check      # driver, Wayland and session checks, plus the libr
 sysforge doctor pkg mesa-git # one package's dependencies and libraries
 ```
 
-A library can also break a program without changing its version. `doctor` compares the symbols each
-library needs with the ones its dependencies export, and names what is missing:
+A library can also break a package without changing its version. `doctor` compares the versioned symbols
+a package's shared libraries need with the ones their dependencies export, and names what is missing
+([what it checks](docs/guides/drift.md#when-a-library-drops-a-symbol)):
 
 ![demo-render was rebuilt at the same version, and demo-app stops with a symbol lookup error; sysforge doctor pkg demo-plugin names the missing std::string symbol; after sysforge build --rebuild, demo-app runs and doctor finds nothing](docs/assets/symbols.gif)
 
