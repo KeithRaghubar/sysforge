@@ -117,6 +117,7 @@ canonical ordering.
 | `4.2.0-B7` | doctor doesn't fail a system that has no use for [multilib] | high | small | patch |
 | `4.2.0-DEV2` | an end-to-end scenario covers the hooks and repair commands with nothing set up | high | small | patch |
 | `4.2.0-DEV3` | a test fails when a lower level of use depends on a higher one | high | medium | patch |
+| `4.2.0-DOC4` | the README is organised around the three levels of use, and opens with the check after an update | high | medium | patch |
 | `4.2.0-F3` | update can rebuild only the packages that are broken | high | medium | minor |
 | `4.2.0-F4` | a desktop notification names the packages an upgrade broke | high | medium | minor |
 | `4.2.0-F6` | doctor --apply and update rebuild a broken package through one shared repair | high | medium | minor |
@@ -369,6 +370,23 @@ canonical ordering.
   sysforge build, and `IgnoreGroup = sf-build` (offered by `sysforge setup`) keeps the other helper off
   it. Tried on 2026-12-27 with one helper and one package, so an end-to-end scenario should back the claim.
   *Priority: med · Effort: small · Bump: patch* — the wording turns away users who could try sysforge as it is.
+
+---
+
+- **`4.2.0-DOC4` — the README is organised around the three levels of use, and opens with the check after an update.** Its
+  first reader is someone who wants an update not to break things; tuned builds come second. Today it goes from the
+  opening paragraph straight to the build loop. Open with the hook naming a broken package, in a new
+  recording, then the repair, then the full suite (§Philosophy "Levels of use").
+  *Lead with:* the hook's warning, working beside `pacman` and other AUR helpers, rebuilding what broke, `doctor pkg` and
+  `graphics check` (tested on Nvidia only).
+  *Mention:* whole-system `doctor`, `revert-to-stock`, `extras`, building, updating and reviewing AUR packages, the library
+  changes `update` shows before an upgrade, profiles and drift.
+  *Only link:* the sandbox and source freeze, PGO, AutoFDO, Propeller and `bench`, kernels and boot entries, the ISO install.
+  *Leave out:* the custom LLVM toolchain and `artifact`.
+  Say early that the automatic check covers AUR packages and sysforge's own builds, and finds missing
+  libraries only. It catches a break after the update; it doesn't prevent one. `4.2.0-F4` and `4.2.0-F5` are added
+  when they ship. Needs `4.2.0-B3`, so that the repair command shown works, and goes with `4.2.0-DOC3`.
+  *Priority: high · Effort: medium · Bump: patch* — it is the first thing a new user reads.
 
 ---
 
