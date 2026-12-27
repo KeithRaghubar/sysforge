@@ -113,6 +113,7 @@ canonical ordering.
 | ID | Item | Priority | Effort | Bump |
 |----|------|----------|--------|------|
 | `4.2.0-B3` | the rebuild command doctor and the linkage hook print does not always rebuild | high | small | patch |
+| `4.2.0-F2` | doctor queues the broken packages it finds, and the next update rebuilds them | med | medium | minor |
 | `4.2.0-DOC2` | every pictured scenario has a recording and a diagram, and the recording shows the diagram | med | large | patch |
 | `4.2.0-F1` | doctor has a deep scan that also checks programs, and what the quick scan leaves out | med | large | minor |
 | `4.0.1-F8` | the PGO and BOLT toolchain build is removed | low | large | major |
@@ -155,6 +156,24 @@ canonical ordering.
   out `ldd`. Out of scope: comparing types and structure layouts, which needs debug info that
   packages don't ship.
   *Priority: med · Effort: large · Bump: minor* — a program broken this way is found only by running it.
+
+---
+
+- **`4.2.0-F2` — `doctor` queues the broken packages it finds, and the next `update` rebuilds them.** `doctor pkg`
+  names a package with a missing library or symbol, but nothing remembers it: the user has to run the
+  command or pass `--apply`. Only the pacman hook's findings reach `update`, through the `linkage` sentinel.
+  `doctor pkg` and `graphics check` add each broken package sysforge can rebuild (`linkage.scope_packages`)
+  to a queue, and say so. Broken repo packages are only reported. `doctor` still builds and installs nothing.
+  `--json` and a new `--no-queue` leave the queue alone, so scripts and timers have no side effects.
+  `update` checks each entry again, lists the ones still broken in its plan with the reason, and drops
+  an entry once its rebuild is installed, or once the package is fixed or removed. The hook's flag moves
+  to the same rule: today it is cleared before the rebuild runs. The re-check has to include the symbol scan,
+  because `linkage.broken_packages` looks only for missing libraries and would drop a package queued
+  for a symbol. `build` names what is queued but doesn't add it to the run, and building a queued
+  package takes it off. The design's "`doctor` is read-only" passages become "never changes
+  packages". It ships an end-to-end scenario, since the state crosses commands. `4.2.0-F1`'s findings
+  can use the same queue.
+  *Priority: med · Effort: medium · Bump: minor* — a finding is acted on without copying a command.
 
 ---
 
