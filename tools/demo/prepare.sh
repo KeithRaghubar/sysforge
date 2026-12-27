@@ -14,4 +14,4 @@ cd ~
 sudo sysforge run hardware </dev/null
 sudo EDITOR=true sysforge run reconfigure </dev/null
 # The packages the symbols recording breaks and repairs.
-cp -r "$(dirname "$0")/pkgs" ~/demo-pkgs
+cp -R "$(dirname "$0")/pkgs" ~/demo-pkgs

@@ -22,10 +22,10 @@ Set WaitTimeout 3m
 Hide
 Type "podman exec -it -u demo -w /home/demo $DEMO_CONTAINER bash" Enter
 Sleep 1s
-Type "cd ~/demo-pkgs/demo-render && makepkg -fi --noconfirm && cd .. && sysforge build ./demo-plugin -si && demo-app && echo BUILT-OK" Enter
-Wait+Line /^BUILT-OK/
-Type "cd demo-render && sed -i 's/^_std=1/_std=0/' PKGBUILD && makepkg -fi --noconfirm && cd .. && echo DROPPED-OK" Enter
-Wait+Line /^DROPPED-OK/
+Type "cd ~/demo-pkgs/demo-render && makepkg -fi --noconfirm && cd .. && sysforge build ./demo-plugin -si && demo-app && PS1='built> '" Enter
+Wait+Line /^built> ?$/
+Type "cd demo-render && sed -i 's/^_std=1/_std=0/' PKGBUILD && makepkg -fi --noconfirm && cd .. && PS1='dropped> '" Enter
+Wait+Line /^dropped> ?$/
 Type "PS1='$ '; clear" Enter
 Sleep 1s
 Show
