@@ -79,6 +79,12 @@ Mechanism lives in the cited §DESIGN section.
   loop. File-conflict isolation (retry without pacman's named culprits) lives only in
   `install_built`; `batch_install_pkgs` just reports them via `conflicts_out` and never retries
   (`3.2.0-B33`). Tests monkeypatch `sysforge.build_core.X`. §CLI Verb.
+- **Repairing a broken package**: `repair_core` (`find_broken`, `plan`, `run_plan`, `recheck`) behind
+  `repair` and `doctor pkg --apply`; `update` keeps its rebuilds in its own batch and calls `recheck`.
+  A package with no source-build record is built with `BuildTarget.adopt = False` (plain flags, no
+  `sf-build`, no record): repairing never takes a package over. What waits is `primitives/repair_queue.py`;
+  an entry leaves only through `settle`, after a check that the package works. Printed commands come from
+  `linkage.repair_command`/`rebuild_command`. §CLI Verb Framework → `repair`.
 - **PKGBUILD review gate**: `build_and_install(review=…, review_trusted=…)` →
   `pkgbuild_review.review_target`; both verbs resolve via `resolve_review_policy`; a refusal drops
   the target (never aborts). `update` asks first via `build_core.review_before_build` (`4.1.0-F9`,
