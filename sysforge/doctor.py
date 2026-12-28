@@ -599,12 +599,15 @@ class AbiWalk:
             return _names_memo[0]
 
         from sysforge.ui import progress
+        deep = self._deep_scan(targets) if getattr(self.args, "deep", False) else {}
         for pkgname in targets:
             # B11: surface the in-progress package instead of a static "starting…".
             progress.phase(f"doctor: auditing {pkgname}")
             dep_issues, abi_issues, so_paths, abi_skipped = _check_one(
                 pkgname, ldconfig_set, installed, file_root,
                 benign_sink=self.benign, installed_names=_installed_names)
+            deep_issues = [i for i in deep.get(pkgname, []) if i not in abi_issues]
+            abi_issues += deep_issues
             version = installed.get(pkgname)
             origin = _origin_tag(pkgname, foreign, installed, tracked=tracked_names)
             results.append(WalkResult(pkgname, version, origin, dep_issues,
@@ -633,11 +636,13 @@ class AbiWalk:
             # `_sugg` binds this iteration's suggestions — a bare closure over
             # the loop variable would resolve late and mis-attribute
             # remediations across packages (ruff B023).
-            def _remediation(issue: str, _sugg=suggestions, _pkg=pkgname) -> str:
+            def _remediation(issue: str, _sugg=suggestions, _pkg=pkgname,
+                             _deep=deep_issues) -> str:
                 if not _sugg or issue not in _sugg:
                     if _pkg in self.rebuildable and (
                             _ABI_NEEDED_ISSUE_RE.search(issue)
-                            or _ABI_UNDEF_ISSUE_RE.match(issue)):
+                            or _ABI_UNDEF_ISSUE_RE.match(issue)
+                            or issue in _deep):
                         return (f"rebuild {_pkg} against the current libraries: "
                                 f"`{linkage.repair_command([_pkg])}`")
                     return ""
@@ -661,6 +666,18 @@ class AbiWalk:
         self.scanned = len(targets)
         self.results = results
         return findings
+
+    def _deep_scan(self, targets: list[str]) -> dict[str, list[str]]:
+        """``--deep`` (4.2.0-F1): the checks that take longer, for the whole
+        walk at once, since its packages share most of their libraries."""
+        from sysforge.primitives import deep_scan
+        from sysforge.ui import progress
+
+        def on_done(done: int, total: int) -> None:
+            progress.phase(f"doctor: deep scan, {done}/{total} packages")
+        found = deep_scan.scan([t for t in targets if t in self.installed],
+                               files_by_pkg=pacman.get_all_package_files(), on_done=on_done)
+        return {name: [f.message for f in findings] for name, findings in found.items()}
 
     def _classify(self, pkgname: str, suggestions: dict) -> None:
         """Bucket one package's classified suggestions into the walk-wide
@@ -1913,6 +1930,11 @@ class DoctorPkgVerb(Verb):
                  "graphics system-state probes use `doctor system --graphics`.")
         p.add_argument("--shallow", action="store_true",
             help="Do not recurse into transitive dependencies of each target.")
+        p.add_argument("--deep", action="store_true",
+            help="Also check programs for symbols their libraries dropped, and "
+                 "packages for a missing interpreter, a Python, Perl or kernel "
+                 "version that is gone, and a CPU level this machine lacks. With "
+                 "--all it takes a minute or more.")
         p.add_argument("--findings-only", action="store_true", dest="findings_only",
             help="Suppress clean lines; print only packages with issues.")
         p.add_argument("--suggest", "-s", action="store_true",

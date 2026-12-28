@@ -99,6 +99,21 @@ All report output (headers, issue lines, summary) flows through `log.ui` (→ st
 
 **`--json`** (`3.4.0-F7`, standards row 32) on `doctor`, `doctor system` and `doctor pkg`. Each axis's `AxisResult` becomes one entry through `diagnostics.axis_document` (name, label, `errors`, findings, and the roster, with each skip as `{check, reason}`) in place of `render_axis`; `_run_system_axes` emits them, and `_render_pkg_axes` collects them into the `json_docs` list it is passed so `cmd_doctor_pkg` can add the walk's `affected` list (the walk summary is not rendered). The error count, and so the exit code, is the one `render_axis` would have returned. `--json` with `--apply` is refused in `DoctorPkgVerb.pre_check` (exit 2), since `--apply` rebuilds.
 
+**`--deep`** (`4.2.0-F1`, `primitives/deep_scan.py`) adds the checks that take longer to the ABI walk. The default walk stays as it is. Each check was kept or dropped by a trial over a full desktop system, where nothing known to be broken was installed, so every finding was a false positive:
+
+| Check | Trial | |
+|---|---|---|
+| versioned symbols in programs, as for libraries | clean, once a missing library outranks the symbols it would have had | kept |
+| unversioned symbols no library in the load closure defines, for a program with an interpreter and `BIND_NOW` | clean: the loader resolves them all before such a program starts | kept |
+| the same for plugins and lazily bound programs | bash's loadable builtins, Node addons and a container toolkit, all working | dropped |
+| program interpreter (`PT_INTERP`), and `#!` of a file in a `bin` directory | clean | kept |
+| `#!` anywhere else | sample and test scripts for shells nobody installed | dropped |
+| Python, Perl and kernel modules for a version that is gone | clean | kept |
+| the x86-64 level an ELF note says is *needed*, against `/proc/cpuinfo` | clean; the level *used* also counts code chosen at run time | kept |
+| `RUNPATH` directories that don't exist | 23 working packages, left over from build trees | dropped |
+
+It reads files and never runs one, so it doesn't use `ldd`. Types and structure layouts aren't compared: that needs debug info packages don't ship. Starting a process per file would cost more than the checks, so `Scanner` reads a package's files with one `nm` and one `readelf`, shares library exports across the walk (`abi_check.AbiCache`) and runs packages in threads. Findings aren't ranked: each means that something can't start or load. `deep_scan.broken_packages` (missing libraries plus this scan) is also what `repair`, `update`, the queue and the notification check a package with, so a repair is judged by whatever made it necessary; the hook keeps to `linkage.broken_packages`.
+
 **The repair queue** (`4.2.0-F2`). `doctor` never changes a package, but `doctor pkg` and `graphics check` queue the broken ones SysForge can rebuild (`_queue_broken`, over the affected packages in `AbiWalk.rebuildable` that `repair_core.find_broken` also calls broken) and print `sysforge repair <pkgs>`; the next `update` rebuilds them too (§`repair_queue.py`). Broken repo packages are only reported. `--no-queue` and `--json` leave the queue alone, so scripts and timers have no side effects, and an unwritable state directory only drops the "queued" part of the line.
 
 **`--apply`** (implies `--suggest`) repairs the REBUILD-classified candidates and the packages the queue check calls broken (a missing library leads to no candidate) through `repair_core` (`4.2.0-F6`, §CLI Verb Framework → `repair`), after its own y/N (`--yes` skips). Install candidates are printed as `→ run: sysforge build <pkg>`, and repo packages SysForge didn't build as `→ run: sudo pacman -S <pkg>`; neither is run. `--dry-run` reports the list without building. Its exit code is the repair's, so a successful repair exits 0 even though doctor found issues. That run takes the install sentinel and the build throttle. The end-to-end scenario `66-linkage` runs it.

@@ -74,7 +74,16 @@ something you built needs. `pacman` and the hook see nothing wrong; the program 
 
 This check reads the shared libraries (`.so` files) a package installs, and only the symbols that carry a
 [version tag](../concepts/shared-libraries-and-abi.md#symbol-versioning), such as `memcpy@GLIBC_2.14`.
-A program's own file gets the missing-library check only.
+A program's own file gets the missing-library check only, unless you ask for the deep scan:
+
+```bash
+sysforge doctor pkg PKG --deep      # one package and what it depends on
+sysforge doctor pkg --all --deep    # every package; takes a minute or more
+```
+
+It also checks programs for dropped symbols, and packages for an interpreter that is gone, modules built
+for a Python, Perl or kernel version that is no longer installed, and a CPU level your machine lacks.
+
 [Shared libraries and ABI](../concepts/shared-libraries-and-abi.md) explains how both breakages happen.
 
 ---

@@ -185,6 +185,7 @@
     "--abi": null,
     "--all": null,
     "--apply": null,
+    "--deep": null,
     "--dry-run": null,
     "--findings-only": null,
     "--graphics": null,

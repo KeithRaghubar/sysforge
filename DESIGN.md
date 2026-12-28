@@ -292,6 +292,7 @@ sysforge/
 │   ├── config.py  # SysForge config file loading
 │   ├── config_presets.py  # the `sysforge setup` presets, as data (3.5.0-F9)
 │   ├── config_schema.py  # what a live config file may contain, and the edits that bring one back in line (3.5.0-F18)
+│   ├── deep_scan.py  # every check of whether an installed package can still run (4.2.0-F1)
 │   ├── dep_analysis.py  # pre-build dependency analysis
 │   ├── dep_spec.py  # the package name in a dependency string such as `cmake>=3.16`
 │   ├── deprecations.py  # Registry of surfaces pending removal — standards row 24
@@ -1643,11 +1644,11 @@ Level 2 (`4.2.0-F3`, `RepairVerb` in `repair_cmd.py`, Everyday tier): rebuild wh
 
 The operation is `repair_core.py` (`4.2.0-F6`), also behind `doctor pkg --apply`; it never loads `update`:
 
-- `find_broken(names)` is the one check: `linkage.broken_packages(…, symbols=True)`, missing libraries plus versioned symbols a library dropped.
+- `find_broken(names)` is the one check: `deep_scan.broken_packages`, missing libraries plus everything `doctor pkg --deep` looks for.
 - `plan(names)` makes one target per pkgbase, with only the members installed. A package with a source-build record uses the checkout it was built from, keeps its profile and stays a SysForge build. Any other **stays with the tool that installed it**: `BuildTarget.adopt = False` builds it with the plain `makepkg.conf` flags, no `sf-build` group, no host-specific patch and no `build_state` record, a failure included, and so are its AUR dependencies when every target is like that. A stage-owned package is left to `sysforge run <stage>`.
 - `run_plan` builds through `build_core.build_and_install`, always with makepkg's `-f` because the version is unchanged, then checks again and settles the queue. `report` exits 1 when anything is still broken, failed, refused or without a PKGBUILD.
 
-**`repair --prepare`** (`4.2.0-F5`) builds the plan's targets, one at a time, and installs nothing. It never asks and never uses root, so it builds only what `_why_not_prepare` passes: the checkout is at the commit last accepted at review with no uncommitted edits; no source can have moved (`vcs_pkgver.why_source_can_move`: a checksum or a full commit hash pins one, and any other git source must sit in makepkg's mirror at the recorded `built_upstream_commit`, built with `--holdver`); every dependency is installed; it doesn't build in the sandbox. The result must not be older than the installed version, and `linkage.broken_archives` checks it as if installed. `build_and_install(install=False)` leaves `build_state` describing the installed version; `install_built` puts the new record in when the file is installed. `plan` offers a prepared build only while its files are unchanged, the installed versions are the same and it still fits the system; otherwise the target is built as usual.
+**`repair --prepare`** (`4.2.0-F5`) builds the plan's targets, one at a time, and installs nothing. It never asks and never uses root, so it builds only what `_why_not_prepare` passes: the checkout is at the commit last accepted at review with no uncommitted edits; no source can have moved (`vcs_pkgver.why_source_can_move`: a checksum or a full commit hash pins one, and any other git source must sit in makepkg's mirror at the recorded `built_upstream_commit`, built with `--holdver`); every dependency is installed; it doesn't build in the sandbox. The result must not be older than the installed version, and `deep_scan.broken_archives` checks it as if installed. `build_and_install(install=False)` leaves `build_state` describing the installed version; `install_built` puts the new record in when the file is installed. `plan` offers a prepared build only while its files are unchanged, the installed versions are the same and it still fits the system; otherwise the target is built as usual.
 
 **The notification** (`4.2.0-F4`, `notify.py`, level 1). The hook has no desktop session, so systemd user units do it. `sysforge-notify.path` watches the `linkage` sentinel and runs `sysforge.notify` through `tools/notify-helper.sh`, which finds a checkout's sysforge as the hook helper does; `sysforge-notify-login.service` runs it with `--login` for whatever is still queued. The package enables both for every user through `default.target.wants`, and `ConditionUser=!@system` skips greeters. The module waits for a running sysforge install to end, checks the packages again and calls `org.freedesktop.Notifications` through `busctl`, retrying for two minutes because a login may start the service later; with none it gives up. It never clears the sentinel: deleting that file triggers the path unit too, so a triggered run also acts only on names found in it. `[repair] notify` is `on` (default), `prepare` or `off`. With `prepare` it also starts `sysforge-prepare.service` (idle CPU and I/O class), which runs `repair --prepare` and then `notify --prepared`; a login doesn't retry a package that could not be prepared, the next transaction does. `make dev-install` links the same units; `sysforge setup`, which copies the hooks where neither installed them, doesn't.
 
@@ -2102,6 +2103,21 @@ Foreign-package origin tags carry an extra `[untracked]` suffix when the pkgname
 All report output (headers, issue lines, summary) flows through `log.ui` (→ stderr + unified log file) so external callers that scrape the unified log see doctor findings.
 
 **`--json`** (`3.4.0-F7`, standards row 32) on `doctor`, `doctor system` and `doctor pkg`. Each axis's `AxisResult` becomes one entry through `diagnostics.axis_document` (name, label, `errors`, findings, and the roster, with each skip as `{check, reason}`) in place of `render_axis`; `_run_system_axes` emits them, and `_render_pkg_axes` collects them into the `json_docs` list it is passed so `cmd_doctor_pkg` can add the walk's `affected` list (the walk summary is not rendered). The error count, and so the exit code, is the one `render_axis` would have returned. `--json` with `--apply` is refused in `DoctorPkgVerb.pre_check` (exit 2), since `--apply` rebuilds.
+
+**`--deep`** (`4.2.0-F1`, `primitives/deep_scan.py`) adds the checks that take longer to the ABI walk. The default walk stays as it is. Each check was kept or dropped by a trial over a full desktop system, where nothing known to be broken was installed, so every finding was a false positive:
+
+| Check | Trial | |
+|---|---|---|
+| versioned symbols in programs, as for libraries | clean, once a missing library outranks the symbols it would have had | kept |
+| unversioned symbols no library in the load closure defines, for a program with an interpreter and `BIND_NOW` | clean: the loader resolves them all before such a program starts | kept |
+| the same for plugins and lazily bound programs | bash's loadable builtins, Node addons and a container toolkit, all working | dropped |
+| program interpreter (`PT_INTERP`), and `#!` of a file in a `bin` directory | clean | kept |
+| `#!` anywhere else | sample and test scripts for shells nobody installed | dropped |
+| Python, Perl and kernel modules for a version that is gone | clean | kept |
+| the x86-64 level an ELF note says is *needed*, against `/proc/cpuinfo` | clean; the level *used* also counts code chosen at run time | kept |
+| `RUNPATH` directories that don't exist | 23 working packages, left over from build trees | dropped |
+
+It reads files and never runs one, so it doesn't use `ldd`. Types and structure layouts aren't compared: that needs debug info packages don't ship. Starting a process per file would cost more than the checks, so `Scanner` reads a package's files with one `nm` and one `readelf`, shares library exports across the walk (`abi_check.AbiCache`) and runs packages in threads. Findings aren't ranked: each means that something can't start or load. `deep_scan.broken_packages` (missing libraries plus this scan) is also what `repair`, `update`, the queue and the notification check a package with, so a repair is judged by whatever made it necessary; the hook keeps to `linkage.broken_packages`.
 
 **The repair queue** (`4.2.0-F2`). `doctor` never changes a package, but `doctor pkg` and `graphics check` queue the broken ones SysForge can rebuild (`_queue_broken`, over the affected packages in `AbiWalk.rebuildable` that `repair_core.find_broken` also calls broken) and print `sysforge repair <pkgs>`; the next `update` rebuilds them too (§`repair_queue.py`). Broken repo packages are only reported. `--no-queue` and `--json` leave the queue alone, so scripts and timers have no side effects, and an unwritable state directory only drops the "queued" part of the line.
 

@@ -26,7 +26,7 @@ from pathlib import Path
 
 from sysforge import build_core, log
 from sysforge.build_core import BuildOutcome, BuildTarget
-from sysforge.primitives import linkage, pacman, prepared_repairs, repair_queue
+from sysforge.primitives import deep_scan, linkage, pacman, prepared_repairs, repair_queue
 from sysforge.primitives.build_state import BUILD_MODE_PACMAN, BuildState
 from sysforge.primitives.prepared_repairs import Prepared
 from sysforge.primitives.version import vercmp
@@ -60,11 +60,11 @@ def describe(findings) -> str:
 
 def find_broken(pkgnames: Iterable[str] | None = None) -> dict[str, str]:
     """``{pkgname: what is wrong}`` for each of *pkgnames* (default: every
-    package sysforge can rebuild) with a missing library or a dropped symbol.
+    package sysforge can rebuild) that can't run as it should.
     A name that isn't installed is not broken."""
     files = pacman.get_all_package_files()
     names = linkage.scope_packages() if pkgnames is None else set(pkgnames)
-    found = linkage.broken_packages(names & files.keys(), files_by_pkg=files, symbols=True)
+    found = deep_scan.broken_packages(names & files.keys(), files_by_pkg=files)
     return {name: describe(findings) for name, findings in found.items()}
 
 
@@ -104,7 +104,7 @@ def _usable(base: str, prep: Prepared) -> list[Path]:
     if any(installed.get(n) != v for n, v in prep.installed.items()) or not prep.intact():
         return []
     files = [Path(f) for f in sorted(prep.files)]
-    if unfit := linkage.broken_archives(files):
+    if unfit := deep_scan.broken_archives(files):
         _log.info(f"{base}: the build prepared earlier no longer fits "
                   f"({describe(next(iter(unfit.values())))}); building it again")
         return []
@@ -160,7 +160,7 @@ def _prepare_one(target: BuildTarget, *, config: dict, state_dir, args) -> dict[
             raise RuntimeError(f"it built {version}, older than the installed {installed[name]}")
     if not files:
         raise RuntimeError("the build made none of the installed packages")
-    if unfit := linkage.broken_archives(files):
+    if unfit := deep_scan.broken_archives(files):
         raise RuntimeError(f"rebuilt, {describe(next(iter(unfit.values())))} still")
     return {str(f): prepared_repairs.sha256(f) for f in files}
 

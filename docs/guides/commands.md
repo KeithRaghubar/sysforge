@@ -65,6 +65,7 @@ To see why a package got its flags, whether `update` would rebuild it, and how t
 ```bash
 sysforge doctor                 # fast full system health sweep
 sysforge doctor pkg mesa-git    # health-check one package's deps + linkage
+sysforge doctor pkg --all --deep  # every package, programs included (a minute or more)
 sysforge log [PKG]              # page the unified log, or one package's build log
 sysforge log --verb update      # page the log a verb's last run left
 sysforge env                    # show the inherited build environment and its sources

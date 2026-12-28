@@ -36,6 +36,15 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
+- **`4.2.0-F1` — `doctor pkg --deep` also checks programs, and what the quick scan leaves out.** **Before:** `doctor pkg` checked
+  only shared libraries for dropped symbols, so a program that needed one went unreported until it was started.
+  **Now:** `--deep` checks programs too, and finds interpreters that are gone, modules installed for a Python, Perl
+  or kernel version that is no longer there, and binaries that need a CPU level this machine lacks. A whole system
+  takes a minute or more; the default check is unchanged. `sysforge repair` looks for the same things in the
+  packages it can rebuild.
+
+---
+
 - **`4.2.0-F2` — `doctor` queues the broken packages it finds, and the next `update` rebuilds them.** **Before:** `doctor pkg`
   named a broken package and nothing remembered it. **Now:** `doctor pkg` and `graphics check` queue each broken
   package `sysforge` can rebuild and say so. `update` checks the queue again, lists the ones still broken in its

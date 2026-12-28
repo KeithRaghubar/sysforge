@@ -37,12 +37,11 @@ from __future__ import annotations
 
 import re
 import sys
-import tempfile
-from collections.abc import Iterable, Set
+from collections.abc import Set
 from dataclasses import dataclass
 from pathlib import Path
 
-from sysforge.primitives import abi_check, pacman, run
+from sysforge.primitives import abi_check, pacman
 
 
 def scope_packages() -> set[str]:
@@ -53,17 +52,14 @@ def scope_packages() -> set[str]:
 
 
 def broken_packages(pkgnames, *, files_by_pkg: dict[str, list[str]] | None = None,
-                    file_root: Path = Path("/"), symbols: bool = False,
+                    file_root: Path = Path("/"),
                     ) -> dict[str, list[abi_check.AbiFinding]]:
     """``{pkgname: findings}`` for each of *pkgnames* with an ELF file whose
     NEEDED library the loader cannot find. *files_by_pkg* defaults to one pass
     over the local DB, which also answers which libraries some installed
     package ships (``find_missing_needed``'s ``installed_names``).
 
-    *symbols* also reports a library needing a versioned symbol that its
-    dependency dropped. That runs ``nm`` and ``readelf`` per library, so the
-    hook leaves it out. Only its symbol findings count: its own view of missing
-    libraries is coarser (a bundled library outside the loader's path).
+    Other breaks take longer to find: ``deep_scan`` (4.2.0-F1).
     """
     files = files_by_pkg if files_by_pkg is not None else pacman.get_all_package_files()
     names_memo: list[set[str]] = []
@@ -81,32 +77,9 @@ def broken_packages(pkgnames, *, files_by_pkg: dict[str, list[str]] | None = Non
         elfs = abi_check.package_elf_files(files.get(name, []), file_root)
         found = abi_check.find_missing_needed(elfs, ldconfig_map=ldconfig_map,
                                               installed_names=installed_names)
-        if symbols:
-            libs = [p for p in elfs if ".so" in p.name]
-            found = found + [f for f in abi_check.find_abi_issues(libs)
-                             if f.kind == "symbol"]
         if found:
             out[name] = found
     return out
-
-
-def broken_archives(archives: Iterable[Path]) -> dict[str, list[abi_check.AbiFinding]]:
-    """:func:`broken_packages` for built package files, as if installed over
-    what is on the system now (4.2.0-F5). One that can't be unpacked counts as
-    broken."""
-    files = pacman.get_all_package_files()
-    names: list[str] = []
-    with tempfile.TemporaryDirectory(prefix="sysforge-fit-") as tmp:
-        for archive in archives:
-            name = pacman.read_pkgname_from_file(archive) or archive.name
-            listing = run.probe(["bsdtar", "-tf", str(archive)])
-            unpacked = run.probe(["bsdtar", "-xf", str(archive), "-C", tmp])
-            if listing.returncode or unpacked.returncode:
-                return {name: [abi_check.AbiFinding(
-                    so=str(archive), kind="missing_needed", message="cannot be unpacked")]}
-            files[name] = [m for m in listing.stdout.splitlines() if not m.endswith("/")]
-            names.append(name)
-        return broken_packages(names, files_by_pkg=files, file_root=Path(tmp), symbols=True)
 
 
 _SONAME_RE = re.compile(r"(?P<stem>.+\.so)\.(?P<ver>\d[\w.]*)")

@@ -344,6 +344,7 @@ _sysforge_doctor_pkg() {
     '(-s --suggest)'{-s,--suggest}'[look up packages for each missing soname]' \
     '--apply[repair the rebuild candidates; implies --suggest]' \
     '--no-queue[do not queue broken packages for the next update]' \
+    '--deep[also check programs, interpreters and module versions; slower]' \
     '--yes[skip the y/N prompt before --apply rebuilds]' \
     '--dry-run[report --apply work without rebuilding]' \
     '(--apply)--json[print one JSON document on stdout instead of the report]' \

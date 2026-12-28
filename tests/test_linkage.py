@@ -14,7 +14,9 @@ from pathlib import Path
 import pytest
 
 from sysforge import update
-from sysforge.primitives import abi_check, install_reconcile, linkage, pacman, repair_queue
+from sysforge.primitives import (
+    abi_check, deep_scan, install_reconcile, linkage, pacman, repair_queue,
+)
 from sysforge.primitives.build_state import BuildState
 from sysforge.update import UpdateRun
 from sysforge.update_result import _UpdateResult
@@ -221,13 +223,13 @@ def test_a_built_archive_is_checked_as_if_installed(tmp_path, monkeypatch):
         archive = tmp_path / "app-1-1-any.pkg.tar"
         subprocess.run(["bsdtar", "-cf", str(archive), "-C", str(root), "."], check=True)
         return archive
-    assert linkage.broken_archives([pack()]) == {}
+    assert deep_scan.broken_archives([pack()]) == {}
     write_elf(root / "usr/bin/app", needed=["libgone-sf.so.1"])
-    [finding] = linkage.broken_archives([pack()])["app"]
+    [finding] = deep_scan.broken_archives([pack()])["app"]
     assert finding.soname == "libgone-sf.so.1"
     bad = tmp_path / "bad.pkg.tar"
     bad.write_text("x")
-    assert "app" in linkage.broken_archives([bad])
+    assert "app" in deep_scan.broken_archives([bad])
 
 
 # --- update's promotion -------------------------------------------------------
