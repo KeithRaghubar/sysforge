@@ -4486,7 +4486,9 @@ read from the recording: `tools/demo/stage.sh` gives the prompt a background one
 that counts the finished commands, and a step starts at the first frame with text after its prompt. A
 recording whose commands and steps differ in number fails. `tests/test_pictures.py` fails on an
 incomplete set, an SVG that doesn't match its description, a picture no page shows, or a chart with no
-title or description; it lists the charts without a recording, with the reason.
+title or description; it lists the charts without a recording, with the reason. It can't tell that a
+recording shows old output, since dates, build times and package versions differ on every run. Two
+manual steps cover that: a box in the pull request template, and stage 2 of the release checklist.
 
 The **live-mirror tier** (`make test-live`, `tests/test_live_stock_toolchain.py`, `3.5.0-DEV24`)
 is the part of the suite that reads the Arch repos as they are today. Its tests carry the `network`
