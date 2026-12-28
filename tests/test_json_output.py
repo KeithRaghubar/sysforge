@@ -187,6 +187,7 @@ def test_update_dry_run_json_validates(update_scenario, capsys, verbose, monkeyp
     (pkg,) = doc["packages"]
     assert (pkg["pkgbase"], pkg["action"], pkg["available"]) == (
         "htop", "NEEDS_REBUILD", "3.4.1-1")
+    assert pkg["estimated_build_seconds"] is None  # no build history
 
 
 def test_update_json_without_dry_run_is_refused(capsys):

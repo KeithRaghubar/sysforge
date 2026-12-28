@@ -280,12 +280,13 @@ def _install_prepared(repair_plan: RepairPlan, state_dir) -> dict[str, str]:
 
 
 def run_plan(repair_plan: RepairPlan, *, config: dict, state_dir, args,
-             sync_source: bool = True) -> RepairResult:
+             sync_source: bool = True, show_estimate: bool = True) -> RepairResult:
     """Install what was prepared earlier, build and install the rest, then
     check every package again.
 
     *args* supplies the review flags (``resolve_review_policy``) and the log
-    options, where the calling command has them.
+    options, where the calling command has them. ``show_estimate`` as in
+    ``build_and_install``.
     """
     names = {n for t in repair_plan.targets for n in t.pkgnames}
     if not names:
@@ -294,7 +295,8 @@ def run_plan(repair_plan: RepairPlan, *, config: dict, state_dir, args,
     refused = _install_prepared(repair_plan, state_dir) if repair_plan.prepared else {}
     to_build = [t for t in repair_plan.targets if t.pkgbase not in repair_plan.prepared]
     outcome = (_build(to_build, config=config, state_dir=state_dir, args=args,
-                      sync_source=sync_source) if to_build else BuildOutcome())
+                      sync_source=sync_source, show_estimate=show_estimate)
+               if to_build else BuildOutcome())
     outcome.not_installed = refused | outcome.not_installed
     if outcome.aborted:
         return RepairResult(outcome)

@@ -1186,6 +1186,7 @@ def build_and_install(
     timer: PhaseTimer | None = None,
     mesa_smoke: bool = True,
     install: bool = True,
+    show_estimate: bool = True,
 ) -> BuildOutcome:
     """Resolve deps, build every target, then bulk-install — the shared core.
 
@@ -1199,6 +1200,9 @@ def build_and_install(
     ``False`` (Phase 2 already synced sources via the scheduler); ``build``
     passes ``not --no-update`` to keep its inline per-package source sync, which
     already routes through ``source_sync.get_scheduler()`` inside ``run()``.
+
+    ``show_estimate=False`` leaves out the expected build times, for a caller
+    whose own list already gave them (4.2.0-F8).
 
     ``review`` selects the PKGBUILD review gate mode (one home, both verbs):
     ``"prompt"`` presents each target whose clone HEAD differs from its
@@ -1305,17 +1309,25 @@ def build_and_install(
     from sysforge.primitives import build_estimate as _estimate
     if install:
         _snapshot.ensure_pre_build_snapshot(config, interactive=interactive)
-    _target_names = [pn for t in targets for pn in (getattr(t, "pkgnames", None) or [])]
     if review_active:
         _bs_est = bs_review  # reuse the review-gate reader
     else:
         from sysforge.primitives.paths import resolve_state_dir
         _est_state_dir = state_dir or resolve_state_dir(None)[0]
         _bs_est = BuildState(_est_state_dir)
-    _est_line = _estimate.format_estimate(_target_names, _bs_est)
-    _est_seconds, _est_known, _ = _estimate.estimate_seconds(_target_names, _bs_est)
-    if _est_line:
-        _log.ui(f"[SYSFORGE] {_est_line}")
+    _est_per_target = _estimate.per_target_seconds(
+        [getattr(t, "pkgnames", None) or [] for t in targets], _bs_est)
+    _est_seconds = sum(s for s in _est_per_target if s is not None)
+    _est_known = any(s is not None for s in _est_per_target)
+    if show_estimate and _est_known:
+        listed = len(targets) > 1
+        _log.ui("[SYSFORGE] " + str(_estimate.format_total(
+            _est_per_target, unknown_mark="?" if listed else "")))
+        if listed:
+            times = [_estimate.format_duration(s) for s in _est_per_target]
+            width = max(map(len, times))
+            for t, took in zip(targets, times, strict=True):
+                _log.ui(f"    {took:>{width}}  {t.pkgbase}")
     _actual_start = time.monotonic()
 
     # Artifacts land in PKGDEST when the system makepkg.conf sets one — the
@@ -1628,7 +1640,7 @@ def build_and_install(
     outcome.failed_pkgs.extend(outcome.dep_failed)
 
     # Post-build feedback: estimated vs actual (only when history existed).
-    if _est_known > 0:
+    if _est_known:
         # The estimate sums package build times, which leave upkeep out.
         _upkeep_s = sum(r.duration_ms for r in timer.records
                         if r.name == build_sandbox.UPKEEP_PHASE) / 1000

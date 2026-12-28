@@ -17,14 +17,15 @@ Public API:
     changes_for(r, lib_changes) -> list[LibChange]
     build_plan(*, to_build, pending_pacman_upgrade, sysupgrade_pending,
                promoted, review_marks, sandbox_marks, posture,
-               sysupgrade_deferred, sysupgrade_names, lib_changes) -> Plan
+               sysupgrade_deferred, sysupgrade_names, lib_changes,
+               build_seconds) -> Plan
     render_plan(plan) -> list[str]
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sysforge.primitives import render
+from sysforge.primitives import build_estimate, render
 
 
 @dataclass(frozen=True)
@@ -34,6 +35,7 @@ class PlanRow:
     detail: str
     marks: tuple[str, ...] = ()
     libs: str = ""     # "libfoo.so 3 → 4": what it links that the upgrade changes
+    seconds: int | None = None  # expected build time; None without history
 
 
 @dataclass(frozen=True)
@@ -111,14 +113,15 @@ def _libs_text(changes, limit: int = 3) -> str:
 
 def build_plan(*, to_build, pending_pacman_upgrade, sysupgrade_pending, promoted,
                review_marks, sandbox_marks, posture, sysupgrade_deferred=None,
-               sysupgrade_names=None, lib_changes=None) -> Plan:
+               sysupgrade_names=None, lib_changes=None, build_seconds=None) -> Plan:
     rows: list[PlanRow] = []
     for r in to_build:
         detail = promoted.get(r.pkgbase) or _pair(r)
-        marks = tuple(m for m in ("review" if r.pkgbase in review_marks else None,
+        marks = tuple(m for m in ("PKGBUILD to review" if r.pkgbase in review_marks else None,
                                   sandbox_marks.get(r.pkgbase)) if m)
         rows.append(PlanRow("rebuild", r.pkgbase, detail, marks,
-                            _libs_text(changes_for(r, lib_changes or {}))))
+                            _libs_text(changes_for(r, lib_changes or {})),
+                            (build_seconds or {}).get(r.pkgbase)))
     for r in pending_pacman_upgrade:
         rows.append(PlanRow("upgrade", r.pkgbase, _pair(r)))
     if sysupgrade_pending and sysupgrade_names:
@@ -141,8 +144,16 @@ def render_plan(plan: Plan) -> list[str]:
     if plan.is_empty():
         return lines + ["    nothing to change"]
     width = max(len(r.name) for r in plan.rows)
-    for r in plan.rows:
-        marks = f"  ({'; '.join(r.marks)})" if r.marks else ""
+    # Build times (4.2.0-F8): a column of their own before the version, so no
+    # note reads as part of one. Left out when no rebuild has history.
+    builds = [r.seconds for r in plan.rows if r.verb == "rebuild"]
+    total = build_estimate.format_total(builds, unknown_mark="?")
+    times = [build_estimate.format_duration(r.seconds) if r.verb == "rebuild" else ""
+             for r in plan.rows]
+    time_width = max(map(len, times))
+    for r, took in zip(plan.rows, times, strict=True):
+        column = f"  {took:>{time_width}}" if total else ""
+        marks = f"  [{'; '.join(r.marks)}]" if r.marks else ""
         libs = f"  {r.libs}" if r.libs else ""
-        lines.append(f"    {r.verb:<10} {r.name:<{width}}  {r.detail}{libs}{marks}")
-    return lines
+        lines.append(f"    {r.verb:<10} {r.name:<{width}}{column}  {r.detail}{libs}{marks}")
+    return lines + ([f"    {total}"] if total else [])

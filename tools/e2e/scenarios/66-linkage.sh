@@ -41,6 +41,8 @@ step "update --dry-run lists the rebuild and keeps the sentinel"
 out=$(sysforge update --dry-run --no-sysupgrade </dev/null 2>&1) || fail "update --dry-run failed: $out"
 echo "$out"
 grep -q 'library or symbol that is gone' <<<"$out" || fail "the plan did not list e2e-sfapp's rebuild"
+grep -qE 'rebuild +e2e-sfapp +~[0-9]+s ' <<<"$out" || fail "the plan gave e2e-sfapp no build time (4.2.0-F8)"
+grep -q 'Estimated build time: ~' <<<"$out" || fail "the plan gave no total build time"
 [[ -e $sentinels/linkage ]] || fail "update --dry-run consumed the linkage sentinel"
 
 step "update rebuilds it"
