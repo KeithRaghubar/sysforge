@@ -26,7 +26,7 @@ notify() {
 
 step "the units are valid and enabled for every user"
 units=/usr/lib/systemd/user
-XDG_RUNTIME_DIR=$(mktemp -d) systemd-analyze verify --user "$units"/sysforge-*
+XDG_RUNTIME_DIR=$(mktemp -d) systemd-analyze verify --user --man=no "$units"/sysforge-*
 for unit in sysforge-notify.path sysforge-notify-login.service; do
     [[ -e $units/default.target.wants/$unit ]] || fail "$unit is not enabled"
 done
