@@ -104,6 +104,18 @@ def test_a_split_member_installed_later_gets_its_sibling_s_record(tmp_path, monk
     assert bs.get("bar") is None
 
 
+def test_a_debug_package_never_takes_a_record(tmp_path, monkeypatch):
+    """makepkg adds <pkgbase>-debug itself, so no later build refreshes a record
+    of it: update picked that stale copy, or demoted the package because of it."""
+    _record(tmp_path)
+    debug = tmp_path / "foo-debug-1:2.0-3-any.pkg.tar.zst"
+    monkeypatch.setattr(build_core, "read_pkgname_from_file", lambda p: "foo-debug")
+    monkeypatch.setattr(build_core, "get_all_package_fields", lambda *s: {
+        "foo-debug": {"%BASE%": ["foo"]}})
+    build_core._restore_reverted_state(tmp_path, [debug])
+    assert BuildState(tmp_path).get("foo-debug") is None
+
+
 def test_the_file_names_come_from_makepkg(tmp_path, monkeypatch):
     from types import SimpleNamespace
     monkeypatch.setattr(mw.run_seam, "probe", lambda *a, **k: SimpleNamespace(

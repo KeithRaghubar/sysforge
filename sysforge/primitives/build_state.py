@@ -527,11 +527,17 @@ class BuildState:
     def copy_sibling_record(self, artifact: str, pkgbase: str) -> str | None:
         """Give the installed package file *artifact* the record of a member of
         the same split package and version: one build made both (4.2.0-B15).
-        Returns its name, or None when it has a record or no such member does."""
+        Returns its name, or None when it has a record or no such member does.
+
+        Never for ``<pkgbase>-debug``: makepkg adds that package itself, so no
+        later build would refresh the copy. ``update`` could then read a stale
+        ``pkgbuild_dir`` from it, or demote the whole pkgbase through it."""
         parsed = _parse_artifact_name(artifact)
         if parsed is None or self.describes(artifact):
             return None
         name, version = parsed
+        if name == f"{pkgbase}-debug":
+            return None
         for entry in self._data.values():
             if (entry.get("pkgbase") == pkgbase and _entry_version(entry) == version
                     and is_source_build_mode(entry.get("build_mode"))):
