@@ -51,12 +51,12 @@ the requirements to choosing gcc or LLVM, and says what to expect
 ## When something is wrong
 
 ```bash
-sysforge repair               # rebuild every AUR or source-built package that is broken
+sysforge repair               # rebuild every AUR package that is broken
 sysforge doctor pkg PKG       # one package: its dependencies, libraries and files
-sysforge graphics check       # driver, Wayland and session, plus every graphics package's libraries
-sysforge doctor               # the whole system: boot, storage, services, pacman and more
+sysforge graphics check       # driver, Wayland, session and libraries
+sysforge doctor               # boot, storage, services, pacman and more
 sysforge revert-to-stock PKG  # put the repo's build back
-sysforge extras               # optional packages your hardware can use, and ones it doesn't need
+sysforge extras               # optional packages: what fits, what isn't needed
 ```
 
 `graphics check` has been tested on Nvidia hardware only.
