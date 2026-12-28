@@ -1,8 +1,8 @@
 # SysForge Design Document
 
-SysForge is an Arch Linux build and maintenance suite with compiler optimization as a first-class concern. It manages AUR and custom package builds using rule-based compiler flag profiles, tracks build state for update detection, and automates the full build lifecycle — from fetching PKGBUILDs to installing profiled packages. Pacman owns the package database; SysForge owns the build configuration layer above it.
+SysForge keeps an Arch Linux system working through its updates, and builds packages the way the user wants them. It is used at three levels (§Philosophy "Levels of use"): a passive check that runs after every `pacman` transaction, commands that find and repair what broke, and a full suite that builds and updates AUR and repo packages with chosen compiler flags, up to the toolchain, the kernel and a fresh install from the ISO.
 
-SysForge manages the profiled AUR-helper surface (install, update, and manage AUR and custom packages with system-tuned profiled builds) and a full bootstrap pipeline (stages 1–3: install via archinstall, hardware detection, configure) that automates a fresh Arch install from the ISO. Current release is **<!--version-->v4.2.0<!--/version-->**; per-release changes are recorded in `docs/release-notes/`.
+Pacman owns the package database. SysForge owns the build configuration above it, and the record of what it built. Most of this document describes the third level, because that is where most of the code is; the first two must work without it. Current release is **<!--version-->v4.2.0<!--/version-->**; per-release changes are recorded in `docs/release-notes/`.
 
 ---
 

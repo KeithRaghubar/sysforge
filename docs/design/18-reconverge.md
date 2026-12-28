@@ -1,6 +1,6 @@
 ## Drift detection
 
-`sysforge update` is the primary drift surface — it detects **three** drift axes (version, toolchain and flag), with `sysforge doctor` completing the picture for ABI drift:
+`sysforge update` is the primary drift surface — it detects **three** drift axes (version, toolchain and flag), with the linkage hook and `sysforge doctor` covering the libraries underneath (ABI drift). Version, toolchain and flag drift are level 3 (§Philosophy): they compare a package with what SysForge would build. ABI drift is levels 1 and 2: it compares a package with the libraries installed, so it applies whoever built it:
 
 **`sysforge update [PKG ...]`** (implemented) — handles **version drift**, **toolchain drift** and **flag drift**.
 
@@ -18,11 +18,11 @@
 
 Build-state-wide flag-drift coverage (profiled entries outside the walk) is handled by Phase 4.3's fold — detect/report-only, with a `sysforge build` hint for rebuilds (see §`update.py` → *Phase 4.3 — Flag drift*).
 
-`build_state.toml` is the shared source of truth for both drift axes. Written by `makepkg_wrapper.run()` after each successful build.
+`build_state.toml` is the shared source of truth for the toolchain and flag axes. Written by `makepkg_wrapper.run()` after each successful build.
 
 User guide: `docs/guides/drift.md`.
 
-**`sysforge doctor`** completes the picture — it is read-only and catches the drift class the others don't: **ABI / linkage drift** on already-installed packages, e.g. a partial graphics-stack rebuild leaving `steam` linked against a `libfoo.so.N` that the system no longer exposes. See the `doctor.py` subsection for the full algorithm. Together: `update` → version + flag drift, `doctor` → ABI drift.
+**`sysforge doctor`** completes the picture — it is read-only and catches the drift class the others don't: **ABI / linkage drift** on already-installed packages, e.g. a partial graphics-stack rebuild leaving `steam` linked against a `libfoo.so.N` that the system no longer exposes. See the `doctor.py` subsection for the full algorithm. A package left without a whole library is caught earlier, by the linkage hook, as the transaction ends. Together: `update` → version, toolchain and flag drift; the hook and `doctor` → ABI drift.
 
 DAG stages are categorised as **bootstrap-only** (install, configure) or **repeatable** (hardware, reconfigure, toolchain, packages, kernel). Only repeatable stages participate in drift-driven rebuild runs. `hardware` is repeatable because re-detecting after a hardware change (e.g. GPU swap) is safe and needs no root.
 

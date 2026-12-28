@@ -5,9 +5,9 @@
 
 # SysForge Design Document
 
-SysForge is an Arch Linux build and maintenance suite with compiler optimization as a first-class concern. It manages AUR and custom package builds using rule-based compiler flag profiles, tracks build state for update detection, and automates the full build lifecycle — from fetching PKGBUILDs to installing profiled packages. Pacman owns the package database; SysForge owns the build configuration layer above it.
+SysForge keeps an Arch Linux system working through its updates, and builds packages the way the user wants them. It is used at three levels (§Philosophy "Levels of use"): a passive check that runs after every `pacman` transaction, commands that find and repair what broke, and a full suite that builds and updates AUR and repo packages with chosen compiler flags, up to the toolchain, the kernel and a fresh install from the ISO.
 
-SysForge manages the profiled AUR-helper surface (install, update, and manage AUR and custom packages with system-tuned profiled builds) and a full bootstrap pipeline (stages 1–3: install via archinstall, hardware detection, configure) that automates a fresh Arch install from the ISO. Current release is **<!--version-->v4.2.0<!--/version-->**; per-release changes are recorded in `docs/release-notes/`.
+Pacman owns the package database. SysForge owns the build configuration above it, and the record of what it built. Most of this document describes the third level, because that is where most of the code is; the first two must work without it. Current release is **<!--version-->v4.2.0<!--/version-->**; per-release changes are recorded in `docs/release-notes/`.
 
 ---
 
@@ -41,13 +41,34 @@ SysForge manages the profiled AUR-helper surface (install, update, and manage AU
 
 ## Philosophy
 
-SysForge was motivated by source-based distros' compile-time control and performance tuning, without their fragility and maintenance overhead. The core insight is that source-based systems conflate several concerns that are better separated:
+SysForge keeps an Arch system working through its updates, and builds packages the way the user wants them. The two are offered as levels, so a user can stop at the one they need (below).
+
+The building side was motivated by source-based distros' compile-time control and performance tuning, without their fragility and maintenance overhead. The core insight is that source-based systems conflate several concerns that are better separated:
 
 - **Hardware profiling** — what the machine has
 - **Compiler flags** — how to build for it
 - **Feature selection** — what to enable
 
 SysForge separates these into distinct config layers and produces a standard mutable Arch system as output. It is not a distro. There is no ISO, no divergence from upstream Arch, no custom package ecosystem.
+
+### Levels of use
+
+| Level | The user | SysForge | Main parts |
+|---|---|---|---|
+| **1. Passive check** | installs it and updates as before, with `pacman` or another AUR helper | names each foreign or source-built package a transaction left without a library it needs | the linkage hook (§Primitives Layer) |
+| **2. Repair and diagnose** | runs a command when something is wrong | finds the cause, rebuilds what broke, goes back to the repo version | `doctor`, `graphics check`, `build --rebuild`, `revert-to-stock`, `extras` |
+| **3. Full suite** | lets SysForge manage builds | builds AUR and repo packages with chosen flags, tracks drift, upgrades the system and rebuilds in one run | `update`, `fetch`, profiles, PGO, `bench`, the sandbox, `run kernel`, `run toolchain`, the bootstrap |
+
+`setup`, `config`, `state`, `log` and the other supporting commands belong to no level.
+
+**A lower level never depends on a higher one:**
+
+- Level 1 needs no command, setup or config. Of the five pacman hooks only the linkage hook belongs to it; the other four leave notes for `update`. The linkage hook reads only pacman's local database and the packages' files. It never prompts, builds, or fails the transaction.
+- Level 2 needs no level 3 choice. It works on the shipped defaults, on packages SysForge did not build, and before `setup` or `run reconfigure` has run. (`revert-to-stock` is the exception by nature: it undoes SysForge's own builds.)
+- A level 1 or 2 feature may offer a higher level, but never moves the user there unasked.
+- Levels 1 and 2 leave other tools' packages to those tools. A check reports a package whoever installed it.
+
+A new feature names its level. One that needs something from a higher level belongs to that level, or needs a different design. Some behaviour doesn't meet these rules yet (§Known Gaps).
 
 This document describes only **implemented** design. Planned features, candidate enhancements, and the rationale for purposely-excluded or abandoned ideas live in `/ROADMAP.md`. Roadmap items carry version-prefixed IDs (`<version>-<TYPE><n>`, counter reset only on a major/minor bump, not patch) that appear only in the roadmap and release notes — never here.
 
@@ -57,10 +78,12 @@ This document describes only **implemented** design. Planned features, candidate
 
 SysForge ships as an AUR package. The PKGBUILD points at the GitHub repo as its source.
 
-**Bootstrap path:**
+**On an installed system** (every level): install the package. Its pacman hooks are active from the next transaction, with nothing to run or configure. The commands work on the shipped defaults; `setup` and `run reconfigure` are for users who let SysForge manage their builds.
+
+**From the ISO** (level 3):
 1. Boot vanilla Arch ISO
 2. Install SysForge from AUR
-3. Run SysForge
+3. Run the bootstrap pipeline (§Pipeline Layer)
 
 SysForge lives in the Arch ecosystem and produces a standard Arch system as output.
 
@@ -73,7 +96,7 @@ SysForge lives in the Arch ecosystem and produces a standard Arch system as outp
 
 ## Architecture Overview
 
-Three layers:
+Four layers:
 
 ```
 ┌─────────────────────────────────────────┐
@@ -93,6 +116,8 @@ Three layers:
 │  dep analysis, flag extraction          │
 └─────────────────────────────────────────┘
 ```
+
+**Layers are not levels.** The layers say which code may import which; the levels of use (§Philosophy) say what a user must have done first. All four layers serve level 3. Level 1 enters at the bottom: pacman runs `tools/pacman-hook-helper.sh`, which calls `primitives/linkage.py` directly, with no CLI, verb, config or pipeline. Level 2 is verbs over primitives, plus the build layer for a rebuild on the shipped profiles. A level 1 or 2 path that needs `pipeline/`, a completed stage or a setting the user must write breaks the level rule even when the import is legal.
 
 **The build layer** (`sysforge/build/`, `3.2.0-F4`) holds the code that *coordinates* many primitives to build one package: `makepkg_wrapper` (prepare, invoke, artifact discovery, build-state recording, install; thirty sysforge imports and three reaches into pipeline state when it lived in `primitives/`) and `aur_deps.build_resolved_deps` (building the resolved AUR graph, split from `primitives/aur_resolve`, which keeps the leaf work of *resolving* it). It sits above primitives and below the verbs, `build_core` and the pipeline stages. `primitives/` must not import it, with the same guard and shrinking-allowlist rule as `sysforge.pipeline`/`sysforge.ui` (`tests/test_module_layering.py`). The move left no re-export shim in `primitives/`, because a shim would itself be the forbidden upward import. The helpers primitives needed from the wrapper were already defined in their own primitive homes (`makepkg_artifacts._parse_built_pkg_filename`, `makepkg_pgo._resolve_pgo_state`), so those callers now import them there. `build_core.py` stays a top-level module beside the layer; `BuildOptions` remains the single argument surface and `build_core.build_and_install` the sole package-loop caller.
 
@@ -1771,7 +1796,7 @@ and discarding the content are different decisions.
 
 ### Top-level help tiers
 
-`sysforge --help` groups the top-level `COMMAND` list into three usage tiers — **Everyday** (`build`, `update`, `fetch`, `search`, `help`), **Inspect** (`doctor`, `resolve`, `env`, `log`, `state`, `graphics`, `bench`, `artifact`), and **Maintain** (`setup`, `config`, `packages`, `run`, `revert-to-stock`, `uninstall`) — instead of one flat, registration-ordered block, so a new user can tell routine drivers from ad-hoc introspection. The grouping is presentation-only (no behavioural change, no config flag). argparse folds every subparser into a single `_SubParsersAction` pseudo-group with no per-command category hook, so the tiering lives in `verbs.registry._TieredHelpFormatter`, which intercepts that one action and re-emits its choices under the tier headers; every other action (options, the `COMMAND` metavar line, per-verb and sub-verb `--help`) formats via the base `HelpFormatter` untouched. The tier map `verbs.registry._COMMAND_TIERS` is the single source of truth: `tiered_command_order()` flattens it, and `tools/gen_options.py` orders the man-page COMMANDS sections by that list so the page stays in lockstep with the help (both completions mirror the order too). A `check_completions`-style parity test asserts the map partitions the user-facing verbs exactly (none missing, none duplicated); the internal `completions` verb is registered without help text and stays out of both the map and the listing.
+`sysforge --help` groups the top-level `COMMAND` list into three usage tiers — **Everyday** (`build`, `update`, `fetch`, `search`, `help`), **Inspect** (`doctor`, `resolve`, `env`, `log`, `state`, `graphics`, `extras`, `bench`, `artifact`), and **Maintain** (`setup`, `config`, `packages`, `run`, `revert-to-stock`, `uninstall`, `self-uninstall`) — instead of one flat, registration-ordered block, so a new user can tell routine drivers from ad-hoc introspection. The tiers sort commands by how often they are run and are not the levels of use (§Philosophy), which say what a user must have set up first: `build` is Everyday, yet `build --rebuild` is also the level 2 repair. The grouping is presentation-only (no behavioural change, no config flag). argparse folds every subparser into a single `_SubParsersAction` pseudo-group with no per-command category hook, so the tiering lives in `verbs.registry._TieredHelpFormatter`, which intercepts that one action and re-emits its choices under the tier headers; every other action (options, the `COMMAND` metavar line, per-verb and sub-verb `--help`) formats via the base `HelpFormatter` untouched. The tier map `verbs.registry._COMMAND_TIERS` is the single source of truth: `tiered_command_order()` flattens it, and `tools/gen_options.py` orders the man-page COMMANDS sections by that list so the page stays in lockstep with the help (both completions mirror the order too). A `check_completions`-style parity test asserts the map partitions the user-facing verbs exactly (none missing, none duplicated); the internal `completions` verb is registered without help text and stays out of both the map and the listing.
 
 ### The `help` verb
 
@@ -1946,7 +1971,7 @@ Flags: `--interactive`, `--packages`, `--dry-run`, `--devel`, `--offline`, `--in
 
 ### `doctor.py`
 
-Implements `sysforge doctor` — the unified diagnostic front-end for sysforge-managed system health. Its original axis is package depends + linkage drift (the class of breakage where a partial rebuild leaves an installed package referencing ABIs that no longer exist — e.g. graphics-stack drift: mesa, vulkan, libglvnd, GPU driver), but it now also runs a set of read-only **system-state axes** (toolchain provenance, compile-cache readiness, hardware/boot readiness, graphics misconfiguration, pacman/system integrity, sysforge state integrity, boot/kernel runtime, storage/filesystem, services/runtime health, audio/sound stack, network/connectivity). Read-only — never rebuilds or installs (except the `--apply` rebuild bridge), and the new axes never mutate state (no `pacman -Sy`, no `BuildState.save()`, no sentinel recovery). Bare `sysforge doctor` runs every system axis — the intended one-stop debug source for "is anything wrong with my sysforge-managed system".
+Implements `sysforge doctor` — the unified diagnostic front-end for the health of an Arch system and its packages. It is level 2 (§Philosophy): it checks a system SysForge has never built anything on, and the axes about SysForge's own state, config and toolchain report clean there. Its original axis is package depends + linkage drift (the class of breakage where a partial rebuild leaves an installed package referencing ABIs that no longer exist — e.g. graphics-stack drift: mesa, vulkan, libglvnd, GPU driver), but it now also runs a set of read-only **system-state axes** (toolchain provenance, compile-cache readiness, hardware/boot readiness, graphics misconfiguration, pacman/system integrity, sysforge state integrity, boot/kernel runtime, storage/filesystem, services/runtime health, audio/sound stack, network/connectivity). Read-only — never rebuilds or installs (except the `--apply` rebuild bridge), and the new axes never mutate state (no `pacman -Sy`, no `BuildState.save()`, no sentinel recovery). Bare `sysforge doctor` runs every system axis — the intended one-stop debug source for "is anything wrong with my system".
 
 **Two scopes (`system` / `pkg`).** The surface is split into `sysforge doctor system [AXIS…]` and `sysforge doctor pkg [TARGETS] [AXIS…]`. Bare `sysforge doctor` is `doctor system` — unchanged as the everyday full sweep. The split exists because a single `PKG` positional previously meant three different things (a walk target, a scope qualifier for `rust`/`integrity`, and — via `--graphics` — a target *injector*), none of which `--help` distinguished. Two rules apply identically at both scopes:
 
@@ -2064,7 +2089,7 @@ Log tag: `[DOCTOR]` (was `[DOC]` before P3.4). Primitive lookup helper lives in 
 
 ### `setup_cmd.py`
 
-Implements `sysforge setup` — one-shot pre-flight that stops `pacman -Syu` from silently clobbering sysforge-built packages with upstream repo binaries. It inspects `/etc/pacman.conf` for `IgnoreGroup = sf-build` and, if missing, offers to add it (interactive prompt). Packages built by sysforge carry the `sf-build` group, so the IgnoreGroup line gates the whole rebuild surface behind a single policy knob rather than requiring a per-package `IgnorePkg`.
+Implements `sysforge setup`, for users who let SysForge manage builds (level 3, §Philosophy); the hooks and the repair commands work without it. It is a one-shot pre-flight that stops `pacman -Syu` from silently clobbering sysforge-built packages with upstream repo binaries. It inspects `/etc/pacman.conf` for `IgnoreGroup = sf-build` and, if missing, offers to add it (interactive prompt). Packages built by sysforge carry the `sf-build` group, so the IgnoreGroup line gates the whole rebuild surface behind a single policy knob rather than requiring a per-package `IgnorePkg`.
 
 Public API: `cmd_setup(args)`. Flag: `--pacman-conf PATH` (default `/etc/pacman.conf`) for VM or chroot runs where the file lives elsewhere. No effect if the line is already present. Intended to be run once after first installing sysforge; safe to re-run.
 
@@ -2259,7 +2284,7 @@ The five read-only queries above (`get_installed_version`, `get_all_installed_pa
 
 Constants: `BATCH_STRIP_FLAGS` (flags removed from per-build makepkg calls during batch install — composed as `SYNC_FLAGS | INSTALL_FLAGS`, the two flag families defined in `makepkg_flags.py`), `BATCH_EXTRA_FLAGS`. `SYNC_FLAGS` (`{--syncdeps, -s}`) is the single source of truth for the dep-sync strip — reused by the toolchain stage's staged-deps passes (§`run toolchain` Dep resolution) so the two sites that suppress makepkg's `pacman -S` share one name. Both `INSTALL_FLAGS` and `SYNC_FLAGS` live in `makepkg_flags.py` (their natural home — flag-family constants); `pacman`/`toolchain` import them from there, and `makepkg_wrapper` re-exports `INSTALL_FLAGS` for back-compat.
 
-**Pacman PostTransaction hooks.** Five libalpm hooks under `/usr/share/libalpm/hooks/sysforge-{kernel,toolchain,buildstate,artifacts,linkage}.hook` invoke `/usr/lib/sysforge/pacman-hook-helper.sh` to drop a sentinel into `/var/lib/sysforge/sentinels/`. Targets: kernel hook fires on `linux*` (inclusive of `linux-firmware` and `linux-headers`); toolchain hook fires on every `LLVM_LOCKSTEP_SUITE` member (`llvm`, `llvm-libs`, `clang`, `clang-libs`, `lld`, `compiler-rt`, `polly`, `openmp`), `gcc`, its runtime libraries (`libgcc`, `libstdc++`, and `gcc-libs` until Arch drops it, `4.1.0-B10`) and the lib32 variants, and `tests/test_pacman_hooks.py` holds its `Target` lines to the suite, so a member split out upstream cannot be missed again (`3.5.0-B147`: `clang-libs`, `polly` and `openmp` were); buildstate, artifacts and linkage hooks fire on `*`. The helper is failsafe — every error path exits 0 so it cannot break a pacman transaction — and never follows a link: the sentinel directory's parent is group-writable, so it `cd`s in, acts only when the physical path is `sentinels` and owned by root, and appends through `dd oflag=append,nofollow,nonblock` (`3.5.0-B37`). `cmd_update` calls `_consume_pacman_hook_sentinels()` at entry: kernel/toolchain sentinels become `_log.warn` reminders, then unlink; buildstate is unlinked silently because the existing `BuildState.sync_with_installed()` already runs. The sentinel directory is created via tmpfiles.d and pre-created during the bootstrap configure stage; the consumer skips silently when the directory is absent so older installs that predate the hooks still work.
+**Pacman PostTransaction hooks.** The linkage hook is level 1 (§Philosophy): it does its whole job, scan and report, inside the transaction, for a user who never runs a command. The other four only leave notes for `update`. Five libalpm hooks under `/usr/share/libalpm/hooks/sysforge-{kernel,toolchain,buildstate,artifacts,linkage}.hook` invoke `/usr/lib/sysforge/pacman-hook-helper.sh` to drop a sentinel into `/var/lib/sysforge/sentinels/`. Targets: kernel hook fires on `linux*` (inclusive of `linux-firmware` and `linux-headers`); toolchain hook fires on every `LLVM_LOCKSTEP_SUITE` member (`llvm`, `llvm-libs`, `clang`, `clang-libs`, `lld`, `compiler-rt`, `polly`, `openmp`), `gcc`, its runtime libraries (`libgcc`, `libstdc++`, and `gcc-libs` until Arch drops it, `4.1.0-B10`) and the lib32 variants, and `tests/test_pacman_hooks.py` holds its `Target` lines to the suite, so a member split out upstream cannot be missed again (`3.5.0-B147`: `clang-libs`, `polly` and `openmp` were); buildstate, artifacts and linkage hooks fire on `*`. The helper is failsafe — every error path exits 0 so it cannot break a pacman transaction — and never follows a link: the sentinel directory's parent is group-writable, so it `cd`s in, acts only when the physical path is `sentinels` and owned by root, and appends through `dd oflag=append,nofollow,nonblock` (`3.5.0-B37`). `cmd_update` calls `_consume_pacman_hook_sentinels()` at entry: kernel/toolchain sentinels become `_log.warn` reminders, then unlink; buildstate is unlinked silently because the existing `BuildState.sync_with_installed()` already runs. The sentinel directory is created via tmpfiles.d and pre-created during the bootstrap configure stage; the consumer skips silently when the directory is absent so older installs that predate the hooks still work.
 
 **The linkage hook (`4.1.0-F6`)** is the one that does real work before its append. Its `linkage` kind runs `sysforge.primitives.linkage.hook_main` under `/usr/bin/python3 -I` (no cwd, `PYTHONPATH` or user site on root's import path): the system's sysforge in a packaged install, or, when the helper is a dev install's symlink into a checkout, that checkout. It scans what sysforge can rebuild, foreign packages plus the `sf-build` group (`pacman.get_group_members`, read from the local DB), with `abi_check.find_missing_needed` over their ELF files. The report goes to stderr, which pacman prints under the transaction (`sysforge: N package(s) need a library that is no longer installed`, one `pkg: file needs soname` line each, then `sysforge build <pkgs>`); the broken names come back on stdout and become the sentinel payload through the same nofollow append. Nothing broken, or sysforge not importable, means no output and no sentinel; `hook_main` catches its own errors and the helper still exits 0, so a PostTransaction hook that can no longer undo the transaction never adds a failure to it. It only warns: a PreTransaction hook set to abort on failure could refuse the upgrade, but would block the whole `-Syu` until the rebuild and needs an index of what each build links. Repo soname bumps get past pacman because a local build usually depends on the library by name, not on its `libfoo.so=N-64` provide. `update._promote_broken_linkage` (§update, Phase 4.5) is the consumer. A helper that `sysforge setup` copied (not symlinked) into a dev checkout's system has no sysforge to import, so the hook stays silent there.
 
@@ -2773,7 +2798,7 @@ The single home for the pacman-hook sentinels under `/var/lib/sysforge/sentinels
 
 ### `pacman_hooks.py`
 
-The single home for **installing/refreshing sysforge's libalpm hooks** (the producers of the `install_reconcile` sentinels above). The three shipped hooks + `pacman-hook-helper.sh` are normally installed by the PKGBUILD `package()` step, which leaves a source-checkout dev workflow (or an edited hook) with missing/stale copies that silently disable `update`'s reminder/auto-demote logic. `shipped_sources()` resolves the canonical content — repo checkout (`etc/pacman.d/hooks/` + `tools/pacman-hook-helper.sh`, two parents up from the module) preferred, else the wheel's bundled `sysforge/_data/` copy shipped via a `force-include` in `pyproject.toml`. `diff_status()` byte-compares each artifact against its install destination (`/usr/share/libalpm/hooks/*.hook`, `/usr/lib/sysforge/pacman-hook-helper.sh`) returning `ok`/`missing`/`stale` (pure read). `provision()` writes the missing/stale artifacts via `fs_provision._run_priv` (`install -Dm<mode>` from a temp file — no second sudo path, no dependence on root reading the checkout); a privileged failure raises `FsProvisionError`. Two consumers: `setup_cmd` (provision, after the IgnoreGroup step) and `doctor._collect_hook_findings` (read-only warnings on the `--pacman` axis). `tools/check_shipped.py::check_hooks` asserts `HOOK_NAMES` matches the shipped `.hook` files and that the `force-include` ships the hooks dir + helper.
+The single home for **installing/refreshing sysforge's libalpm hooks** (the producers of the `install_reconcile` sentinels above). The five shipped hooks + `pacman-hook-helper.sh` are normally installed by the PKGBUILD `package()` step, which leaves a source-checkout dev workflow (or an edited hook) with missing/stale copies that silently disable `update`'s reminder/auto-demote logic. `shipped_sources()` resolves the canonical content — repo checkout (`etc/pacman.d/hooks/` + `tools/pacman-hook-helper.sh`, two parents up from the module) preferred, else the wheel's bundled `sysforge/_data/` copy shipped via a `force-include` in `pyproject.toml`. `diff_status()` byte-compares each artifact against its install destination (`/usr/share/libalpm/hooks/*.hook`, `/usr/lib/sysforge/pacman-hook-helper.sh`) returning `ok`/`missing`/`stale` (pure read). `provision()` writes the missing/stale artifacts via `fs_provision._run_priv` (`install -Dm<mode>` from a temp file — no second sudo path, no dependence on root reading the checkout); a privileged failure raises `FsProvisionError`. Two consumers: `setup_cmd` (provision, after the IgnoreGroup step) and `doctor._collect_hook_findings` (read-only warnings on the `--pacman` axis). `tools/check_shipped.py::check_hooks` asserts `HOOK_NAMES` matches the shipped `.hook` files and that the `force-include` ships the hooks dir + helper.
 
 ### `artifacts.py`
 
@@ -3080,7 +3105,7 @@ Check inventory (v1):
 | `nvidia_fbdev` | `/sys/module/nvidia_drm/parameters/fbdev` — required when kernel ≥ 6.11 | `nvidia` vendor + kernel ≥ 6.11 | warn |
 | `nvidia_driver_skew` | compare `nvidia-*-dkms` / `nvidia-utils` / `lib32-nvidia-utils` versions from `pacman -Q` | `nvidia` vendor | error |
 | `nvidia_module_loaded` | `lsmod` for `nvidia` | `nvidia` vendor | error |
-| `multilib_enabled` | grep `/etc/pacman.conf` for `[multilib]` | any GPU vendor | warn |
+| `multilib_enabled` | grep `/etc/pacman.conf` for `[multilib]` | any GPU vendor | error |
 | `session_type` | `$XDG_SESSION_TYPE` + `$XDG_CURRENT_DESKTOP` | always | info (context only) |
 | `xwayland_present` | `pacman -Q xorg-xwayland` when session is Wayland | Wayland session | error |
 | `explicit_sync_protocol` | `wayland-info` — look for `wp_linux_drm_syncobj_manager_v1` (or legacy `zwp_linux_explicit_synchronization_v1`) in advertised globals | Wayland session + `nvidia` vendor | error |
@@ -4285,6 +4310,8 @@ There is no cache-invalidation setting. Each source build records the toolchain 
 
 ## Graphics Stack Build Order
 
+This section is about building the stack (level 3, §Philosophy). `graphics list`, `graphics check` and `extras` read whatever stack is installed, stock included, and need none of it.
+
 Build in this order to satisfy dependencies correctly:
 
 1. **Stage 1 — LLVM**
@@ -4559,7 +4586,7 @@ Escape hatches:
 
 ## Drift detection
 
-`sysforge update` is the primary drift surface — it detects **three** drift axes (version, toolchain and flag), with `sysforge doctor` completing the picture for ABI drift:
+`sysforge update` is the primary drift surface — it detects **three** drift axes (version, toolchain and flag), with the linkage hook and `sysforge doctor` covering the libraries underneath (ABI drift). Version, toolchain and flag drift are level 3 (§Philosophy): they compare a package with what SysForge would build. ABI drift is levels 1 and 2: it compares a package with the libraries installed, so it applies whoever built it:
 
 **`sysforge update [PKG ...]`** (implemented) — handles **version drift**, **toolchain drift** and **flag drift**.
 
@@ -4577,11 +4604,11 @@ Escape hatches:
 
 Build-state-wide flag-drift coverage (profiled entries outside the walk) is handled by Phase 4.3's fold — detect/report-only, with a `sysforge build` hint for rebuilds (see §`update.py` → *Phase 4.3 — Flag drift*).
 
-`build_state.toml` is the shared source of truth for both drift axes. Written by `makepkg_wrapper.run()` after each successful build.
+`build_state.toml` is the shared source of truth for the toolchain and flag axes. Written by `makepkg_wrapper.run()` after each successful build.
 
 User guide: `docs/guides/drift.md`.
 
-**`sysforge doctor`** completes the picture — it is read-only and catches the drift class the others don't: **ABI / linkage drift** on already-installed packages, e.g. a partial graphics-stack rebuild leaving `steam` linked against a `libfoo.so.N` that the system no longer exposes. See the `doctor.py` subsection for the full algorithm. Together: `update` → version + flag drift, `doctor` → ABI drift.
+**`sysforge doctor`** completes the picture — it is read-only and catches the drift class the others don't: **ABI / linkage drift** on already-installed packages, e.g. a partial graphics-stack rebuild leaving `steam` linked against a `libfoo.so.N` that the system no longer exposes. See the `doctor.py` subsection for the full algorithm. A package left without a whole library is caught earlier, by the linkage hook, as the transaction ends. Together: `update` → version, toolchain and flag drift; the hook and `doctor` → ABI drift.
 
 DAG stages are categorised as **bootstrap-only** (install, configure) or **repeatable** (hardware, reconfigure, toolchain, packages, kernel). Only repeatable stages participate in drift-driven rebuild runs. `hardware` is repeatable because re-detecting after a hardware change (e.g. GPU swap) is safe and needs no root.
 
@@ -4591,19 +4618,31 @@ DAG stages are categorised as **bootstrap-only** (install, configure) or **repea
 
 Implemented behaviour that is incomplete or has known limitations. These are not deferred features — they are holes in currently active code. Planned and abandoned work is tracked in `/ROADMAP.md` and `docs/ROADMAP-ABANDONED.md`, not here; how the working parts behave is described in their own sections.
 
+**Repairing a package takes it over.** By the rules in §Philosophy "Levels of use", a repair should leave a package with the tool that installed it. Two things break that. `sysforge build` and `update` install every rebuild as a SysForge build: it gets the resolved profile's flags, joins `sf-build` (so `IgnoreGroup = sf-build` hides it from another helper's upgrades) and is tracked from then on. And `update`, the command that rebuilds what the linkage hook flagged, covers every installed foreign package, so it also builds their ordinary updates; only `sysforge build --rebuild <pkg>` repairs one package alone.
+
+**The repair command a check prints does not always repair.** The linkage hook and `doctor` name `sysforge build <pkg>`. When the package file from the earlier build is still there, `build` installs that file again and reports success; `sysforge build --rebuild <pkg>` compiles it. For a dropped symbol, `doctor pkg --suggest` names the library's package rather than the broken one.
+
+**Level 2 code depends on level 3 code.** `doctor --apply` rebuilds by running `update`, which does not force the rebuild, so a package at its current version is left alone. The boot check in `doctor` loads the whole `pipeline.stages` package to read one kernel setting. The linkage hook (level 1) crosses no level, but loads AUR, git and prompt modules it never uses. No test enforces the level rules.
+
+**The first-install notice asks for level 3 setup.** Until `run reconfigure` and `run hardware` have both completed, every command warns (at `-v`) that they should run "before other commands". Levels 1 and 2 need neither.
+
+**`doctor` fails a healthy system that has no `[multilib]`.** `multilib_enabled` is an error on any machine with an NVIDIA, AMD or Intel GPU, so bare `doctor` and `graphics check` exit 1 for a user with no 32-bit software.
+
+**Hook notes pile up when `update` is never run.** The kernel, toolchain, buildstate and artifacts hooks append to files that only `update` clears, so at levels 1 and 2 the files grow with every transaction. They hold timestamps and package names, so the growth is slow.
+
 **A repo package installed with plain `pacman -S` is not source-tracked.** `sysforge update` walks every installed AUR package, every package sysforge source-built (`build_state.toml`) and every repo package with a behaviour-changing override (§`sysforge update` → Phase 1). A repo package sysforge never built and has no override for is outside that set, so it gets no drift detection and no source rebuild, unless you build it once (`sysforge build <pkg>`), add an override in `packages.toml`, or set `[build] repo_mode = "build_from_source"`, which pulls every installed repo package into the walk.
 
 ---
 ## Scope & Non-Goals
 
-SysForge's lane is **build/package optimization and the health of what it
-builds**. It is a profiled package builder and the maintainer of the packages it
-produces — not a general configuration-management, backup, or system-provisioning
-tool. This boundary is what keeps the project focused; it is stated here (rather
+SysForge's lane is **the health of the packages on the system, and building them
+well**. It checks what an update broke, repairs it, and builds and maintains
+packages with the user's flags, in the three levels §Philosophy describes. It is
+not a general configuration-management, backup, or system-provisioning tool. This boundary is what keeps the project focused; it is stated here (rather
 than rediscovered per feature) so proposed work can be measured against it.
 
-**In scope.** Anything that affects what SysForge builds/installs or the
-steady-state health of a SysForge-managed system:
+**In scope.** Anything that affects the health of the installed packages, whoever
+installed them, or what SysForge builds and installs:
 
 - full-system upgrade / partial-upgrade avoidance (owned by the `update` verb);
 - orphan and unused-package cleanup, package-cache reclaim (`paccache`);
@@ -4618,7 +4657,7 @@ mutates the system stays behind an explicit verb with the same sentinel/gate
 discipline the rest of SysForge uses.
 
 **Out of scope.** Concerns that belong to general system administration rather
-than a package builder:
+than to its packages:
 
 - backups, snapshot-as-policy, and disk-space *strategy* (the user's own
   btrfs/snapshot/backup tooling — the only adjacency is an optional pre-build

@@ -1,5 +1,7 @@
 ## Graphics Stack Build Order
 
+This section is about building the stack (level 3, §Philosophy). `graphics list`, `graphics check` and `extras` read whatever stack is installed, stock included, and need none of it.
+
 Build in this order to satisfy dependencies correctly:
 
 1. **Stage 1 — LLVM**

@@ -6,7 +6,7 @@ sysforge(1)
 
 # NAME
 
-sysforge - AUR helper that catches library breakage after every update and diagnoses graphics stack issues
+sysforge - package health checker and AUR helper that finds and repairs what library updates break
 
 # SYNOPSIS
 
@@ -14,35 +14,40 @@ sysforge - AUR helper that catches library breakage after every update and diagn
 
 # DESCRIPTION
 
-SysForge builds AUR and custom packages with rule-matched compiler-flag
-profiles: every package is built with the optimization flags its matching
-profile resolves (-march=native, LTO, linker choice, caches), while pacman
-remains the owner of the package database. Build metadata (versions, the
-resolved flags, toolchain identity, source provenance, and the reviewed
-source commit) is recorded per package in build_state.toml and drives
-update, drift detection, and diagnostics.
+SysForge can be used at three levels, and none needs the ones after it.
+
+*Passive check.* After each pacman transaction, whichever tool started it, a
+hook names the AUR packages and SysForge builds that now need a library that is
+gone. It needs no setup and changes nothing.
+
+*Repair and diagnose.* *sysforge doctor* is the read-only health check: *doctor
+system* for the running system (bare *sysforge doctor* is the same sweep),
+*doctor pkg* for individual packages. *sysforge build --rebuild* compiles a
+broken package again, and *sysforge revert-to-stock* returns a SysForge build to
+the repo version. *sysforge graphics* lists, checks and reverts the installed
+graphics stack, and *sysforge extras* suggests optional packages and names ones
+this machine does not need. These work on the shipped defaults, before any setup.
+
+*Full suite.* SysForge builds AUR and custom packages with rule-matched
+compiler-flag profiles: every package is built with the optimization flags its
+matching profile resolves (-march=native, LTO, linker choice, caches), while
+pacman remains the owner of the package database. Build metadata (versions, the
+resolved flags, toolchain identity, source provenance, and the reviewed source
+commit) is recorded per package in build_state.toml and drives update, drift
+detection, and diagnostics.
 
 *sysforge update* is the steady-state entry point: it walks the live install
 set (all foreign packages, plus repo packages selected by overrides or
 repo_mode = "build_from_source"), syncs sources, reports drift, and rebuilds
-what changed. A changed source is shown as a diff for approval before it is
-built (the PKGBUILD review gate), and at a terminal the whole plan is shown
-before anything changes.
+what changed, along with the packages it tracks that lost a library. A changed
+source is shown as a diff for approval before it is built (the PKGBUILD review
+gate), and at a terminal the whole plan is shown before anything changes.
 
 *sysforge run* builds by stage: *run toolchain* sets up the compiler (the
 system gcc, or LLVM from the repos or built from source), *run kernel* builds a
 custom kernel under boot-safety gates, and *run packages* builds everything in
 packages.toml. *run pipeline* is the fresh-install bootstrap, from an Arch ISO
 environment through every stage.
-
-*sysforge doctor* is the read-only health check: *doctor system* for the
-running system (bare *sysforge doctor* is the same sweep), *doctor pkg* for
-individual packages. *sysforge graphics* lists, checks and reverts the installed
-graphics stack.
-
-After each pacman transaction, a hook names the packages sysforge can rebuild
-that now need a library that is gone; the next *sysforge update* rebuilds the
-ones it tracks.
 
 Install-bearing commands write a stage sentinel before mutating the system;
 an interrupted run is detected on the next invocation and offers a recorded

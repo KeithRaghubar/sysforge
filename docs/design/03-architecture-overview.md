@@ -1,6 +1,6 @@
 ## Architecture Overview
 
-Three layers:
+Four layers:
 
 ```
 ┌─────────────────────────────────────────┐
@@ -20,6 +20,8 @@ Three layers:
 │  dep analysis, flag extraction          │
 └─────────────────────────────────────────┘
 ```
+
+**Layers are not levels.** The layers say which code may import which; the levels of use (§Philosophy) say what a user must have done first. All four layers serve level 3. Level 1 enters at the bottom: pacman runs `tools/pacman-hook-helper.sh`, which calls `primitives/linkage.py` directly, with no CLI, verb, config or pipeline. Level 2 is verbs over primitives, plus the build layer for a rebuild on the shipped profiles. A level 1 or 2 path that needs `pipeline/`, a completed stage or a setting the user must write breaks the level rule even when the import is legal.
 
 **The build layer** (`sysforge/build/`, `3.2.0-F4`) holds the code that *coordinates* many primitives to build one package: `makepkg_wrapper` (prepare, invoke, artifact discovery, build-state recording, install; thirty sysforge imports and three reaches into pipeline state when it lived in `primitives/`) and `aur_deps.build_resolved_deps` (building the resolved AUR graph, split from `primitives/aur_resolve`, which keeps the leaf work of *resolving* it). It sits above primitives and below the verbs, `build_core` and the pipeline stages. `primitives/` must not import it, with the same guard and shrinking-allowlist rule as `sysforge.pipeline`/`sysforge.ui` (`tests/test_module_layering.py`). The move left no re-export shim in `primitives/`, because a shim would itself be the forbidden upward import. The helpers primitives needed from the wrapper were already defined in their own primitive homes (`makepkg_artifacts._parse_built_pkg_filename`, `makepkg_pgo._resolve_pgo_state`), so those callers now import them there. `build_core.py` stays a top-level module beside the layer; `BuildOptions` remains the single argument surface and `build_core.build_and_install` the sole package-loop caller.
 
