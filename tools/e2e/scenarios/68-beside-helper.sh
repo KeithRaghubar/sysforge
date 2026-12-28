@@ -16,6 +16,10 @@ old=$(pacman -Q cbonsai | cut -d' ' -f2)
 [[ $old != "$new"-* ]] || fail "the older release has the newest version, $new"
 if pacman -Qg sf-build 2>/dev/null | grep -q cbonsai; then fail "cbonsai is in sf-build before sysforge built it"; fi
 
+# A --here run has already built the new release in 10-quickstart, and update
+# would install that file instead of building (4.2.0-B15).
+find ~ -name "cbonsai-*$new-*.pkg.tar*" -delete
+
 step "update covers it without being told about it"
 output_has "cbonsai: $old" sysforge update --dry-run --no-sysupgrade </dev/null \
     || fail "update --dry-run did not list cbonsai"

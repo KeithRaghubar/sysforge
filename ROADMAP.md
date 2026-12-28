@@ -113,6 +113,7 @@ canonical ordering.
 | ID | Item | Priority | Effort | Bump |
 |----|------|----------|--------|------|
 | `4.2.0-B14` | doctor pkg warns about a library that only an optional dependency would bring | med | small | patch |
+| `4.2.0-B15` | a package installed from an earlier build's file can end up without a build record | med | small | patch |
 | `4.0.1-F8` | the PGO and BOLT toolchain build is removed | low | large | major |
 <!-- END roadmap-table -->
 
@@ -146,6 +147,16 @@ canonical ordering.
   dependency to install, when the package lists one (`%OPTDEPENDS%`) that isn't installed and that provides it. Seen
   while recording `4.2.0-DOC2`; the recording passes `--shallow` to avoid it.
   *Priority: med · Effort: small · Bump: patch* — a first run on a healthy system shows a warning.
+
+---
+
+- **`4.2.0-B15` — a package installed from an earlier build's file can end up without a build record.** When the
+  package file for the version already exists and no record does (the package was uninstalled or forgotten since),
+  `build` and `update` install that file and write no record: only a refused install's record is put back
+  (`build_core._restore_reverted_state`). `update` then calls the package "no build record", and drift is never
+  checked for it. Rebuild it, or keep the record with the file. Seen in CI, where `68-beside-helper` follows
+  `10-quickstart` on one system.
+  *Priority: med · Effort: small · Bump: patch* — the package works, but sysforge does not track it.
 
 ### Documentation
 
