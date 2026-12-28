@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 from sysforge.primitives.sleep_inhibit import WHAT_SLEEP
-from sysforge import build_core, log
+from sysforge import build_core, log, repair_core
 from sysforge.primitives import journal
 from sysforge.primitives.aur import is_repo_package
 from sysforge.primitives.config import (
@@ -28,6 +28,7 @@ from sysforge.primitives.config import (
     PKG_KEY_BUILD_FROM_SOURCE,
 )
 from sysforge.build.makepkg_wrapper import expand_makepkg_flags
+from sysforge.primitives.config import load_repo_optin as _load_repo_optin
 from sysforge.primitives.prompt import is_interactive, prompt_choice
 from sysforge.primitives.pkgbuild_review import resolve_review_policy
 from sysforge.primitives.profile import TOOLCHAIN_CHOICES, toolchain_for_compilers
@@ -141,33 +142,6 @@ def _print_layout_findings(outcome) -> None:
     _log.ui(f"  {log.red('Payload layout:')} installed, but never read by its consumer:")
     for line in outcome.layout_findings:
         _log.ui(f"    {line}")
-
-
-def _load_repo_optin(config) -> tuple[dict, set[str]]:
-    """Return (build_cfg, opted_in_names) from packages.toml.
-
-    ``opted_in_names`` is the set of per-package names whose
-    ``enable_build_from_source`` is true. Reads through
-    ``expand_package_groups``. The legacy ``pkgbuild_patch`` key is no longer
-    honored on read as of 3.0.0 — only the current key counts.
-    A missing/unreadable file yields ``({}, set())``.
-    """
-    import tomllib
-
-    from sysforge.primitives.config import expand_package_groups
-    from sysforge.primitives.paths import resolve_packages_path
-    try:
-        path = resolve_packages_path(config)
-        with path.open("rb") as f:
-            data = tomllib.load(f)
-    except Exception:
-        return {}, set()
-    build_cfg = data.get("build", {}) or {}
-    opted_in = {
-        e["name"] for e in expand_package_groups(data)
-        if e.get("name") and e.get(PKG_KEY_BUILD_FROM_SOURCE)
-    }
-    return build_cfg, opted_in
 
 
 def _repo_pkg_opted_in(name: str, build_cfg: dict, opted_in: set[str]) -> bool:
@@ -635,6 +609,8 @@ class BuildVerb(Verb):
                 _log.ui(f"[SYSFORGE] {pb}: refused at review: {why}; "
                         "run at a terminal to review it")
         _report_timings(outcome, args)
+        repair_core.settle_after_build(
+            state_dir, {n for t in targets for n in t.pkgnames})
         if outcome.aborted:
             # User aborted at the PKGBUILD review gate; build_core already
             # printed the abort line. Exit 2 mirrors the sentinel-refusal code.

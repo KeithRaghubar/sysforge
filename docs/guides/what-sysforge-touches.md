@@ -14,7 +14,7 @@ run it. Every command it runs as root goes through `sudo` from one function in t
 - five pacman hooks (`/usr/share/libalpm/hooks/sysforge-*.hook`). After a pacman transaction, four
   append a timestamp (and, for three of them, the changed package names) to a file under
   `/var/lib/sysforge/sentinels/`, which the next `sysforge update` reads. The fifth names, in
-  pacman's output and in a file there, any package you built that needs a library that is gone.
+  pacman's output and in a file there, any AUR or source-built package that needs a library that is gone.
   They change nothing else,
 - the man page and shell completions.
 

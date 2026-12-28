@@ -156,6 +156,9 @@ class GraphicsCheckVerb(Verb):
         p.add_argument("--json", action="store_true", dest="json",
             help="Print one doctor JSON document (schema 1, scope \"graphics\") "
                  "on stdout instead of the report. The exit code is unchanged.")
+        p.add_argument("--no-queue", action="store_true", dest="no_queue",
+            help="Don't queue the broken packages found for the next `sysforge "
+                 "update`. --json never queues them.")
         p.set_defaults(verb_cls=cls, packages=[])
         return p
 

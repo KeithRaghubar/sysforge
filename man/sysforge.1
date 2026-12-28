@@ -5,7 +5,7 @@
 .nh
 .ad l
 .\" Begin generated content:
-.TH "sysforge" "1" "2026\-12\-27"
+.TH "sysforge" "1" "2026\-12\-28"
 .PP
 .PP
 .SH NAME
@@ -24,10 +24,10 @@ SysForge can be used at three levels, and none needs the ones after it.\&
 hook names the AUR packages and SysForge builds that now need a library that is
 gone.\& It needs no setup and changes nothing.\&
 .PP
-\fBRepair and diagnose.\&\fR \fBsysforge doctor\fR is the read\-only health check: \fBdoctor
-system\fR for the running system (bare \fBsysforge doctor\fR is the same sweep),
-\fBdoctor pkg\fR for individual packages.\& \fBsysforge build \-\-rebuild\fR compiles a
-broken package again, and \fBsysforge revert\-to\-stock\fR returns a SysForge build to
+\fBRepair and diagnose.\&\fR \fBsysforge repair\fR rebuilds the packages an upgrade broke,
+and leaves each with the tool that installed it.\& \fBsysforge doctor\fR is the health
+check: \fBdoctor system\fR for the running system (bare \fBsysforge doctor\fR is the
+same sweep), \fBdoctor pkg\fR for individual packages.\& It changes no package, and \fBsysforge revert\-to\-stock\fR returns a SysForge build to
 the repo version.\& \fBsysforge graphics\fR lists, checks and reverts the installed
 graphics stack, and \fBsysforge extras\fR suggests optional packages and names ones
 this machine does not need.\& These work on the shipped defaults, before any setup.\&
@@ -221,6 +221,12 @@ Disable per\-package log files.\&
 Used by: \fBbuild\fR, \fBupdate\fR, \fBrun pipeline\fR, \fBrun packages\fR, \fBrun kernel\fR.\&
 .PP
 .RE
+\fB\-\-no\-queue\fR
+.RS 4
+Don'\&t queue the broken packages found for the next `sysforge update`.\& \-\-json never queues them.\&
+Used by: \fBdoctor pkg\fR, \fBgraphics check\fR.\&
+.PP
+.RE
 \fB\-\-packages\fR \fIFILE\fR
 .RS 4
 Path to packages.\&toml (default: /etc/sysforge/packages.\&toml; override the dir with $SYSFORGE_CONFIG_DIR).\&
@@ -260,7 +266,7 @@ Used by: \fBbuild\fR, \fBupdate\fR.\&
 \fB\-\-state\-dir\fR \fIDIR\fR
 .RS 4
 Override state directory.\&
-Used by: \fBbuild\fR, \fBupdate\fR, \fBstate list\fR, \fBstate repair\fR, \fBstate failed\fR, \fBstate forget\fR, \fBgraphics list\fR, \fBgraphics drivers\fR, \fBgraphics revert\-to\-stock\fR, \fBrun pipeline\fR, \fBrun hardware\fR, \fBrun reconfigure\fR, \fBrun toolchain\fR, \fBrun packages\fR, \fBrun kernel\fR, \fBrevert\-to\-stock\fR, \fBuninstall\fR, \fBself\-uninstall\fR.\&
+Used by: \fBbuild\fR, \fBupdate\fR, \fBrepair\fR, \fBstate list\fR, \fBstate repair\fR, \fBstate failed\fR, \fBstate forget\fR, \fBgraphics list\fR, \fBgraphics drivers\fR, \fBgraphics revert\-to\-stock\fR, \fBrun pipeline\fR, \fBrun hardware\fR, \fBrun reconfigure\fR, \fBrun toolchain\fR, \fBrun packages\fR, \fBrun kernel\fR, \fBrevert\-to\-stock\fR, \fBuninstall\fR, \fBself\-uninstall\fR.\&
 .PP
 .RE
 \fB\-\-yes\fR
@@ -520,6 +526,49 @@ Umbrella for both \-\-rebuild\-on\-toolchain\-drift and \-\-rebuild\-on\-flag\-d
 .PP
 \fBEnvironment:\fR $SYSFORGE_CONFIG_DIR, $SYSFORGE_STATE_DIR, $PAGER (review diffs)
 .PP
+.SS repair
+.PP
+\fBsysforge repair\fR [\fIOPTIONS\fR] \fI[PKG.\&.\&.\&]\fR
+.PP
+Rebuild installed AUR and source\-built packages that need a missing library or symbol.\&
+.PP
+\fBPKG\fR
+.RS 4
+Repair only these installed packages (default: every broken one).\&
+.PP
+.RE
+\fB\-\-yes\fR
+.RS 4
+Repair without asking (needed without a terminal or with \-\-unattended).\& Changed sources are still reviewed.\&
+.PP
+.RE
+\fB\-\-dry\-run\fR
+.RS 4
+List what is broken and would be rebuilt; build nothing.\& Exits 1 when something is broken.\&
+.PP
+.RE
+\fB\-\-no\-update\fR
+.RS 4
+Skip the source sync (fetch and fast\-forward) and build each PKGBUILD as checked out.\&
+.PP
+.RE
+\fB\-\-review\fR
+.RS 4
+Review changed sources of every type, including trusted ones.\&
+.PP
+.RE
+\fB\-\-no\-review\fR
+.RS 4
+Skip the PKGBUILD review.\&
+.PP
+.RE
+\fB\-\-log\-dir\fR \fIDIR\fR
+.RS 4
+Write the logs to DIR.\&
+.PP
+.RE
+\fBShared options:\fR \fB\-\-state\-dir\fR (see SHARED OPTIONS)
+.PP
 .SS fetch
 .PP
 \fBsysforge fetch\fR [\fIOPTIONS\fR] \fIPKG.\&.\&.\&\fR
@@ -735,7 +784,7 @@ For each unsatisfied soname, look up candidate packages via `pacman \-Fq`.\& Fin
 .RE
 \fB\-\-apply\fR
 .RS 4
-Hand the rebuild candidates from \-\-suggest off to `sysforge update` and rebuild them.\& Implies \-\-suggest.\& Rebuilds only: install candidates are printed but not installed.\&
+Rebuild the rebuild candidates from \-\-suggest, as `sysforge repair` does, and check them again.\& Implies \-\-suggest.\& Install candidates are printed but not installed.\&
 .PP
 .RE
 \fB\-\-yes\fR
@@ -748,7 +797,7 @@ Skip the y/N prompt before \-\-apply rebuilds.\&
 Report what \-\-apply would rebuild without invoking the build.\&
 .PP
 .RE
-\fBShared options:\fR \fB\-\-json\fR (see SHARED OPTIONS)
+\fBShared options:\fR \fB\-\-no\-queue\fR, \fB\-\-json\fR (see SHARED OPTIONS)
 .PP
 .SS resolve
 .PP
@@ -989,6 +1038,8 @@ Print only warnings and errors; a clean check shows its header alone.\&
 Print one doctor JSON document (schema 1, scope "graphics") on stdout instead of the report.\& The exit code is unchanged.\&
 .PP
 .RE
+\fBShared options:\fR \fB\-\-no\-queue\fR (see SHARED OPTIONS)
+.PP
 .SS graphics drivers
 .PP
 \fBsysforge graphics drivers\fR [\fIOPTIONS\fR]

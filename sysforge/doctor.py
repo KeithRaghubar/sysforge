@@ -264,11 +264,13 @@ def _check_one(pkgname: str, ldconfig_set: set[str],
     so_paths = _so_paths_for_pkg(pkgname, file_root)
     if is_abi_check_skipped_package(pkgname):
         return (dep_issues, [], so_paths, True)
-    abi_issues = check_so_files(so_paths, benign_sink=benign_sink)
-    for f in find_missing_needed(_elf_paths_for_pkg(pkgname, file_root),
-                                 installed_names=installed_names):
-        if f.message not in abi_issues:
-            abi_issues.append(f.message)
+    missing = [f.message for f in find_missing_needed(
+        _elf_paths_for_pkg(pkgname, file_root), installed_names=installed_names)]
+    # The symbol walk's own view of missing libraries stops at the loader's
+    # path, so it also names one the package bundles elsewhere and loads itself.
+    abi_issues = [i for i in check_so_files(so_paths, benign_sink=benign_sink)
+                  if i in missing or not _ABI_NEEDED_ISSUE_RE.search(i)]
+    abi_issues += [m for m in missing if m not in abi_issues]
     return (dep_issues, abi_issues, so_paths, False)
 
 
@@ -637,7 +639,7 @@ class AbiWalk:
                             _ABI_NEEDED_ISSUE_RE.search(issue)
                             or _ABI_UNDEF_ISSUE_RE.match(issue)):
                         return (f"rebuild {_pkg} against the current libraries: "
-                                f"`{linkage.rebuild_command([_pkg])}`")
+                                f"`{linkage.repair_command([_pkg])}`")
                     return ""
                 kind, cands = _sugg[issue]
                 return _suggestion_remediation(kind, cands)
@@ -1525,6 +1527,7 @@ def run_graphics_check(args, *, perf: bool) -> int:
                                  "affected": _affected_document(walk)})
     else:
         _render_walk_summary(walk, suggest=False)
+        _queue_broken(args, walk)
     return 1 if errors or walk.affected else 0
 
 
@@ -1540,7 +1543,8 @@ def cmd_doctor_pkg(args):
         shallow: bool             — skip transitive dep closure
         quiet: bool               — suppress clean lines in output
         suggest: bool             — look up candidate packages per soname
-        apply: bool               — hand REBUILD candidates to sysforge update
+        apply: bool               — repair the REBUILD candidates
+        no_queue: bool            — leave the repair queue alone
         yes: bool                 — skip the y/N prompt before --apply
         dry_run: bool             — report --apply work without rebuilding
     """
@@ -1575,8 +1579,10 @@ def cmd_doctor_pkg(args):
         })
     elif ran_abi:
         _render_walk_summary(walk, bool(getattr(args, "suggest", False)))
+        if not apply_requested:
+            _queue_broken(args, walk)
 
-    # --apply bridge: hand REBUILD candidates to `sysforge update`. The guard
+    # --apply bridge: hand REBUILD candidates to the shared repair. The guard
     # turns a misordered wiring into a loud failure rather than a silent no-op.
     if apply_requested:
         _require_completed_walk(walk)
@@ -1596,11 +1602,10 @@ def _apply_rebuilds(
     args, rebuild_candidates: list[str], install_candidates: list[str],
     rebuildable: set[str], installed: dict[str, str],
 ) -> int:
-    """Hand REBUILD-classified candidates to ``sysforge update``.
+    """Repair the REBUILD-classified candidates (``repair_core``, 4.2.0-F6).
 
-    Filters to packages eligible for sysforge's rebuild path (foreign packages,
-    or repo packages that ``sysforge update`` would walk under
-    ``[build] repo_mode = "build_from_source"``). Repo candidates outside that
+    Filters to the packages sysforge can rebuild (*rebuildable*: foreign, or
+    built by sysforge). Repo candidates outside that
     scope are surfaced as informational (``run: sudo pacman -S ...``) rather
     than invoked. Install candidates (not yet installed) are out of v1.x
     scope — printed as a hint, never run.
@@ -1658,41 +1663,35 @@ def _apply_rebuilds(
             _log.ui("Aborted.")
             return 0
 
-    # Synthesize an args namespace for cmd_update with the eligible packages
-    # as the positional pkgname filter. Carry over any state_dir / log_dir
-    # the caller passed; everything else takes update's defaults.
-    from types import SimpleNamespace
-    from sysforge.update import cmd_update
-    update_args = SimpleNamespace(
-        pkgnames=eligible,
-        packages=None,           # packages.toml override file path (default)
-        profile_conf=None,
-        state_dir=getattr(args, "state_dir", None),
-        log_dir=getattr(args, "log_dir", None),
-        offline=False,
-        install_only=False,
-        dry_run=False,
-        cleansrc=False,
-        devel=False,
-        no_cleanbuild=False,
-        no_pkg_log=False,
-        persist_log=False,
-        interactive=False,
-        makepkg=None,
-        cache_report=False,
-        skip_sync_check=False,
-        cc=None, cxx=None, ld=None,
-        # doctor already confirmed (or --yes skipped it): update must
-        # not ask a second time (3.1.0-F4).
-        yes=True,
-    )
-    try:
-        # 3.0.0-B4: cmd_update now reports a failed rebuild in its return
-        # value — propagate it rather than reporting success for a delegated
-        # run that failed.
-        return cmd_update(update_args)
-    except SystemExit as e:
-        return int(e.code) if isinstance(e.code, int) else 1
+    from sysforge import repair_core
+    from sysforge.primitives.paths import resolve_state_dir
+    config = getattr(args, "config", None) or {}
+    state_dir, _ = resolve_state_dir(getattr(args, "state_dir", None))
+    plan = repair_core.plan(eligible, state_dir=state_dir, config=config)
+    result = repair_core.run_plan(plan, config=config, state_dir=state_dir, args=args)
+    return repair_core.report(plan, result)
+
+
+def _queue_broken(args, walk: AbiWalk) -> None:
+    """Name the broken packages sysforge can rebuild, and queue them for the
+    next ``update`` or ``repair`` (4.2.0-F2) unless ``--no-queue``."""
+    from sysforge import repair_core
+    from sysforge.primitives import repair_queue
+    from sysforge.primitives.paths import resolve_state_dir
+    names = {n for n, _count, _tag in walk.affected} & walk.rebuildable
+    broken = repair_core.find_broken(names) if names else {}
+    if not broken:
+        return
+    queued = False
+    if not getattr(args, "no_queue", False):
+        state_dir, _ = resolve_state_dir(getattr(args, "state_dir", None), provision=False)
+        try:
+            repair_queue.add(state_dir, broken)
+            queued = True
+        except OSError as e:
+            _log.info(f"broken packages not queued: {e}")
+    _log.ui(f"Repair {', '.join(sorted(broken))}: `{linkage.repair_command(sorted(broken))}`"
+            + (" (queued: the next `sysforge update` rebuilds them too)" if queued else ""))
 
 
 # ---------------------------------------------------------------------------
@@ -1857,12 +1856,9 @@ class DoctorSystemVerb(Verb):
 class DoctorPkgVerb(Verb):
     """``doctor pkg`` — package-scoped axes (abi / rust / integrity).
 
-    Read-only by default (``cmd_doctor_pkg`` only prints findings). ``--apply``
-    delegates to ``cmd_update`` for actual rebuild, but that path synthesizes
-    an update args namespace and invokes the existing function directly — no
-    sentinel needed here, since ``UpdateVerb`` is not in play. The sentinel for
-    the rebuild itself is installed by the delegated rebuild path's
-    ``BuildOptions`` flow.
+    Changes no package by default: it prints findings and queues the broken
+    packages. ``--apply`` repairs them (``repair_core``), so that run takes the
+    sentinel and the build throttle, like ``repair``.
     """
 
     name = "doctor pkg"
@@ -1918,9 +1914,12 @@ class DoctorPkgVerb(Verb):
                  "versioned symbols no longer resolves: rebuild or upgrade, "
                  "not reinstall). Requires a synced files db (`sudo pacman -Fy`).")
         p.add_argument("--apply", action="store_true",
-            help="Hand the rebuild candidates from --suggest off to `sysforge "
-                 "update` and rebuild them. Implies --suggest. Rebuilds only: "
-                 "install candidates are printed but not installed.")
+            help="Rebuild the rebuild candidates from --suggest, as `sysforge "
+                 "repair` does, and check them again. Implies --suggest. "
+                 "Install candidates are printed but not installed.")
+        p.add_argument("--no-queue", action="store_true", dest="no_queue",
+            help="Don't queue the broken packages found for the next `sysforge "
+                 "update`. --json never queues them.")
         p.add_argument("--yes", action="store_true", dest="yes",
             help="Skip the y/N prompt before --apply rebuilds.")
         p.add_argument("--dry-run", action="store_true", dest="dry_run",
@@ -1929,22 +1928,13 @@ class DoctorPkgVerb(Verb):
         p.set_defaults(verb_cls=cls)
         return p
 
-    def unified_log_basename(self, args) -> str | None:
-        # Opt into sysforge-doctor.log for a read-only run, but NOT for
-        # `--apply` (non-dry-run): that path delegates to cmd_update, which
-        # opens its own sysforge-update.log on the process-global unified-log
-        # handle. Opening a doctor log here would be orphaned (leaked FD, no
-        # rebuild output) by that reassignment, so the rebuild's record
-        # correctly lives in sysforge-update.log instead (2.1.0-F4).
-        if getattr(args, "apply", False) and not getattr(args, "dry_run", False):
-            return None
-        return super().unified_log_basename(args)
-
     def pre_check(self, args) -> PreCheckResult:
         if json_out.requested(args) and getattr(args, "apply", False):
             return PreCheckResult(blocker=(
                 "--json is a read-only report; it cannot be combined with "
                 "--apply, which rebuilds packages"), exit_code=2)
+        if getattr(args, "apply", False) and not getattr(args, "dry_run", False):
+            self.requires_sentinel = self.throttle_process = True
         if getattr(args, "config", None) is None:
             args.config = _load_config() or {}
         # Split targets by provenance so the rust axis can collapse

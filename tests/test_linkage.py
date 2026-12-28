@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from sysforge import update
-from sysforge.primitives import abi_check, install_reconcile, linkage, pacman
+from sysforge.primitives import abi_check, install_reconcile, linkage, pacman, repair_queue
 from sysforge.primitives.build_state import BuildState
 from sysforge.update import UpdateRun
 from sysforge.update_result import _UpdateResult
@@ -71,7 +71,7 @@ def test_report_names_each_file_and_the_rebuild_command():
                              message="m", soname="libdisplay-info.so.3")
     lines = linkage.format_report({"cosmic-comp-git": [f]})
     assert "  cosmic-comp-git: /usr/bin/cosmic-comp needs libdisplay-info.so.3" in lines
-    assert lines[-1].endswith("sysforge build cosmic-comp-git --rebuild -si")
+    assert lines[-1].endswith("sysforge repair")
     # `update` is mentioned only for a package sysforge built itself.
     lines = linkage.format_report({"cosmic-comp-git": [f]}, {"cosmic-comp-git", "mesa"})
     assert "sysforge update" in lines[-1] and "mesa" not in lines[-1]
@@ -211,6 +211,12 @@ def test_shipped_linkage_hook_runs_after_every_transaction():
 
 # --- update's promotion -------------------------------------------------------
 
+@pytest.fixture(autouse=True)
+def _installed(monkeypatch):
+    monkeypatch.setattr(pacman, "get_all_package_files", lambda: dict.fromkeys(
+        ("cosmic-comp-git", "fixed-git", "stray-aur"), []))
+
+
 def _run(tmp_path, **args) -> UpdateRun:
     run = UpdateRun(args=Namespace(**args))
     run.state_dir = tmp_path
@@ -237,7 +243,7 @@ def _gone(soname="libgone.so.3"):
 def test_update_rebuilds_a_flagged_package_still_broken(tmp_path, monkeypatch):
     _flag("cosmic-comp-git", "fixed-git")
     monkeypatch.setattr(linkage, "broken_packages",
-                        lambda names: {n: _gone() for n in names if n == "cosmic-comp-git"})
+                        lambda names, **k: {n: _gone() for n in names if n == "cosmic-comp-git"})
     run = _run(tmp_path, dry_run=False)
     run.results = [_result("cosmic-comp-git"), _result("fixed-git")]
     update._promote_broken_linkage(run)
@@ -245,12 +251,27 @@ def test_update_rebuilds_a_flagged_package_still_broken(tmp_path, monkeypatch):
     assert (comp.action, comp.force_rebuild) == ("NEEDS_REBUILD", True)
     assert run.promoted == {"cosmic-comp-git": update.LINKAGE_REASON}
     assert fixed.action == "UP_TO_DATE"
-    assert not (install_reconcile.SENTINEL_DIR / "linkage").exists()
+    # Still broken stays queued until its rebuild works; fixed leaves.
+    assert repair_queue.pending(tmp_path).keys() == {"cosmic-comp-git"}
+    assert run.repairing == {"cosmic-comp-git"}
+
+
+@pytest.mark.parametrize("fixed", [True, False])
+def test_update_checks_what_it_repaired(tmp_path, monkeypatch, capsys, fixed):
+    """4.2.0-F6: a rebuild that didn't help is named and fails the run."""
+    _flag("cosmic-comp-git")
+    monkeypatch.setattr(linkage, "broken_packages", lambda names, **k: (
+        {} if fixed else {n: _gone() for n in names}))
+    run = _run(tmp_path, dry_run=False)
+    run.repairing = {"cosmic-comp-git"}
+    assert update._check_repairs(run) == ([] if fixed else ["cosmic-comp-git"])
+    assert ("still broken: cosmic-comp-git" in "".join(capsys.readouterr())) is not fixed
+    assert bool(repair_queue.pending(tmp_path)) is not fixed
 
 
 def test_dry_run_promotes_but_keeps_the_sentinel(tmp_path, monkeypatch):
     _flag("cosmic-comp-git")
-    monkeypatch.setattr(linkage, "broken_packages", lambda names: {"cosmic-comp-git": _gone()})
+    monkeypatch.setattr(linkage, "broken_packages", lambda names, **k: {"cosmic-comp-git": _gone()})
     run = _run(tmp_path, dry_run=True)
     run.results = [_result("cosmic-comp-git")]
     update._promote_broken_linkage(run)
@@ -261,13 +282,13 @@ def test_dry_run_promotes_but_keeps_the_sentinel(tmp_path, monkeypatch):
 def test_a_flagged_package_update_does_not_track_is_named_with_its_rebuild(
         tmp_path, monkeypatch, capsys):
     _flag("stray-aur")
-    monkeypatch.setattr(linkage, "broken_packages", lambda names: {"stray-aur": _gone()})
+    monkeypatch.setattr(linkage, "broken_packages", lambda names, **k: {"stray-aur": _gone()})
     run = _run(tmp_path, dry_run=False)
     run.results = [_result("other-git")]
     update._promote_broken_linkage(run)
     assert run.results[0].action == "UP_TO_DATE"
     out, err = capsys.readouterr()
-    assert "sysforge build stray-aur --rebuild -si" in out + err
+    assert "sysforge repair stray-aur" in out + err
 
 
 def test_no_sentinel_means_no_scan(tmp_path, monkeypatch):
@@ -288,7 +309,7 @@ def test_a_flagged_vcs_package_is_rebuilt_without_devel(tmp_path, monkeypatch, c
     if has_checkout:
         (tmp_path / "PKGBUILD").write_text("")
     _flag("cosmic-comp-git")
-    monkeypatch.setattr(linkage, "broken_packages", lambda names: {"cosmic-comp-git": _gone()})
+    monkeypatch.setattr(linkage, "broken_packages", lambda names, **k: {"cosmic-comp-git": _gone()})
     run = _run(tmp_path)
     r = _UpdateResult(pkgbase="cosmic-comp-git", pkgnames=["cosmic-comp-git"], action="DEVEL",
                       installed_ver="1-1", pkgbuild_ver=None, pkgbuild_path=None)
@@ -300,4 +321,4 @@ def test_a_flagged_vcs_package_is_rebuilt_without_devel(tmp_path, monkeypatch, c
         assert r.pkgbuild_path == tmp_path / "PKGBUILD"
     else:
         assert r.action == "DEVEL"
-        assert "sysforge build cosmic-comp-git --rebuild -si" in "".join(capsys.readouterr())
+        assert "sysforge repair cosmic-comp-git" in "".join(capsys.readouterr())

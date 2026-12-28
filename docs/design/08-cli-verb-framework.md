@@ -96,7 +96,7 @@ spelling per meaning, across every verb:
 | `build` | load config + LLVM preflight + `--cleansrc` validation | `build_core.build_and_install` (dep prep → build loop → install) | (build_state written by makepkg_wrapper) | yes |
 | `update` | `--install-only` conflict check + config + state load + pacman-hook sentinel consumption | assemble → sync → vercmp → summary → `build_core.build_and_install` | (build_state written inline) | yes |
 | `fetch` | load config + LLVM preflight | scheduler sync per pkg | non-blocker SyncResult statuses verified | no |
-| `doctor` | load config + target expansion | depends/soname/ABI scan | invoke `BuildVerb` flow when `--apply` | delegated |
+| `doctor` | load config + target expansion | depends/soname/ABI scan; queue broken packages; `repair_core` when `--apply` | — | `--apply` only |
 | `resolve` | load config | match rules + print | null | no |
 | `env` | null | collect + format + print env chain | null | no |
 | `help` | null | walk the subparser chain for `[COMMAND …]`; `print_help()` | null | no |
@@ -122,6 +122,18 @@ spelling per meaning, across every verb:
 | `artifact edit <name>` | null | launch editor on managed copy, then `primitives/artifacts.rehash()` | null | no |
 | `artifact deploy <name>\|--all` | null | `primitives/artifacts.deploy()` — per-class live write + post-deploy action; refuses on `drifted`/`conflict` without `--force`/`--adopt-live` | null | yes |
 | `artifact remove <name>` | null | `primitives/artifacts.remove()` — per-class pre-remove action + live unlink; refuses on `drifted`/`conflict` without `--force`; `--purge` also drops the managed copy | null | yes |
+
+### `repair`
+
+Level 2 (`4.2.0-F3`, `RepairVerb` in `repair_cmd.py`, Everyday tier): rebuild what an upgrade broke, whichever tool installed it, and nothing else. `repair [PKG…]` scans the named packages, or everything SysForge can rebuild (`linkage.scope_packages`), lists what is broken, asks once (`--yes`; without a terminal it refuses with exit 2) and rebuilds. `--dry-run` only lists, and exits 1 when something is broken. The PKGBUILD review gate runs as in `build`.
+
+The operation is `repair_core.py` (`4.2.0-F6`), also behind `doctor pkg --apply`; it never loads `update`:
+
+- `find_broken(names)` is the one check: `linkage.broken_packages(…, symbols=True)`, missing libraries plus versioned symbols a library dropped.
+- `plan(names)` makes one target per pkgbase, with only the members installed. A package with a source-build record uses the checkout it was built from, keeps its profile and stays a SysForge build. Any other **stays with the tool that installed it**: `BuildTarget.adopt = False` builds it with the plain `makepkg.conf` flags, no `sf-build` group, no host-specific patch and no `build_state` record, a failure included, and so are its AUR dependencies when every target is like that. A stage-owned package is left to `sysforge run <stage>`.
+- `run_plan` builds through `build_core.build_and_install`, always with makepkg's `-f` because the version is unchanged, then checks again and settles the queue. `report` exits 1 when anything is still broken, failed, refused or without a PKGBUILD.
+
+`update` keeps its rebuilds in its own batch, where they are ordered with everything else it builds, and calls `repair_core.recheck` on them at the end: one still broken fails the run. `build` takes a working package off the queue and names what still waits.
 
 ### `revert-to-stock`
 

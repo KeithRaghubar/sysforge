@@ -861,7 +861,8 @@ def _run_build(pkgbuild_path, resolved_profile, config, groups,
                llvm_pgo: tuple[str, str] | None = None,
                llvm_skip: tuple[str, ...] = (),
                optimization_build_mode: str | None = None,
-               rename_pkgbase_to: str | None = None):
+               rename_pkgbase_to: str | None = None,
+               host_patches: bool = True):
     """
     Emit makepkg.conf and invoke makepkg, handling build failures.
 
@@ -876,6 +877,9 @@ def _run_build(pkgbuild_path, resolved_profile, config, groups,
         the emitted makepkg.conf; system conf values pass through verbatim.
       - If the effective CC resolves to clang, LLVM=1 and LLVM_IAS=1 are
         injected into the build environment.
+
+    host_patches: False leaves out the rewrites that fit LLVM or mesa to this
+      machine (BuildOptions.adopt).
     """
     # Keep the original (upstream) PKGBUILD path so the post-patch validation
     # can prove the dependency arrays survived patching unchanged.
@@ -886,7 +890,7 @@ def _run_build(pkgbuild_path, resolved_profile, config, groups,
     else:
         pkgbuild_path = patch_pkgbuild_groups(pkgbuild_path, groups)
 
-    cmake_injected = _maybe_patch_llvm_targets(
+    cmake_injected = host_patches and _maybe_patch_llvm_targets(
         pkgbuild_path, pkgmeta, state_dir_override=state_dir
     )
 
@@ -900,13 +904,13 @@ def _run_build(pkgbuild_path, resolved_profile, config, groups,
     cmake_injected = patch_llvm_skip(pkgbuild_path, llvm_skip) or cmake_injected
 
     cmake_injected = (
-        _maybe_patch_llvm_std_exports(pkgbuild_path, pkgmeta) or cmake_injected
-    )
+        host_patches and _maybe_patch_llvm_std_exports(pkgbuild_path, pkgmeta)
+    ) or cmake_injected
 
     # Mesa (meson, not cmake): trim gallium/vulkan drivers to this host. Opt-in —
     # a no-op unless [mesa] filter_drivers = true. Returns the resolved driver
     # dict when a rewrite happened, so the meson validation can check against it.
-    mesa_filtered = _maybe_patch_mesa_drivers(
+    mesa_filtered = host_patches and _maybe_patch_mesa_drivers(
         pkgbuild_path, pkgmeta, state_dir_override=state_dir
     )
 
@@ -1350,6 +1354,11 @@ class BuildOptions:
     source: str | None = None  # "aur" | "repo" | "git" | "local" — persisted in build_state
     # e.g. "kernel" — persisted so `sysforge update` skips by default
     owner_stage: str | None = None
+    # False builds the package as the plain makepkg.conf would and leaves no
+    # trace of sysforge on it: no profile, no sf-build group, no stored PGO
+    # profile, no host-specific patch, no build_state record. A repair uses it
+    # for a package another tool maintains (4.2.0-F6).
+    adopt: bool = True
     # "gcc" | "stock_llvm" | "pgo_llvm" — persisted so `sysforge update` can flag drift
     toolchain_variant: str | None = None
     # What build_state records as the variant when it is not the build's own:
@@ -1707,9 +1716,14 @@ def run(pkgbuild_path, options: BuildOptions | None = None) -> Path | None:
     # 3.2.0-F9: the profile a PGO-consuming build reads, graded after success.
     _staleness_profdata: Path | None = None
     try:
-        matched_rules = match_rules(pkgmeta, config.get("rules", []))
+        matched_rules = (match_rules(pkgmeta, config.get("rules", []))
+                         if options.adopt else [])
 
-        if options.profile_override is not None:
+        if not options.adopt:
+            from sysforge.primitives.build_state import BUILD_MODE_SOURCE
+            build_mode, resolved_profile = BUILD_MODE_SOURCE, {}
+            _build_log.info("building with the system's makepkg.conf flags, not a profile")
+        elif options.profile_override is not None:
             # Bypass rule matching: resolve the named profile directly.
             from sysforge.primitives.profile import merge_extends
             profiles = config.get("profiles", {})
@@ -1781,7 +1795,8 @@ def run(pkgbuild_path, options: BuildOptions | None = None) -> Path | None:
                     )
                 _build_log.warn(f"{pkgname}: Building without PGO: {reason}")
 
-        config = _apply_toolchain_row_choice(options, config, _pkgname_from_meta(pkgmeta))
+        if options.adopt:
+            config = _apply_toolchain_row_choice(options, config, _pkgname_from_meta(pkgmeta))
 
         extracted_profile = None
         if build_mode_uses_extracted_profile(build_mode):
@@ -1789,7 +1804,7 @@ def run(pkgbuild_path, options: BuildOptions | None = None) -> Path | None:
             if extracted_profile:
                 write_extracted_profile(extracted_profile, pkgbuild_path)
 
-        if options.profile_override is None:
+        if options.profile_override is None and options.adopt:
             resolved_profile = resolve_profile(
                 pkgmeta, matched_rules, config, conflict_groups,
                 extracted_profile=extracted_profile,
@@ -1865,7 +1880,7 @@ def run(pkgbuild_path, options: BuildOptions | None = None) -> Path | None:
             _build_log.ui(
                 f"PGO ({options.pgo_mode}) {_pgo_pkgbase}: injecting {_pgo_flag!r}"
             )
-        elif _pgo_pkgbase and options.pgo_reuse:
+        elif _pgo_pkgbase and options.pgo_reuse and options.adopt:
             # Durability: no explicit --pgo, but a prior `build <pkg> --pgo=use`
             # left a merged profile in the package's store. A source-tracked
             # package is rebuilt every update cycle; reuse the existing profile
@@ -1918,7 +1933,8 @@ def run(pkgbuild_path, options: BuildOptions | None = None) -> Path | None:
             effective_strip_flags = set(options.strip_flags or ()) | INSTALL_FLAGS
             _build_log.info("no_install: stripping install flags from makepkg invocation")
         active_consumes = resolve_consumes(resolved_profile, pkgmeta, inference_map)
-        groups = resolve_groups(pkgmeta, matched_rules, config.get("defaults", {}))
+        groups = resolve_groups(pkgmeta, matched_rules,
+                                config.get("defaults", {}) if options.adopt else {})
 
         # clean_builddir asks makepkg for --cleanbuild, which removes $srcdir
         # wherever makepkg puts it: under $BUILDDIR/<pkgbase> after the
@@ -1987,6 +2003,7 @@ def run(pkgbuild_path, options: BuildOptions | None = None) -> Path | None:
                 llvm_skip=options.llvm_skip,
                 optimization_build_mode=record_build_mode,
                 rename_pkgbase_to=options.rename_pkgbase_to,
+                host_patches=options.adopt,
             )
         build_success = True
         # Armed implies both are set; restated so the checker sees it too.
@@ -2056,11 +2073,12 @@ def run(pkgbuild_path, options: BuildOptions | None = None) -> Path | None:
         _post_build_layout_check(pkgbuild_path.resolve().parent)
 
         # Record build metadata for `sysforge update` (non-fatal)
-        _record_build_state(
-            pkgbuild_path, pkgmeta, resolved_profile, options,
-            rename, record_build_mode, build_elapsed,
-            kernel_build=kernel_build,
-        )
+        if options.adopt:
+            _record_build_state(
+                pkgbuild_path, pkgmeta, resolved_profile, options,
+                rename, record_build_mode, build_elapsed,
+                kernel_build=kernel_build,
+            )
 
     finally:
         _disarm_pgo_staleness()

@@ -20,10 +20,10 @@ SysForge can be used at three levels, and none needs the ones after it.
 hook names the AUR packages and SysForge builds that now need a library that is
 gone. It needs no setup and changes nothing.
 
-*Repair and diagnose.* *sysforge doctor* is the read-only health check: *doctor
-system* for the running system (bare *sysforge doctor* is the same sweep),
-*doctor pkg* for individual packages. *sysforge build --rebuild* compiles a
-broken package again, and *sysforge revert-to-stock* returns a SysForge build to
+*Repair and diagnose.* *sysforge repair* rebuilds the packages an upgrade broke,
+and leaves each with the tool that installed it. *sysforge doctor* is the health
+check: *doctor system* for the running system (bare *sysforge doctor* is the
+same sweep), *doctor pkg* for individual packages. It changes no package, and *sysforge revert-to-stock* returns a SysForge build to
 the repo version. *sysforge graphics* lists, checks and reverts the installed
 graphics stack, and *sysforge extras* suggests optional packages and names ones
 this machine does not need. These work on the shipped defaults, before any setup.

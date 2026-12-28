@@ -111,6 +111,9 @@ class BuildTarget:
     # ``update --include-stage-owned`` builds and records as that stage does
     # rather than drifting on every axis (3.5.0-B63).
     owner_stage: str | None = None
+    # False: a repair of a package another tool maintains (4.2.0-F6). Built with
+    # the plain makepkg.conf flags and recorded nowhere, its failure included.
+    adopt: bool = True
 
 
 @dataclass
@@ -227,8 +230,11 @@ def _record_build_failure(state_dir, target, exc) -> None:
     from the exception's ``.diagnosis`` (attached by makepkg_wrapper) when
     present. Best-effort: recording must never turn a build failure into a
     crash. The entry is auto-cleared on the next successful build of the same
-    pkgbase (see BuildState.record).
+    pkgbase (see BuildState.record). A target sysforge doesn't adopt leaves no
+    record: ``build --failed`` would retry it as a sysforge build.
     """
+    if not getattr(target, "adopt", True):
+        return
     try:
         diagnosis = getattr(exc, "diagnosis", None) or []
         first = diagnosis[0] if diagnosis else None
@@ -385,6 +391,7 @@ def prepare_deps(
     refused_out: dict[str, str] | None = None,
     accepted_out: list[str] | None = None,
     dep_failed_out: dict[str, str] | None = None,
+    adopt: bool = True,
 ) -> bool:
     """Pre-install missing repo makedeps, then resolve + build AUR/local deps.
 
@@ -454,6 +461,7 @@ def prepare_deps(
                     ld_override=ld,
                     state_dir=state_dir,
                     interactive=interactive,
+                    adopt=adopt,
                 )
             except DepBuildError as e:
                 _log.error(f"AUR dependency {', '.join(e.failed)} failed to build: {e}")
@@ -1340,6 +1348,7 @@ def build_and_install(
             refused_out=dep_refused,
             accepted_out=outcome.review_accepted,
             dep_failed_out=dep_failed,
+            adopt=any(getattr(t, "adopt", True) for t in targets),
         )
     if not proceed:
         _log.ui(
@@ -1509,6 +1518,7 @@ def build_and_install(
                         toolchain_fingerprint=toolchain_fingerprint,
                         pgo_mode=pgo_mode,
                         owner_stage=getattr(target, "owner_stage", None),
+                        adopt=getattr(target, "adopt", True),
                     ))
                     new_pkgs = sorted(
                         p for p in snapshot_pkg_dir(search_dir)

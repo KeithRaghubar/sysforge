@@ -886,6 +886,8 @@ class UpdateRun:
     # ("toolchain drifted" | "flags drifted") or a library it needs is gone
     # (LINKAGE_REASON, 4.1.0-F6); filled by _phase_plan.
     promoted: dict[str, str] = field(default_factory=dict)
+    # Broken packages this run set out to repair, checked again at the end.
+    repairing: set[str] = field(default_factory=set)
     # pkgbase -> its verdict before the forecast made it a rebuild; checked
     # after the upgrade.
     forecast_bases: dict[str, str] = field(default_factory=dict)
@@ -1803,7 +1805,7 @@ def _build_run_plan(run: UpdateRun) -> update_plan.Plan:
     )
 
 
-LINKAGE_REASON = "needs a library that is gone"
+LINKAGE_REASON = "needs a library or symbol that is gone"
 
 
 def _force_rebuild(run: UpdateRun, r, reason: str) -> bool:
@@ -1828,33 +1830,31 @@ def _force_rebuild(run: UpdateRun, r, reason: str) -> bool:
 
 
 def _promote_broken_linkage(run: UpdateRun, *, final: bool = True) -> None:
-    """Rebuild what the linkage hook flagged (4.1.0-F6).
+    """Rebuild what the linkage hook flagged (4.1.0-F6) or ``doctor`` queued
+    (4.2.0-F2).
 
-    The ``linkage`` sentinel lists packages a pacman transaction left needing a
-    library that is no longer installed. Each is checked again (a rebuild since
-    then clears it); an ``UP_TO_DATE`` one still broken is promoted to
-    ``NEEDS_REBUILD``, with no flag to opt in, because a program that cannot
-    load its libraries has no state worth keeping. One this run does not
-    manage (an AUR package installed some other way) is named with the command
-    that rebuilds it. A read-only run promotes in memory, so ``--dry-run``
-    lists the rebuilds, and leaves the sentinel for the real run; any other run
-    clears it once read: the hook flags the package again on the next
-    transaction if a rebuild here fails. ``final=False`` is the pass before the
-    confirmation: declining there must not lose the flag, so it is kept, and
-    unmanaged packages are named by the later pass.
+    Each package in ``repair_queue`` is checked again, for symbols as well as
+    libraries (a rebuild since then fixes it); an ``UP_TO_DATE`` one still
+    broken is promoted to ``NEEDS_REBUILD``, with no flag to opt in, because a
+    program that cannot load its libraries has no state worth keeping. One this
+    run does not manage is named with the command that repairs it. An entry
+    leaves the queue when its package works: here, or in
+    :func:`_check_repairs` after the install. A read-only run leaves the queue
+    alone. ``final=False`` is the pass before the confirmation; unmanaged
+    packages are named by the later one.
     """
-    from sysforge.primitives import install_reconcile, linkage
-    # install_reconcile's own dir (the same path), which the suite isolates.
-    flagged = install_reconcile.linkage_targets()
-    if not flagged:
+    from sysforge import repair_core
+    from sysforge.primitives import linkage, repair_queue
+    queued = repair_queue.pending(run.state_dir)
+    if not queued:
         return
     try:
-        broken = linkage.broken_packages(flagged)
+        broken = repair_core.find_broken(queued)
     except Exception as e:
-        _log.info(f"linkage re-check skipped (non-fatal): {e}")
+        _log.info(f"re-check of broken packages skipped (non-fatal): {e}")
         return
     if final and not _read_only_run(run.args):
-        install_reconcile.clear_linkage_sentinel()
+        repair_queue.settle(run.state_dir, queued, broken)
     if not broken:
         return
     managed: set[str] = set()
@@ -1868,14 +1868,30 @@ def _promote_broken_linkage(run: UpdateRun, *, final: bool = True) -> None:
         if _force_rebuild(run, r, LINKAGE_REASON):
             promoted.append(r.pkgbase)
             managed |= hit
+    run.repairing |= managed
     if promoted:
-        _log.ui(f"rebuilding {len(promoted)} package(s) that need a library a pacman "
-                f"upgrade removed: {', '.join(sorted(promoted))}")
+        _log.ui(f"rebuilding {len(promoted)} broken package(s): "
+                f"{', '.join(sorted(promoted))}")
     unmanaged = sorted(broken.keys() - managed)
     if unmanaged and final:
-        _log.ui(f"{len(unmanaged)} package(s) this run does not rebuild need a library "
-                f"that is gone: {', '.join(unmanaged)}. Rebuild them: "
-                f"`{linkage.rebuild_command(unmanaged)}`")
+        _log.ui(f"{len(unmanaged)} broken package(s) this run does not rebuild: "
+                f"{', '.join(unmanaged)}. Repair: `{linkage.repair_command(unmanaged)}`")
+
+
+def _check_repairs(run: UpdateRun) -> list[str]:
+    """The packages this run set out to repair that are still broken, after the
+    same check ``repair`` makes (4.2.0-F6)."""
+    from sysforge import repair_core
+    if not run.repairing or _read_only_run(run.args):
+        return []
+    try:
+        still = repair_core.recheck(run.state_dir, run.repairing)
+    except Exception as e:
+        _log.info(f"check after the rebuild skipped (non-fatal): {e}")
+        return []
+    for name, why in sorted(still.items()):
+        _log.ui(f"still broken: {name}: {why}")
+    return sorted(still)
 
 
 FORECAST_REASON = "needs a library the system upgrade replaces"
@@ -2326,13 +2342,14 @@ def _install_and_report(run: UpdateRun, credentials: contextlib.ExitStack) -> in
     # runner's established "exit 1" seam (verbs/runner.py catches it around
     # execute()).
     _raise_if_frozen(run.frozen_sync_pkgs)
+    still_broken = _check_repairs(run)
 
     # 3.0.0-B4: everything else that failed (build failures, cleansrc
     # PURGE_REFUSED denials, a failed pacman -U install, a failed pacman
     # -Syu) becomes the exit code rather than a RuntimeError — reported, but
     # without arming the sentinel recovery prompt the freeze path wants.
     return _failure_exit_code(
-        failed_pkgs=run.failed_pkgs,
+        failed_pkgs=run.failed_pkgs + still_broken,
         install_failed=run.install_failed,
         pacman_upgrade_failed=pacman_upgrade_failed,
         review_refused=run.review_refused,

@@ -82,7 +82,7 @@ def test_no_update_help_describes_the_source_sync_not_git_pull():
                 seen.append(sp.prog)
                 assert "git pull" not in (action.help or ""), sp.prog
                 assert "source sync" in (action.help or ""), sp.prog
-    assert len(seen) == 6, seen
+    assert len(seen) == 7, seen
 
 
 def test_no_user_facing_text_names_git_pull():

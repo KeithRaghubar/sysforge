@@ -1568,13 +1568,21 @@ def _apply_doctor_setup(tmp_path, monkeypatch, *, foreign=True):
     return target_pkg
 
 
-def test_apply_dry_run_does_not_invoke_update(tmp_path, monkeypatch, capsys):
+def _stub_repair(monkeypatch, called):
+    """Stand in for the shared repair: *called* gets each run's package names."""
+    from sysforge import repair_core
+    from sysforge.build_core import BuildOutcome, BuildTarget
+    monkeypatch.setattr(repair_core, "plan", lambda names, **k: repair_core.RepairPlan(
+        [BuildTarget(n, [n], Path("/x/PKGBUILD")) for n in names]))
+    monkeypatch.setattr(repair_core, "run_plan", lambda plan, **k: (
+        called.append([t.pkgbase for t in plan.targets]),
+        repair_core.RepairResult(BuildOutcome()))[1])
+
+
+def test_apply_dry_run_repairs_nothing(tmp_path, monkeypatch, capsys):
     target = _apply_doctor_setup(tmp_path, monkeypatch)
     called = []
-    # 3.0.0-B4: cmd_update now returns the run's exit code and doctor
-    # propagates it, so the stub has to return one.
-    monkeypatch.setattr("sysforge.update.cmd_update",
-                        lambda args: (called.append(args), 0)[1])
+    _stub_repair(monkeypatch, called)
 
     rc = doctor.cmd_doctor_pkg(_make_args(
         packages=["driftpkg"], apply=True, dry_run=True, yes=True,
@@ -1588,25 +1596,17 @@ def test_apply_dry_run_does_not_invoke_update(tmp_path, monkeypatch, capsys):
     assert "(--dry-run: nothing rebuilt)" in err
 
 
-def test_apply_invokes_cmd_update_with_eligible_pkgnames(tmp_path, monkeypatch, capsys):
+def test_apply_repairs_the_eligible_packages(tmp_path, monkeypatch, capsys):
     target = _apply_doctor_setup(tmp_path, monkeypatch)
     captured = []
-    # 3.0.0-B4: cmd_update now returns the run's exit code and doctor
-    # propagates it, so the stub has to return one.
-    monkeypatch.setattr("sysforge.update.cmd_update",
-                        lambda args: (captured.append(args), 0)[1])
+    _stub_repair(monkeypatch, captured)
 
     rc = doctor.cmd_doctor_pkg(_make_args(
         packages=["driftpkg"], apply=True, yes=True,
     ))
 
     assert rc == 0
-    assert len(captured) == 1
-    assert captured[0].pkgnames == [target]
-    assert captured[0].dry_run is False
-    # doctor owns the confirmation (or --no-confirm skipped it): update must
-    # not ask a second "Proceed?" (3.1.0-F4).
-    assert captured[0].yes is True
+    assert captured == [[target]]
     err = capsys.readouterr().err
     assert "would rebuild 1 package(s)" in err
 
@@ -1620,10 +1620,7 @@ def test_apply_repo_candidate_only_suggests_pacman(tmp_path, monkeypatch, capsys
     """
     target = _apply_doctor_setup(tmp_path, monkeypatch, foreign=False)
     called = []
-    # 3.0.0-B4: cmd_update now returns the run's exit code and doctor
-    # propagates it, so the stub has to return one.
-    monkeypatch.setattr("sysforge.update.cmd_update",
-                        lambda args: (called.append(args), 0)[1])
+    _stub_repair(monkeypatch, called)
 
     rc = doctor.cmd_doctor_pkg(_make_args(
         packages=["driftpkg"], apply=True, yes=True,
@@ -1648,10 +1645,7 @@ def test_apply_repo_candidate_only_suggests_pacman(tmp_path, monkeypatch, capsys
 def test_apply_prompt_decline_skips_rebuild(tmp_path, monkeypatch, capsys):
     _apply_doctor_setup(tmp_path, monkeypatch)
     called = []
-    # 3.0.0-B4: cmd_update now returns the run's exit code and doctor
-    # propagates it, so the stub has to return one.
-    monkeypatch.setattr("sysforge.update.cmd_update",
-                        lambda args: (called.append(args), 0)[1])
+    _stub_repair(monkeypatch, called)
     monkeypatch.setattr("builtins.input", lambda _prompt="": "n")
 
     rc = doctor.cmd_doctor_pkg(_make_args(
@@ -1664,13 +1658,10 @@ def test_apply_prompt_decline_skips_rebuild(tmp_path, monkeypatch, capsys):
     assert "Aborted" in err
 
 
-def test_apply_prompt_y_invokes_update(tmp_path, monkeypatch, capsys):
+def test_apply_prompt_y_repairs(tmp_path, monkeypatch, capsys):
     _apply_doctor_setup(tmp_path, monkeypatch)
     called = []
-    # 3.0.0-B4: cmd_update now returns the run's exit code and doctor
-    # propagates it, so the stub has to return one.
-    monkeypatch.setattr("sysforge.update.cmd_update",
-                        lambda args: (called.append(args), 0)[1])
+    _stub_repair(monkeypatch, called)
     monkeypatch.setattr("builtins.input", lambda _prompt="": "y")
 
     rc = doctor.cmd_doctor_pkg(_make_args(
@@ -1685,10 +1676,7 @@ def test_apply_implies_suggest(tmp_path, monkeypatch, capsys):
     """--apply without --suggest still surfaces classified candidates."""
     _apply_doctor_setup(tmp_path, monkeypatch)
     captured = []
-    # 3.0.0-B4: cmd_update now returns the run's exit code and doctor
-    # propagates it, so the stub has to return one.
-    monkeypatch.setattr("sysforge.update.cmd_update",
-                        lambda args: (captured.append(args), 0)[1])
+    _stub_repair(monkeypatch, captured)
 
     rc = doctor.cmd_doctor_pkg(_make_args(
         packages=["driftpkg"], apply=True, yes=True, suggest=False,
@@ -2285,7 +2273,7 @@ def test_abiwalk_tells_how_to_rebuild_a_foreign_package_without_suggest(monkeypa
     findings = doctor.AbiWalk(args, {}).run()
     linkage = [f for f in findings if f.check_id.startswith("abi:linkage:")]
     assert len(linkage) == 1
-    assert "sysforge build cosmic-comp-git --rebuild -si" in linkage[0].remediation
+    assert "sysforge repair cosmic-comp-git" in linkage[0].remediation
 
 
 _DROPPED_SYMBOL = ("libplugin.so: undefined versioned symbol not found in any "
@@ -2317,5 +2305,43 @@ def test_a_dropped_symbol_has_a_fix_line_without_suggest(monkeypatch):
         monkeypatch.setattr(doctor.pacman, "get_group_members", lambda group: own_builds)
         return doctor.AbiWalk(args, {}).run()[0].remediation
 
-    assert "sysforge build mesa --rebuild -si" in fix_line({"mesa"})
+    assert "sysforge repair mesa" in fix_line({"mesa"})
     assert fix_line(set()) == ""  # the repo's own package: nothing for sysforge to rebuild
+
+
+@pytest.mark.parametrize("flags,queued", [([], True), (["--no-queue"], False),
+                                          (["--json"], False)])
+def test_a_broken_package_is_queued_for_the_next_update(
+        tmp_path, monkeypatch, capsys, flags, queued):
+    """4.2.0-F2. Only what the repair's own check calls broken is queued."""
+    from cli_args import cli_args
+    from sysforge import repair_core
+    from sysforge.primitives import repair_queue
+    monkeypatch.setenv("SYSFORGE_STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(doctor.pacman, "get_all_installed_packages", lambda: {"a": "1", "b": "1"})
+    monkeypatch.setattr(doctor.pacman, "get_foreign_packages", lambda: {"a": "1", "b": "1"})
+    monkeypatch.setattr(doctor, "_walk_closure", lambda roots, shallow: ["a", "b"])
+    monkeypatch.setattr(doctor, "_parse_ldconfig", lambda fn: set())
+    monkeypatch.setattr(doctor, "_check_one", lambda *a, **k: ([], [_GONE_ISSUE], [], False))
+    monkeypatch.setattr(repair_core, "find_broken", lambda names: {"a": "x needs y"})
+    args = cli_args("doctor", "pkg", "a", "b", *flags)
+    args.config = {}
+    assert doctor.cmd_doctor_pkg(args) == 1
+    assert repair_queue.pending(tmp_path) == ({"a": "x needs y"} if queued else {})
+    out = "".join(capsys.readouterr())
+    assert ("Repair a: `sysforge repair a`" in out) is ("--json" not in flags)
+
+
+def test_a_library_the_package_bundles_is_not_missing(tmp_path, monkeypatch):
+    """The symbol walk looks only on the loader's path; a program that loads its
+    own copy from a private directory was reported as broken."""
+    from tests.elf_fixture import write_elf
+    lib = write_elf(tmp_path / "opt/app/plug.so", needed=["libbundled.so.1"], executable=False)
+    monkeypatch.setattr(doctor.pacman, "get_package_depends", lambda name: [])
+    monkeypatch.setattr(doctor.pacman, "get_package_files", lambda name: ["opt/app/plug.so"])
+    monkeypatch.setattr(doctor, "check_so_files", lambda paths, benign_sink=None: [
+        f"{lib.name}: NEEDED lib 'libbundled.so.1' not found in ldconfig cache; "
+        "may not be installed or ldconfig not yet run"])
+    issues = doctor._check_one("app", set(), {"app": "1"}, tmp_path,
+                               installed_names=lambda: {"libbundled.so.1"})[1]
+    assert issues == []

@@ -55,6 +55,7 @@ def build_resolved_deps(
     ld_override: str | None = None,
     state_dir: Path | None = None,
     interactive: bool = False,
+    adopt: bool = True,
 ) -> list[str]:
     """Build and install AUR deps in topological order.
 
@@ -68,7 +69,8 @@ def build_resolved_deps(
     (AlreadyBuilt) is installed too, instead of aborting the dependency arm.
     ``interactive`` is threaded through so a ``build --interactive`` run keeps
     live output / prompts for the dependency builds too, not only the main
-    target.
+    target. ``adopt`` is ``BuildOptions.adopt``: False for a repair's
+    dependencies, which are then not recorded as sysforge builds either.
 
     Returns list of successfully built dep names. The first failure stops the
     chain with :class:`DepBuildError`.
@@ -108,6 +110,7 @@ def build_resolved_deps(
                 init_session=(i == 0),
                 pkg_log=False,
                 interactive=interactive,
+                adopt=adopt,
             )
             _dep_start = time.time()
             try:

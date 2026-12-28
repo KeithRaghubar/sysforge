@@ -26,7 +26,7 @@ _sysforge() {
 
     # Ordered by usage tier to mirror `sysforge --help` (2.5.0-F1):
     # Everyday, then Inspect, then Maintain.
-    local commands="build update fetch search help doctor resolve env log state graphics extras bench artifact setup config packages run revert-to-stock uninstall self-uninstall"
+    local commands="build update repair fetch search help doctor resolve env log state graphics extras bench artifact setup config packages run revert-to-stock uninstall self-uninstall"
 
     # Locate the top-level verb (first non-flag arg after `sysforge`) and an
     # optional subverb (first non-flag arg after the verb).
@@ -76,6 +76,7 @@ _sysforge() {
         state)       _sysforge_state       ;;
         graphics)    _sysforge_graphics    ;;
         extras)      _sysforge_extras      ;;
+        repair)      _sysforge_repair      ;;
         bench)       _sysforge_bench       ;;
         revert-to-stock) _sysforge_revert  ;;
         run)         _sysforge_run         ;;
@@ -134,7 +135,7 @@ _sysforge_flag_arg() {
             ;;
         --verb)
             # sysforge log: every verb_log_names() entry (test_log_cmd checks).
-            COMPREPLY=( $(compgen -W "build config-clean config-merge config-reset doctor fetch graphics-revert-to-stock revert-to-stock run-hardware run-kernel run-packages run-reconfigure run-toolchain setup state-forget state-repair uninstall update" -- "$cur") )
+            COMPREPLY=( $(compgen -W "build config-clean config-merge config-reset doctor fetch graphics-revert-to-stock repair revert-to-stock run-hardware run-kernel run-packages run-reconfigure run-toolchain setup state-forget state-repair uninstall update" -- "$cur") )
             return 0
             ;;
         --bootloader)
@@ -283,7 +284,7 @@ _sysforge_doctor() {
             ;;
         pkg)
             local pkg_flags="--abi --rust --integrity --all --repo --graphics \
-                --shallow --findings-only -s --suggest --apply --yes --dry-run --json"
+                --shallow --findings-only -s --suggest --apply --no-queue --yes --dry-run --json"
             if [[ $cur == -* ]]; then
                 COMPREPLY=( $(compgen -W "$pkg_flags" -- "$cur") )
             else
@@ -393,7 +394,7 @@ _sysforge_graphics() {
             [[ $cur == -* ]] && COMPREPLY=( $(compgen -W "--source-built --json --state-dir" -- "$cur") )
             ;;
         check)
-            [[ $cur == -* ]] && COMPREPLY=( $(compgen -W "--perf --findings-only --json" -- "$cur") )
+            [[ $cur == -* ]] && COMPREPLY=( $(compgen -W "--perf --findings-only --no-queue --json" -- "$cur") )
             ;;
         drivers)
             [[ $cur == -* ]] && COMPREPLY=( $(compgen -W "--json --state-dir" -- "$cur") )
@@ -402,6 +403,15 @@ _sysforge_graphics() {
             [[ $cur == -* ]] && COMPREPLY=( $(compgen -W "--yes --dry-run --state-dir" -- "$cur") )
             ;;
     esac
+}
+
+_sysforge_repair() {
+    _sysforge_flag_arg && return
+    if [[ $cur == -* ]]; then
+        COMPREPLY=( $(compgen -W "--yes --dry-run --no-update --review --no-review --state-dir --log-dir" -- "$cur") )
+    else
+        COMPREPLY=( $(compgen -W "$(pacman -Qq 2>/dev/null)" -- "$cur") )
+    fi
 }
 
 _sysforge_extras() {

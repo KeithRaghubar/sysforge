@@ -3748,14 +3748,18 @@ def test_a_skipped_package_is_not_asked_about_again(update_scenario, monkeypatch
 def test_a_rebuild_the_upgrade_adds_is_still_reviewed(update_scenario, monkeypatch):
     """The forecast missed it: its source is asked about late, never built
     unreviewed and never dropped."""
-    from sysforge.primitives import install_reconcile, linkage
+    from sysforge.primitives import install_reconcile, linkage, pacman
+    from sysforge.primitives.abi_check import AbiFinding
     from sysforge.primitives.pkgbuild_review import DECISION_ACCEPT
+    gone = AbiFinding(so="x", kind="missing_needed", message="m", soname="libgone.so.1")
     kw = _up_to_date_scenario(update_scenario)
     update_scenario.fake_sync()
     update_scenario.set_preview(["firefox"])
     monkeypatch.setattr(install_reconcile, "linkage_targets",
                         lambda *a: {"htop"} if _syu_fired(update_scenario) else set())
-    monkeypatch.setattr(linkage, "broken_packages", lambda names: {"htop": []})
+    monkeypatch.setattr(linkage, "broken_packages",
+                        lambda names, **k: {n: [gone] for n in names if not update_scenario.builds})
+    monkeypatch.setattr(pacman, "get_all_package_files", lambda: {"htop": []})
     asked = _review_spy(update_scenario, monkeypatch, lambda pb: DECISION_ACCEPT)
     update_scenario.run(_make_args(offline=False, sysupgrade=True, yes=True), **kw)
     assert asked == [("htop", True)]

@@ -39,7 +39,7 @@ flowchart TD
     report --> flag["The package is flagged"]
     flag --> tracked{"Does update<br/>maintain it?"}
     tracked -- yes --> update["The next sysforge update rebuilds it"]
-    tracked -- no --> build["sysforge update names it;<br/>run the command it prints"]
+    tracked -- no --> build["sysforge update names it;<br/>run sysforge repair"]
 ```
 
 The hook looks for missing libraries only. `sysforge doctor pkg --all` checks every installed
@@ -52,8 +52,9 @@ something you built needs. `pacman` and the hook see nothing wrong; the program 
 
 ![Before, a plugin needs two symbols and the library exports both. After the library is rebuilt at the same version and soname, it no longer exports std::string::~basic_string. pacman sees no change; sysforge doctor pkg names the missing symbol](../assets/symbols.svg)
 
-`sysforge doctor pkg` names the symbol, and rebuilding the package that needs it fixes it, with the
-command `doctor` prints. It passes `--rebuild`: the version hasn't changed, so without it `build` can install the old package file again.
+`sysforge doctor pkg` names the symbol, and rebuilding the package that needs it fixes it:
+`sysforge repair <pkg>`, the command `doctor` prints. `doctor` also queues the package, so the next
+`sysforge update` rebuilds it if you don't (`--no-queue` turns that off).
 
 ![demo-render was rebuilt at the same version, and demo-app stops with a symbol lookup error; sysforge doctor pkg demo-plugin names the missing std::string symbol; after sysforge build --rebuild, demo-app runs and doctor finds nothing](../assets/symbols.gif)
 

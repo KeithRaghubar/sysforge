@@ -28,6 +28,17 @@ sysforge fetch PKG              # download a PKGBUILD without building
 sysforge resolve PKG            # show which profile applies to PKG, and why
 ```
 
+## Repair what an upgrade broke
+
+```bash
+sysforge repair                 # rebuild every AUR or source-built package missing a library or symbol
+sysforge repair PKG             # only this one
+sysforge repair --dry-run       # list what is broken; build nothing
+```
+
+It needs no setup and doesn't take a package over: one that SysForge didn't build is rebuilt with your
+system's `makepkg.conf` flags and stays with the tool that installed it.
+
 ## Everyday package lifecycle
 
 ```bash

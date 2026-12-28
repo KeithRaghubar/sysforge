@@ -34,6 +34,33 @@ https://keepachangelog.com/en/1.1.0/
 
 - **`4.1.0-F8` — `sysforge extras` covers the toolchain and the kernel.** **Before:** it reported on graphics and the desktop only. **Now:** `sysforge extras toolchain` and `sysforge extras kernel` do the same for those, and `sysforge extras` alone prints all four. *Toolchain:* packages that only building LLVM uses (`llvm-pgo-data`, and `wasi-libc` without `wasi-compiler-rt`) are listed as not needed once this machine no longer builds LLVM, and `lldb`, `polly`, `openmp`, `offload`, `libc++`, `llvm-bolt` and the WebAssembly runtimes as optional, each with what it is for. *Kernel:* headers for a kernel that isn't installed are not needed; headers with no DKMS module to build, and `scx-scheds`, are optional; `wireless-regdb` is suggested when there is a Wi-Fi device. `extras --json` lists the two new stacks after the first two.
 
+---
+
+- **`4.2.0-F2` — `doctor` queues the broken packages it finds, and the next `update` rebuilds them.** **Before:** `doctor pkg`
+  named a broken package and nothing remembered it. **Now:** `doctor pkg` and `graphics check` queue each broken
+  package `sysforge` can rebuild and say so. `update` checks the queue again, lists the ones still broken in its
+  plan and rebuilds them; a package leaves the queue once it works. The linkage hook's flags follow the same
+  rule, so a failed rebuild no longer loses them. `--no-queue` and `--json` leave the queue alone. `doctor` still
+  changes no package.
+
+---
+
+- **`4.2.0-F3` — `sysforge repair` rebuilds only what an upgrade broke.** **Before:** repairing meant
+  `build --rebuild -si`, which made the package a `sysforge` build, or a full `update`. **Now:** `sysforge repair` finds every
+  installed AUR or source-built package that needs a missing library or symbol, lists them, asks once and
+  rebuilds them; `sysforge repair <pkg>` does one, `--dry-run` only lists and `--yes` doesn't ask. `--no-update`,
+  `--review`, `--no-review`, `--state-dir` and `--log-dir` work as in `build`. It needs no setup. A package `sysforge`
+  didn't build stays with the tool that installed it: it gets your system's `makepkg.conf` flags, doesn't join
+  the `sf-build` group and isn't tracked. The linkage hook, `doctor` and `update` print this command.
+
+---
+
+- **`4.2.0-F6` — `doctor pkg --apply` and `update` check that a broken package works after its rebuild.** **Before:** `--apply` ran a
+  whole `update`, which synced sources and planned every package, and left a broken package at its current
+  version alone. Neither command looked at the package again afterwards. **Now:** `--apply` rebuilds just the
+  broken packages, always compiles them, checks them again, and exits 1 naming any still broken. `update` makes
+  the same check on the broken packages it rebuilt.
+
 ## Changed
 
 - **`3.5.0-DEV32` — an end-to-end scenario covers package PGO (`build --pgo`).** **Before:** no scenario ran the path `docs/guides/pgo.md` describes. **Now:** `98-package-pgo` records a stand-in program, runs it, rebuilds it with the profile and once more without `--pgo`, then deletes the profile. It checks the counts in the profile, `state profiles`, and the profile each build recorded. It found `4.2.0-B1` and `4.2.0-B2`.
@@ -61,6 +88,13 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.2.0-DEV1` — `make release-provenance` prints a `vmlinux` by its path.** **Before:** the passing line read `a module/usr/lib/modules/…/vmlinux names "clang version …"`. **Now:** it says `a module` only when it unpacked one, and otherwise prints the path of the `vmlinux` it read.
+
+---
+
+- **`4.2.0-DEV2` — an end-to-end scenario covers the hook and the repair commands with nothing set up.** **Now:** `15-no-setup`
+  starts from a fresh install that never runs `setup` or a `run` stage. A library upgrade with plain `pacman`
+  breaks a package built with plain `makepkg`; the hook names it, `doctor pkg` finds it, `sysforge repair` fixes it
+  and leaves it untracked, and `extras`, `graphics check` and `revert-to-stock --dry-run` run.
 
 ---
 
@@ -145,3 +179,10 @@ https://keepachangelog.com/en/1.1.0/
   the compile caches and the active Rust toolchain on such a system too, and suggested installing `ccache` or
   `sccache`. **Now:** both checks are listed as skipped, with the reason and the command that runs them.
   `doctor system --cache` and `--rust` still check.
+
+---
+
+- **`4.2.0-B13` — `doctor pkg` doesn't report a library that a package bundles and loads itself.** **Before:** a shared library
+  that needs one from its package's private directory was reported as missing it, since only the loader's own
+  path was searched. **Now:** it is reported only when no installed package ships the library, the rule that
+  already applied to programs.
