@@ -35,7 +35,8 @@ _BARE_RE = re.compile(r"[<>=].*")
 @dataclass(frozen=True)
 class OptionalSource:
     """The optional dependencies that bring a library, each as the package
-    describes it (``gd: for memusagestat``). *certain* is False for a guess."""
+    describes it (``gd: for memusagestat``). When *certain*, any one of them
+    is enough; otherwise it is a guess and one of them may be."""
     entries: tuple[str, ...]
     certain: bool
 
@@ -45,13 +46,12 @@ class OptionalSource:
 
     def message(self, name: str, soname: str) -> str:
         """What to say about the file *name*, which needs *soname*."""
-        listed = ", ".join(self.packages)
         if not self.certain:
             return (f"{name}: {soname} is not installed; it probably belongs to an optional "
-                    f"dependency that isn't installed ({listed})")
+                    f"dependency that isn't installed ({', '.join(self.packages)})")
         reason = self.entries[0].partition(":")[2].strip() if len(self.entries) == 1 else ""
         return (f"{name}: {soname} is not installed; it comes with the optional dependency "
-                f"{listed}{f' ({reason})' if reason else ''}")
+                f"{' or '.join(self.packages)}{f' ({reason})' if reason else ''}")
 
 
 def _stem(soname: str) -> str:
@@ -110,9 +110,11 @@ class OptionalLibraries:
             return None
         owners = self._packages_with(soname, pkgname.startswith("lib32-"))
         if owners:
-            entries = tuple(e for e in absent
-                            if owners & self._brings(e.partition(":")[0].strip()))
-            return OptionalSource(entries, certain=True) if entries else None
+            named = {e: e.partition(":")[0].strip() for e in absent}
+            # The package that has the library, before one that depends on it.
+            entries = ([e for e, n in named.items() if n in owners]
+                       or [e for e, n in named.items() if owners & self._brings(n)])
+            return OptionalSource(tuple(entries), certain=True) if entries else None
         if not guess or _stem(soname) in self._stems:
             return None
         return OptionalSource(tuple(absent), certain=False)

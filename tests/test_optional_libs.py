@@ -14,9 +14,13 @@ _FIELDS = {
     "perl": {"%OPTDEPENDS%": [], "%PROVIDES%": []},
     "groff": {"%OPTDEPENDS%": ["libxaw: for gxditview", "sh: for scripts"], "%PROVIDES%": []},
     "bash": {"%OPTDEPENDS%": [], "%PROVIDES%": ["sh=5"]},
+    "pinentry": {"%OPTDEPENDS%": ["gcr: GNOME backend", "gtk3: GTK backend",
+                                  "kguiaddons: Qt6 backend", "kwindowsystem: Qt6 backend"],
+                 "%PROVIDES%": []},
     "cairo": {"%OPTDEPENDS%": [], "%PROVIDES%": []},
 }
 _OWNERS = {"libgd.so.3": ["extra/gd"], "libX11.so.6": ["extra/libx11"],
+           "libgtk-3.so.0": ["extra/gtk3"], "libQt6Gui.so.6": ["extra/qt6-base"],
            "libother.so.1": ["extra/other"]}
 
 
@@ -27,7 +31,10 @@ def libs(monkeypatch):
         monkeypatch.setattr(optional_libs, "files_db_present", lambda: files_db)
         monkeypatch.setattr(optional_libs, "suggest_for_soname",
                             lambda soname, lib32=False: _OWNERS.get(soname, []))
-        brings = {"libxaw": "libx11\nlibxt\nlibxaw\n", "gd": "gd\n"}
+        brings = {"libxaw": "libx11\nlibxt\nlibxaw\n", "gd": "gd\n",
+                  "gcr": "gtk3\ngcr\n", "gtk3": "gtk3\n",
+                  "kguiaddons": "qt6-base\nkguiaddons\n",
+                  "kwindowsystem": "qt6-base\nkwindowsystem\n"}
         monkeypatch.setattr(optional_libs.run, "probe", lambda argv: SimpleNamespace(
             returncode=0, stdout=brings[argv[-1]]))
         return optional_libs.OptionalLibraries(lambda: set(installed))
@@ -44,6 +51,16 @@ def test_the_files_database_names_the_optional_dependency(libs):
 
 def test_a_library_the_optional_dependency_itself_needs_counts(libs):
     assert libs().source("groff", "libX11.so.6", guess=False).packages == ["libxaw"]
+
+
+def test_the_package_that_has_the_library_comes_before_one_that_needs_it(libs):
+    assert libs().source("pinentry", "libgtk-3.so.0", guess=False).packages == ["gtk3"]
+
+
+def test_either_of_two_that_bring_it_will_do(libs):
+    found = libs().source("pinentry", "libQt6Gui.so.6", guess=False)
+    assert found.message("pinentry-qt", "libQt6Gui.so.6").endswith(
+        "optional dependency kguiaddons or kwindowsystem")
 
 
 def test_a_library_some_other_package_has_is_not_optional(libs):

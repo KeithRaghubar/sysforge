@@ -19,9 +19,10 @@ build_pkg "$app" 1.0 >/dev/null
 
 step "a check of a working system finds nothing to repair"
 sysforge repair e2e-sfapp </dev/null
-# Not --shallow: glibc's memusagestat needs gd, which a fresh system lacks. That
-# is information, not a warning (4.2.0-B14).
-out=$(sysforge doctor pkg e2e-sfapp </dev/null 2>&1) || fail "doctor found something wrong: $out"
+sysforge doctor pkg e2e-sfapp </dev/null
+# glibc's memusagestat needs gd, which a fresh system lacks: information, not a
+# warning (4.2.0-B14).
+out=$(sysforge doctor pkg glibc --abi </dev/null 2>&1) || fail "doctor found glibc broken: $out"
 grep "libgd.so.3" <<<"$out" | grep -q "INFO.*optional dependency.*gd" \
     || fail "doctor did not put libgd.so.3 down to the optional gd: $out"
 

@@ -697,7 +697,7 @@ class AbiWalk:
                 findings.append(diag.Finding(
                     "abi", diag.SEV_INFO, f"abi:optional:{pkgname}",
                     src.message(issue.partition(": NEEDED lib ")[0], soname),
-                    remediation=(f"to use it, `sudo pacman -S {' '.join(src.packages)}`"
+                    remediation=(f"to use it, `sudo pacman -S {src.packages[0]}`"
                                  if src.certain else ""),
                     subject=subject))
             if abi_skipped:
