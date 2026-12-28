@@ -2345,3 +2345,18 @@ def test_a_library_the_package_bundles_is_not_missing(tmp_path, monkeypatch):
     issues = doctor._check_one("app", set(), {"app": "1"}, tmp_path,
                                installed_names=lambda: {"libbundled.so.1"})[1]
     assert issues == []
+
+
+def test_apply_repairs_a_package_whose_library_is_gone(tmp_path, monkeypatch):
+    """No soname or symbol lookup leads back to it, so --suggest names no
+    candidate; e2e 66-linkage found --apply doing nothing."""
+    from sysforge import repair_core
+    _apply_doctor_setup(tmp_path, monkeypatch, foreign=False)
+    monkeypatch.setattr(pacman_mod, "get_foreign_packages", lambda: {"driftpkg": "1.0-1"})
+    monkeypatch.setattr(doctor, "_check_one", lambda *a, **k: ([], [_GONE_ISSUE], [], False))
+    monkeypatch.setattr(doctor, "suggest_for_soname", lambda *a, **k: [])
+    monkeypatch.setattr(repair_core, "find_broken", lambda names: dict.fromkeys(names, "gone"))
+    called = []
+    _stub_repair(monkeypatch, called)
+    assert doctor.cmd_doctor_pkg(_make_args(packages=["driftpkg"], apply=True, yes=True)) == 0
+    assert called == [["driftpkg"]]

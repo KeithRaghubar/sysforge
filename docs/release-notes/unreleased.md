@@ -57,7 +57,7 @@ https://keepachangelog.com/en/1.1.0/
 
 - **`4.2.0-F6` — `doctor pkg --apply` and `update` check that a broken package works after its rebuild.** **Before:** `--apply` ran a
   whole `update`, which synced sources and planned every package, and left a broken package at its current
-  version alone. Neither command looked at the package again afterwards. **Now:** `--apply` rebuilds just the
+  version alone. It also skipped a package whose library was gone. Neither command looked at the package again afterwards. **Now:** `--apply` rebuilds just the
   broken packages, always compiles them, checks them again, and exits 1 naming any still broken. `update` makes
   the same check on the broken packages it rebuilt.
 

@@ -1586,7 +1586,11 @@ def cmd_doctor_pkg(args):
     # turns a misordered wiring into a loud failure rather than a silent no-op.
     if apply_requested:
         _require_completed_walk(walk)
-        rc = _apply_rebuilds(args, walk.rebuild_candidates,
+        # A candidate is found by looking up a soname or a symbol, which a
+        # package whose library is simply gone doesn't lead to.
+        candidates = [*walk.rebuild_candidates,
+                      *sorted(_broken(walk).keys() - set(walk.rebuild_candidates))]
+        rc = _apply_rebuilds(args, candidates,
                              walk.install_candidates,
                              walk.rebuildable, walk.installed)
         # When apply runs, its return code dominates so a successful rebuild
@@ -1672,14 +1676,20 @@ def _apply_rebuilds(
     return repair_core.report(plan, result)
 
 
+def _broken(walk: AbiWalk) -> dict[str, str]:
+    """``{pkgname: why}`` for the affected packages sysforge can rebuild that
+    the repair's own check calls broken too."""
+    from sysforge import repair_core
+    names = {n for n, _count, _tag in walk.affected} & walk.rebuildable
+    return repair_core.find_broken(names) if names else {}
+
+
 def _queue_broken(args, walk: AbiWalk) -> None:
     """Name the broken packages sysforge can rebuild, and queue them for the
     next ``update`` or ``repair`` (4.2.0-F2) unless ``--no-queue``."""
-    from sysforge import repair_core
     from sysforge.primitives import repair_queue
     from sysforge.primitives.paths import resolve_state_dir
-    names = {n for n, _count, _tag in walk.affected} & walk.rebuildable
-    broken = repair_core.find_broken(names) if names else {}
+    broken = _broken(walk)
     if not broken:
         return
     queued = False
