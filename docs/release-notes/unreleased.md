@@ -89,3 +89,7 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.2.0-B10` — `doctor` and the repair commands read their settings without loading the pipeline.** **Before:** `doctor`'s boot check loaded every pipeline stage to learn the bootloader from `kernel.toml`, and `build`, `revert-to-stock` and `graphics` loaded the toolchain and kernel stages for the notice about a kept profile store, so a fault in a stage could break them. **Now:** those readers are in `primitives/`, and none of these commands loads a stage. An invalid value elsewhere in `kernel.toml` no longer makes `doctor` skip its boot-entry check.
+
+---
+
+- **`4.2.0-B11` — the linkage hook loads only the code it uses.** **Before:** the check that runs as root after every pacman transaction also loaded the AUR, git, network-policy and configuration code. **Now:** it loads 13 modules instead of 20, none of them from that code, so less can go wrong in it.

@@ -122,7 +122,6 @@ canonical ordering.
 | `4.2.0-F6` | doctor --apply and update rebuild a broken package through one shared repair | high | medium | minor |
 | `4.2.0-B5` | an AUR package rebuilt by another tool at the same version stays recorded as sysforge's build | med | small | patch |
 | `4.2.0-B6` | the first-install notice doesn't ask for setup that the hooks and repair commands don't need | med | small | patch |
-| `4.2.0-B11` | the linkage hook loads only the code it uses | med | small | patch |
 | `4.2.0-B12` | doctor gives no build advice where sysforge has built nothing | med | small | patch |
 | `4.2.0-DOC3` | the docs say that sysforge works alongside another AUR helper | med | small | patch |
 | `4.2.0-F2` | doctor queues the broken packages it finds, and the next update rebuilds them | med | medium | minor |
@@ -311,14 +310,6 @@ canonical ordering.
   its checks never runs it. Cap the files in `tools/pacman-hook-helper.sh`, without losing the names that
   `install_reconcile` needs to notice a package replaced outside sysforge.
   *Priority: low · Effort: small · Bump: patch* — the files are small and the growth is slow.
-
----
-
-- **`4.2.0-B11` — the linkage hook loads only the code it uses.** `linkage.py` needs `pacman.py`, which imports
-  `aur_resolve` for one name-parsing helper (`dep_name`). That pulls the AUR, git, network-policy, config and prompt
-  modules into a process that runs as root in every pacman transaction. Move `dep_name` to a small
-  module of its own, leaving a re-export, and see what else can go.
-  *Priority: med · Effort: small · Bump: patch* — less to break in the one part that must never fail.
 
 ---
 

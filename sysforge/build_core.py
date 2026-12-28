@@ -795,7 +795,7 @@ def _order_targets_by_intra_deps(targets) -> tuple[list, dict[str, set[str]]]:
     """
     from graphlib import CycleError, TopologicalSorter
 
-    from sysforge.primitives.aur_resolve import dep_name
+    from sysforge.primitives.dep_spec import dep_name
     from sysforge.primitives.pkgbuild_meta import parse_pkgbuild
 
     if len(targets) < 2:

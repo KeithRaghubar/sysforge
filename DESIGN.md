@@ -290,6 +290,7 @@ sysforge/
 │   ├── config_presets.py  # the `sysforge setup` presets, as data (3.5.0-F9)
 │   ├── config_schema.py  # what a live config file may contain, and the edits that bring one back in line (3.5.0-F18)
 │   ├── dep_analysis.py  # pre-build dependency analysis
+│   ├── dep_spec.py  # the package name in a dependency string such as `cmake>=3.16`
 │   ├── deprecations.py  # Registry of surfaces pending removal — standards row 24
 │   ├── device_probe.py  # full PCI/USB device inventory + driver-coverage probe
 │   ├── diagnostics.py  # one `Finding` type, one renderer, one axis runner
@@ -4623,7 +4624,7 @@ Implemented behaviour that is incomplete or has known limitations. These are not
 
 **The repair command a check prints does not always repair.** The linkage hook and `doctor` name `sysforge build <pkg>`. When the package file from the earlier build is still there, `build` installs that file again and reports success; `sysforge build --rebuild <pkg>` compiles it. For a dropped symbol, `doctor pkg --suggest` names the library's package rather than the broken one.
 
-**Level 2 code depends on level 3 code.** `doctor --apply` rebuilds by running `update`, which does not force the rebuild, so a package at its current version is left alone. The linkage hook (level 1) crosses no level, but loads AUR, git and prompt modules it never uses.
+**Level 2 code depends on level 3 code.** `doctor --apply` rebuilds by running `update`, which does not force the rebuild, so a package at its current version is left alone.
 
 **The first-install notice asks for level 3 setup.** Until `run reconfigure` and `run hardware` have both completed, every command warns (at `-v`) that they should run "before other commands". Levels 1 and 2 need neither.
 
