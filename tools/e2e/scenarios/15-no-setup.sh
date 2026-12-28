@@ -19,7 +19,11 @@ build_pkg "$app" 1.0 >/dev/null
 
 step "a check of a working system finds nothing to repair"
 sysforge repair e2e-sfapp </dev/null
-sysforge doctor pkg e2e-sfapp --shallow </dev/null
+# Not --shallow: glibc's memusagestat needs gd, which a fresh system lacks. That
+# is information, not a warning (4.2.0-B14).
+out=$(sysforge doctor pkg e2e-sfapp </dev/null 2>&1) || fail "doctor found something wrong: $out"
+grep "libgd.so.3" <<<"$out" | grep -q "INFO.*optional dependency.*gd" \
+    || fail "doctor did not put libgd.so.3 down to the optional gd: $out"
 
 step "the hook names the package a library upgrade breaks"
 sed -i "s/^_so=.*/_so=2/; s/^pkgver=.*/pkgver=2.0/" "$lib/PKGBUILD"

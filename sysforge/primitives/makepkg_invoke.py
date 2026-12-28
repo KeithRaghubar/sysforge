@@ -107,6 +107,9 @@ class AlreadyBuilt(Exception):
         # Set by makepkg_wrapper on the way out: the tree the reused package
         # was built in (``build_root``), or None when unknown (3.3.0-B11).
         self.build_dir: Path | None = None
+        # Also set there: the file names of the packages that already exist,
+        # empty when makepkg could not list them (4.2.0-B15).
+        self.artifacts: list[str] = []
         super().__init__(f"package already built: {pkgbuild_path}")
 
 # Markers that open a real failure block, in the vocabulary the build tools

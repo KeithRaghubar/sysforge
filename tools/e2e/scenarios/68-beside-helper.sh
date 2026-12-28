@@ -16,10 +16,6 @@ old=$(pacman -Q cbonsai | cut -d' ' -f2)
 [[ $old != "$new"-* ]] || fail "the older release has the newest version, $new"
 if pacman -Qg sf-build 2>/dev/null | grep -q cbonsai; then fail "cbonsai is in sf-build before sysforge built it"; fi
 
-# A --here run has already built the new release in 10-quickstart, and update
-# would install that file instead of building (4.2.0-B15).
-find ~ -name "cbonsai-*$new-*.pkg.tar*" -delete
-
 step "update covers it without being told about it"
 output_has "cbonsai: $old" sysforge update --dry-run --no-sysupgrade </dev/null \
     || fail "update --dry-run did not list cbonsai"
@@ -29,6 +25,13 @@ step "the rebuild makes it a sysforge build"
 sysforge update --yes --no-review --no-sysupgrade </dev/null
 [[ $(pacman -Q cbonsai | cut -d' ' -f2) == "$new"-* ]] || fail "update did not install cbonsai $new"
 [[ $(state_get cbonsai build_mode) == source_built ]] || fail "cbonsai's record is not source_built"
+
+step "a package file without a record is compiled again, not just installed (4.2.0-B15)"
+sudo pacman -R --noconfirm cbonsai
+sysforge state forget cbonsai </dev/null
+output_has "no record of how it was built" sysforge build cbonsai -si --no-review </dev/null \
+    || fail "build used a package file it has no record of"
+[[ $(state_get cbonsai build_mode) == source_built ]] || fail "cbonsai has no source_built record"
 
 step "IgnoreGroup tells other tools to leave it alone"
 # What a helper reads: pacman's configuration, and the package's group.

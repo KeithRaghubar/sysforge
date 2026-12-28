@@ -40,6 +40,7 @@ from sysforge.primitives import diagnostics as diag
 from sysforge.primitives import graphics_stack
 from sysforge.primitives import json_out
 from sysforge.primitives import linkage
+from sysforge.primitives import optional_libs
 from sysforge.primitives import pacman
 from sysforge.primitives import pkgfiles_probe
 from sysforge.primitives import restart_probe
@@ -623,6 +624,7 @@ class AbiWalk:
                                     for p in files})
             return _names_memo[0]
 
+        optional = optional_libs.OptionalLibraries(_installed_names)
         from sysforge.ui import progress
         audit = self._auditor(targets, ldconfig_set, file_root, _installed_names)
         for done, (pkgname, (checked, benign, deep)) in enumerate(
@@ -631,6 +633,15 @@ class AbiWalk:
             progress.phase(f"doctor: auditing packages, {done}/{len(targets)}")
             dep_issues, abi_issues, so_paths, abi_skipped = checked
             self.benign += benign
+            # A library only an optional dependency brings: nothing is broken
+            # and no repair applies, so it counts as no issue (4.2.0-B14).
+            optional_issues = {}
+            for issue in abi_issues:
+                if (m := _ABI_NEEDED_ISSUE_RE.search(issue)) and (
+                        src := optional.source(pkgname, m[1],
+                                               guess=pkgname not in self.rebuildable)):
+                    optional_issues[issue] = (m[1], src)
+            abi_issues = [i for i in abi_issues if i not in optional_issues]
             deep_issues = [i for i in deep if i not in abi_issues]
             abi_issues += deep_issues
             version = installed.get(pkgname)
@@ -682,6 +693,13 @@ class AbiWalk:
                 findings.append(diag.Finding(
                     "abi", diag.SEV_WARN, f"abi:linkage:{pkgname}",
                     issue, remediation=_remediation(issue), subject=subject))
+            for issue, (soname, src) in optional_issues.items():
+                findings.append(diag.Finding(
+                    "abi", diag.SEV_INFO, f"abi:optional:{pkgname}",
+                    src.message(issue.partition(": NEEDED lib ")[0], soname),
+                    remediation=(f"to use it, `sudo pacman -S {' '.join(src.packages)}`"
+                                 if src.certain else ""),
+                    subject=subject))
             if abi_skipped:
                 findings.append(diag.Finding(
                     "abi", diag.SEV_INFO, f"abi:skipped:{pkgname}",

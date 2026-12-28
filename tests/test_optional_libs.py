@@ -1,0 +1,72 @@
+# SPDX-FileCopyrightText: 2026 Keith Raghubar
+#
+# SPDX-License-Identifier: MIT
+
+"""4.2.0-B14: a missing library that only an optional dependency brings."""
+from types import SimpleNamespace
+
+import pytest
+
+from sysforge.primitives import optional_libs
+
+_FIELDS = {
+    "glibc": {"%OPTDEPENDS%": ["gd: for memusagestat", "perl: for mtrace"], "%PROVIDES%": []},
+    "perl": {"%OPTDEPENDS%": [], "%PROVIDES%": []},
+    "groff": {"%OPTDEPENDS%": ["libxaw: for gxditview", "sh: for scripts"], "%PROVIDES%": []},
+    "bash": {"%OPTDEPENDS%": [], "%PROVIDES%": ["sh=5"]},
+    "cairo": {"%OPTDEPENDS%": [], "%PROVIDES%": []},
+}
+_OWNERS = {"libgd.so.3": ["extra/gd"], "libX11.so.6": ["extra/libx11"],
+           "libother.so.1": ["extra/other"]}
+
+
+@pytest.fixture
+def libs(monkeypatch):
+    def make(*, files_db=True, installed=()):
+        monkeypatch.setattr(optional_libs.pacman, "get_all_package_fields", lambda *s: _FIELDS)
+        monkeypatch.setattr(optional_libs, "files_db_present", lambda: files_db)
+        monkeypatch.setattr(optional_libs, "suggest_for_soname",
+                            lambda soname, lib32=False: _OWNERS.get(soname, []))
+        brings = {"libxaw": "libx11\nlibxt\nlibxaw\n", "gd": "gd\n"}
+        monkeypatch.setattr(optional_libs.run, "probe", lambda argv: SimpleNamespace(
+            returncode=0, stdout=brings[argv[-1]]))
+        return optional_libs.OptionalLibraries(lambda: set(installed))
+    return make
+
+
+def test_the_files_database_names_the_optional_dependency(libs):
+    found = libs().source("glibc", "libgd.so.3", guess=False)
+    assert found.packages == ["gd"] and found.certain
+    assert found.message("memusagestat", "libgd.so.3") == (
+        "memusagestat: libgd.so.3 is not installed; it comes with the optional dependency "
+        "gd (for memusagestat)")
+
+
+def test_a_library_the_optional_dependency_itself_needs_counts(libs):
+    assert libs().source("groff", "libX11.so.6", guess=False).packages == ["libxaw"]
+
+
+def test_a_library_some_other_package_has_is_not_optional(libs):
+    """Known owner, not an optional dependency: no guess overrides that."""
+    assert libs().source("glibc", "libother.so.1", guess=True) is None
+
+
+def test_a_package_without_optional_dependencies_has_nothing_optional(libs):
+    assert libs().source("cairo", "libgd.so.3", guess=True) is None
+
+
+def test_without_a_files_database_it_is_a_guess_the_caller_must_accept(libs):
+    lib = libs(files_db=False, installed=["libc.so.6"])
+    assert lib.source("glibc", "libgd.so.3", guess=False) is None
+    found = lib.source("glibc", "libgd.so.3", guess=True)
+    assert found.packages == ["gd"] and not found.certain
+    assert "probably" in found.message("memusagestat", "libgd.so.3")
+
+
+@pytest.mark.parametrize("soname, installed", [
+    ("libgd.so.3", "libgd.so.4"),
+    ("libdb-6.2.so", "libdb-5.3.so"),
+])
+def test_another_version_installed_means_a_soname_bump_not_a_guess(libs, soname, installed):
+    lib = libs(files_db=False, installed=[installed])
+    assert lib.source("glibc", soname, guess=True) is None
