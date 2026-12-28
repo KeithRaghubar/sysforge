@@ -246,6 +246,10 @@ Mechanism lives in the cited §DESIGN section.
   flag in `_add_system_axis_flags`) + both completions + manpage + each axis's `clean_msg` in the
   same change. §doctor.
 - **ABI checker** (`abi_check.py`): symbol-version precise (`sym@@VER`/`sym@VER`) — don't regress.
+- **"Is this package broken?"**: `linkage.broken_packages` (missing libraries, fast, all the hook may
+  import) or `primitives/deep_scan.py` `broken_packages` (that plus `Scanner`'s checks, for named packages
+  and `doctor pkg --deep`). A new check goes in `Scanner`, reads files only, and first proves itself
+  quiet on a full healthy system. §doctor.
 - **Toolchain preflight assumes rustup**: `toolchain_preflight._probe_cc` reads `$RUSTUP_TOOLCHAIN`;
   new cross targets plug into `collect_required_toolchains` + `rust:cross:<target>`.
 - **Stage-owned packages** stamp `owner_stage` (kernel/toolchain) so `update` skips them; policy
