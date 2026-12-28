@@ -56,7 +56,7 @@ sysforge packages list          # manage the package manifest
 sysforge state list             # inspect build state
 ```
 
-![For the profile and flags a package gets, and the rule that picks them, run sysforge resolve PKG --show-flags, for whether it would be rebuilt and why, run sysforge update --dry-run, which changes nothing, and for what sysforge maintains and what you opted out, run sysforge state list.](../assets/inspect.svg)
+![For the profile and flags a package gets, and the rule that picks them, run sysforge resolve PKG --show-flags, for whether it would be rebuilt and why, run sysforge update --dry-run, which changes nothing, and for what sysforge maintains and what you opted out, run sysforge state list, which shows both.](../assets/inspect.svg)
 
 To see why a package got its flags, whether `update` would rebuild it, and how to stop that:
 

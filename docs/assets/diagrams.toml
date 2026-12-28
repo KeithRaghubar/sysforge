@@ -172,7 +172,7 @@ gives = "What failed or was refused, the likely fix, and the build output"
 [chart.inspect]
 strip = ["Which flags, and why", "Would it be rebuilt?", "Stop maintaining it", "What SysForge maintains"]
 title = "Asking about one package sysforge builds"
-desc = "For the profile and flags a package gets, and the rule that picks them, run sysforge resolve PKG --show-flags, for whether it would be rebuilt and why, run sysforge update --dry-run, which changes nothing, and for what sysforge maintains and what you opted out, run sysforge state list."
+desc = "For the profile and flags a package gets, and the rule that picks them, run sysforge resolve PKG --show-flags, for whether it would be rebuilt and why, run sysforge update --dry-run, which changes nothing, and for what sysforge maintains and what you opted out, run sysforge state list, which shows both."
 columns = ["You want to know", "Run", "It shows"]
 [[chart.inspect.choice]]
 when = "Which flags does it get, and why?"
