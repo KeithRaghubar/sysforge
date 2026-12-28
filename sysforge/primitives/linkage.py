@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import re
 import sys
+from collections.abc import Set
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -161,7 +162,7 @@ def rebuild_command(pkgnames) -> str:
 
 
 def format_report(broken: dict[str, list[abi_check.AbiFinding]],
-                  own_builds: set[str] = frozenset()) -> list[str]:
+                  own_builds: Set[str] = frozenset()) -> list[str]:
     """The hook's report: what is broken, then how to fix it. *own_builds* are
     the packages sysforge built, which ``update`` rebuilds by itself."""
     if not broken:
