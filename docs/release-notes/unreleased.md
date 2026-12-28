@@ -136,6 +136,33 @@ https://keepachangelog.com/en/1.1.0/
 
 - **`4.2.0-DOC1` — the README and drift guide show `doctor` finding a dropped symbol.** **Before:** no recording or diagram covered a library that loses a symbol while its version and soname stay the same, and the drift guide said the symbol check covers programs. **Now:** a recording shows a program failing after such a rebuild, `sysforge doctor pkg` naming the symbol, and a rebuild fixing it. A diagram in the drift guide and the shared libraries page shows why it happens. The guide says what is checked: the versioned symbols a package's shared libraries need. A program's own file is checked for missing libraries only. The guide also gives `sysforge build --rebuild` as the way to rebuild one package, since a plain `build` can reinstall the earlier package file.
 
+---
+
+- **`4.2.0-DOC2` — every pictured scenario has a recording and a diagram, and the recording shows its steps.** **Before:** five
+  scenarios had a recording and the guides' other charts were Mermaid, which GitHub themes by itself, so they
+  looked nothing like the README's. **Now:** nine scenarios each have both: repairing a broken package, a first build, a
+  repo package, `update`, flag drift, which check to run, one package's status, undoing things, and a dropped symbol.
+  Each recording has its steps above the terminal with the running one highlighted. The kernel and
+  fresh-install charts are redrawn in the same style and have no recording, since neither can run in a container.
+  The recordings are smaller too: 6.6 MB for nine, where five took 10 MB.
+
+---
+
+- **`4.2.0-DOC3` — the docs say that sysforge works alongside another AUR helper.** **Before:** Getting started listed "No other
+  AUR helper" under Requirements, which read as though none may be installed. **Now:** it says that sysforge builds AUR
+  packages itself and works beside another helper, and a new section says what to expect: the hooks name a broken package
+  whichever tool installed it, `sysforge repair` leaves it to that tool, `sysforge update` covers every AUR package and makes
+  each one it rebuilds a sysforge build, and `IgnoreGroup = sf-build` keeps the other helper off those. An
+  end-to-end scenario checks the last three.
+
+---
+
+- **`4.2.0-DOC4` — the README is organised around the three levels of use, and opens with the check after an update.**
+  **Before:** it went from the opening paragraph straight to building packages. **Now:** it opens with a recording of an
+  upgrade that breaks a package, the hook naming it and `sysforge repair` fixing it, and says what the automatic check
+  doesn't do. Then come the commands for when something is wrong, building with sysforge, and links to the guides for
+  the rest. The Quick start separates installing, which is all the check needs, from the setup for building packages.
+
 ## Fixed
 
 - **`4.0.0-B20` — the PGO toolchain build stops when its first pass leaves no clang to train with.** **Before:** when the first pass's clang was missing, training went on with `/usr/bin/clang`, a different compiler loading the first pass's libraries, and only a warning about a small profile hinted at it. The package defaults also still listed `clang`, `lld`, `polly`, `compiler-rt` and `openmp` as separate non-PGO packages. **Now:** the run stops right after that pass, with the live system unchanged, and says which file is missing. A `toolchain.toml` whose `[packages]` builds clang without listing it is refused before anything is built. The defaults for `[packages] pgo` and `non_pgo` match the repos' `llvm` PKGBUILD, which builds those five itself; the installed packages are the same, and a config with the old lists still works.

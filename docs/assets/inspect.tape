@@ -14,29 +14,25 @@ Set Padding 24
 Set Theme "GitHub Dark"
 Set TypingSpeed 35ms
 Set Framerate 20
-Set WaitTimeout 3m
+Set WaitTimeout 90s
 
-# Off camera: build a package to look at.
 Hide
 Type "podman exec -it -u demo -w /home/demo $DEMO_CONTAINER bash" Enter
 Sleep 1s
-Type "sysforge build cbonsai -si" Enter
-Wait+Screen /\[a\]ccept/
-Type "a"
-Wait+Line /\$ ?$/
-Type "PS1='$ '; clear" Enter
-Sleep 1s
+Type ". ~/stage.sh inspect" Enter
+Wait+Line /^\$ ?$/
+Sleep 500ms
 Show
 
 Sleep 500ms
 Type "sysforge resolve cbonsai --show-flags   # which profile, and why" Sleep 300ms Enter
 Wait+Line /^\$ ?$/
 Sleep 4s
-Type "clear" Enter
+Ctrl+L
 Type "sysforge update --dry-run   # would it be rebuilt?" Sleep 300ms Enter
 Wait+Line /^\$ ?$/
 Sleep 3500ms
-Type "clear" Enter
+Ctrl+L
 Type "sysforge state forget cbonsai   # keep the build, stop maintaining it" Sleep 300ms Enter
 Wait+Line /^\$ ?$/
 Sleep 3s

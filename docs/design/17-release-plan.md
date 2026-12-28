@@ -58,6 +58,18 @@ listed, with its reason, in `tools/e2e/uncovered.toml` (`3.5.0-DEV23`); `tools/e
 does the comparison, `tests/test_e2e_coverage.py` fails the suite on a command in neither set or
 a listing a scenario has made redundant, and `make e2e-coverage` prints both.
 
+**Pictures in the docs** (`docs/assets/`, `4.2.0-DOC2`). A scenario is a set: `NAME.tape`, the `NAME.gif`
+it records, and `NAME.svg`. `make diagrams` (`tools/diagrams.py`) draws the SVGs from
+`docs/assets/diagrams.toml`, which lists each chart's steps; `loop.svg` and `symbols.svg` are drawn by
+hand in the same colours. `make demo-gif` (`tools/record-demo.sh`) runs each tape's real commands in its
+own container, three at a time, and `tools/demo/add_steps.py` draws the scenario's steps above the
+terminal with the running one highlighted. A tape waits for commands to finish, so when a step starts is
+read from the recording: `tools/demo/stage.sh` gives the prompt a background one shade off the theme's
+that counts the finished commands, and a step starts at the first frame with text after its prompt. A
+recording whose commands and steps differ in number fails. `tests/test_pictures.py` fails on an
+incomplete set, an SVG that doesn't match its description, a picture no page shows, or a chart with no
+title or description; it lists the charts without a recording, with the reason.
+
 The **live-mirror tier** (`make test-live`, `tests/test_live_stock_toolchain.py`, `3.5.0-DEV24`)
 is the part of the suite that reads the Arch repos as they are today. Its tests carry the `network`
 marker and are skipped unless `SYSFORGE_LIVE_TESTS=1`, which only `test-live` sets: an environment

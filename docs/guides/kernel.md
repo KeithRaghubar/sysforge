@@ -41,21 +41,7 @@ when a new version is available and leaves the build to the kernel stage.
 6. **Verify** the result (Gate 3): kernel image, initramfs and boot entry present, and DKMS
    modules rebuilt.
 
-```mermaid
-flowchart TD
-    accTitle: What sysforge run kernel does
-    accDescr: The kernel source is synced and a preflight gate checks for a fallback kernel and boot space. The build pauses for a config review, then an audit gate stops a kernel that could not boot this machine before anything is installed. After the install a last gate verifies the image, initramfs, boot entry and DKMS modules.
-    sync["Sync the kernel source"] --> g1{"Gate 1: fallback kernel<br/>and space on /boot?"}
-    g1 -- no --> stop["Stop: no kernel is installed"]
-    g1 -- yes --> review["Merge the config,<br/>then you review it"]
-    review --> build["Build"]
-    build --> g2{"Gate 2: can this config<br/>boot this machine?"}
-    g2 -- no --> stop
-    g2 -- yes --> install["Install, mkinitcpio -P,<br/>update the bootloader"]
-    install --> g3{"Gate 3: image, initramfs, boot<br/>entry and DKMS modules in place?"}
-    g3 -- yes --> reboot["Ready to reboot into it"]
-    g3 -- no --> fix["Reported as an error: fix it before<br/>rebooting, or boot the fallback kernel"]
-```
+![The kernel source is synced and a preflight gate checks for a fallback kernel and boot space. The build pauses for a config review, then an audit gate stops a kernel that could not boot this machine before anything is installed. After the install a last gate verifies the image, initramfs, boot entry and DKMS modules.](../assets/kernel.svg)
 
 `sysforge run kernel --dry-run` shows the resolved plan without building anything.
 

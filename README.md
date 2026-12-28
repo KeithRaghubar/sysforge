@@ -1,83 +1,107 @@
 # SysForge
 
-SysForge is a package health checker and AUR helper for Arch Linux that finds and repairs what library updates break. After every `pacman` transaction it names the AUR packages, and the ones it built, that lost a library they need. It also diagnoses graphics stack issues, and builds packages with the compiler flags you choose.
+SysForge tells you when an update has broken one of your AUR packages, and rebuilds it. Install it and keep updating Arch Linux as you do now, with `pacman` or any AUR helper:
 
-![A PKGBUILD from the AUR, the repos or your own gets the profile a rule picks for it, is built with those compiler flags and installed by pacman; sysforge update repeats the build when the source moves on or an upgrade removes a library the build needs; sysforge graphics check and sysforge doctor check the installed system](docs/assets/loop.svg)
+![After sudo pacman -Syu upgrades demo-render, the hook says that demo-player needs a library that is no longer installed, and demo-player fails to start; sysforge repair rebuilds it, and it runs again](docs/assets/repair.gif)
 
-More charts: [what `build` and `update` do](docs/guides/getting-started.md#what-a-build-does),
-[a library breakage](docs/guides/drift.md#when-an-upgrade-removes-a-library-a-build-needs),
-[which check to run](docs/guides/commands.md#inspect-and-diagnose),
-[undoing things](docs/guides/what-sysforge-touches.md#undoing-it),
-[a kernel build](docs/guides/kernel.md#what-a-run-does) and
-[a fresh install](docs/guides/fresh-install.md#4-run-the-bootstrap-pipeline).
+After every `pacman` transaction it checks your AUR packages, and any package it built itself, for libraries that are no longer installed. The warning comes at the end of `pacman`'s output and as a desktop notification, which returns at each login until the package works. `sysforge repair` rebuilds what broke and leaves it to the tool that installed it.
 
-**Build and maintain a package.** Review the PKGBUILD, build it for your CPU, install it, and let `update` keep it current:
-
-![On a fresh install, sysforge build cbonsai -si reviews the AUR package's PKGBUILD, builds it with -march=native and installs it; sysforge update then finds nothing to rebuild](docs/assets/quickstart.gif)
-
-**Change your flags, and SysForge knows what is out of date.** It shows which flags differ from the ones a package was built with, then rebuilds it:
-
-![After the default profile changes from standard to optimized, sysforge update --dry-run --explain-drift lists the flags that differ for cbonsai, and sysforge update --rebuild-on-flag-drift rebuilds it](docs/assets/drift.gif)
-
-**Find what an update broke, before you reboot.** When a system upgrade removes a library that one of your
-AUR or source-built packages still needs, SysForge names the package as `pacman` finishes, and the next
-`update` rebuilds the ones it tracks. You can also check by hand:
-
-```bash
-sysforge graphics check      # driver, Wayland and session checks, plus the libraries each graphics package links
-sysforge doctor pkg mesa-git # one package's dependencies and libraries
-```
-
-A library can also break a package without changing its version. `doctor` compares the versioned symbols
-a package's shared libraries need with the ones their dependencies export, and names what is missing
-([what it checks](docs/guides/drift.md#when-a-library-drops-a-symbol)):
-
-![demo-render was rebuilt at the same version, and demo-app stops with a symbol lookup error; sysforge doctor pkg demo-plugin names the missing std::string symbol; after sysforge build --rebuild, demo-app runs and doctor finds nothing](docs/assets/symbols.gif)
+The automatic check finds missing libraries only, and finds them after the update: it doesn't stop one from breaking something. It lets you repair it before you reboot into it.
 
 <sub><!--version-->v4.2.0<!--/version--></sub>
 
 ---
 
-## Quick start
+## Use as much of it as you want
 
-Install from the AUR, run the one-time setup, then build. Anything you build is maintained from
-then on: `sysforge update` rebuilds it as upstream moves, repo packages included.
+| | You | SysForge |
+| --- | --- | --- |
+| **1. Get told** | install it and update as before | names each package an update broke |
+| **2. Repair and diagnose** | run a command when something is wrong | finds the cause, rebuilds the package, or puts the repo's version back |
+| **3. Build with it** | let it manage your builds | builds AUR and repo packages with your compiler flags, and keeps them current |
+
+The first two need no setup, and neither takes over a package that another tool installed.
+
+---
+
+## Quick start
 
 ```bash
 git clone https://aur.archlinux.org/sysforge.git && cd sysforge && makepkg -si
-sudo sysforge run reconfigure && sudo sysforge run hardware   # one-time setup
-sysforge build neovim-git -si                                 # build and install with your profile
-sysforge update                                               # later: rebuild what has moved on
+```
+
+That is all the automatic check needs. The notifications start at your next login. To have repairs
+built in the background, ready to install, or to turn notifications off, see
+[the drift guide](docs/guides/drift.md#when-an-upgrade-removes-a-library-a-build-needs).
+
+To build packages with SysForge too, run its one-time setup first:
+
+```bash
+sudo sysforge run reconfigure && sudo sysforge run hardware
+sysforge build neovim-git -si     # build and install with your profile
+sysforge update                   # later: rebuild what has moved on
 ```
 
 [Getting started](docs/guides/getting-started.md) (**▶ recording**) walks through each step, from
-the requirements to choosing gcc or LLVM.
+the requirements to choosing gcc or LLVM, and says what to expect
+[beside another AUR helper](docs/guides/getting-started.md#beside-another-aur-helper).
 
 ---
 
-## Everyday use
+## When something is wrong
 
-`build`, `update` and `resolve` cover most days; `doctor`, `log` and `state` explain what
-happened. [Everyday commands](docs/guides/commands.md) (**▶ recording**) lists them all by task, and shows how
-SysForge fits alongside `makepkg` and `pacman`.
+```bash
+sysforge repair               # rebuild every AUR or source-built package that is broken
+sysforge doctor pkg PKG       # one package: its dependencies, libraries and files
+sysforge graphics check       # driver, Wayland and session, plus every graphics package's libraries
+sysforge doctor               # the whole system: boot, storage, services, pacman and more
+sysforge revert-to-stock PKG  # put the repo's build back
+sysforge extras               # optional packages your hardware can use, and ones it doesn't need
+```
+
+`graphics check` has been tested on Nvidia hardware only.
+
+A library can also break a package without changing its version. `doctor pkg` compares the symbols a
+package's libraries need with the ones installed, and names what is missing; `--deep` checks programs
+the same way ([what it checks](docs/guides/drift.md#when-a-library-drops-a-symbol)):
+
+![demo-render was rebuilt at the same version, and demo-app stops with a symbol lookup error; sysforge doctor pkg demo-plugin names the missing std::string symbol; after sysforge repair demo-plugin, demo-app runs again](docs/assets/symbols.gif)
+
+[Which check to run](docs/guides/commands.md#inspect-and-diagnose) (**▶ recording**) goes from the
+symptom to the command.
 
 ---
 
-## Guides
+## Build with it
 
-Every package gets `-march=native`, link-time optimization (LTO) or whichever profile matches it.
-The guides cover that and what goes further, one feature each (**▶ recording** marks a page that
-shows it running):
+SysForge is also a full AUR helper. It shows you a PKGBUILD before the first build and each change
+after that, builds with the compiler flags of the profile you choose (`-march=native` by default), and
+works for repo packages as well as the AUR:
 
-- [Drift and rebuilds](docs/guides/drift.md) (**▶ recording**): what `update` rebuilds on its own
-  after a profile or compiler change, and what it only reports.
+![On a fresh install, sysforge build cbonsai -si reviews the AUR package's PKGBUILD, builds it with -march=native and installs it; pacman -Qi shows it in the sf-build group; sysforge update then finds nothing to rebuild](docs/assets/quickstart.gif)
+
+`sysforge update` can upgrade the system in the same run (`--sysupgrade`). Before it starts, it lists
+the rebuilds that upgrade will cause and the libraries that change under each one, and asks. When you
+change your flags, it shows which packages were built with the old ones and rebuilds them
+[when you say so](docs/guides/drift.md) (**▶ recording**).
+
+![A PKGBUILD from the AUR, the repos or your own gets the profile a rule picks for it, is built with those compiler flags and installed by pacman; sysforge update repeats the build when the source moves on or an upgrade removes a library the build needs; sysforge graphics check and sysforge doctor check the installed system](docs/assets/loop.svg)
+
+[Everyday commands](docs/guides/commands.md) (**▶ recording**) lists the commands by task.
+
+---
+
+## Going further
+
+One guide each:
+
 - [Profile-guided optimization (PGO)](docs/guides/pgo.md): for a package, and for the kernel with
-  AutoFDO and Propeller, including how to collect a profile that actually helps.
-- [Sandboxed builds](docs/guides/sandbox.md): running PKGBUILDs in a clean chroot instead of as you.
-- [Freezing sources](docs/guides/freeze.md): `--frozen`, `--thaw`, reviewing changed sources and
-  PGP key fetches.
-- [Custom kernels](docs/guides/kernel.md) and [boot entries](docs/guides/boot-entries.md):
-  `sysforge run kernel` from config review to boot-safety checks, and the loader entries it writes.
+  AutoFDO and Propeller, with `sysforge bench` to measure what it gained.
+- [Sandboxed builds](docs/guides/sandbox.md) in a clean chroot, and
+  [freezing sources](docs/guides/freeze.md) so nothing new is fetched without your say.
+- [Custom kernels](docs/guides/kernel.md) and [boot entries](docs/guides/boot-entries.md).
+- [A fresh install from the Arch ISO](docs/guides/fresh-install.md), with your package list built from
+  source.
 
 The [concept pages](docs/concepts/) explain the techniques themselves, independent of SysForge, and
 the [glossary](docs/concepts/glossary.md) defines the terms.
@@ -89,14 +113,6 @@ the [glossary](docs/concepts/glossary.md) defines the terms.
 SysForge installs packages and edits a few system files, always through `sudo` and only for the
 command that needs it. [What SysForge touches](docs/guides/what-sysforge-touches.md) lists every
 file it writes, every root command it runs, and how to undo it, for one package or entirely.
-
----
-
-## Fresh install from the Arch ISO
-
-SysForge can also install a whole system from the Arch ISO, then build everything in your package
-list with your profile. [Fresh install](docs/guides/fresh-install.md) covers it from connecting
-to the network to the first boot.
 
 ---
 

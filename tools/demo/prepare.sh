@@ -13,5 +13,6 @@ set -euo pipefail
 cd ~
 sudo sysforge run hardware </dev/null
 sudo EDITOR=true sysforge run reconfigure </dev/null
-# The packages the symbols recording breaks and repairs.
+# The packages the recordings break and repair, and what sets each one up.
 cp -R "$(dirname "$0")/pkgs" ~/demo-pkgs
+cp "$(dirname "$0")/stage.sh" ~/stage.sh

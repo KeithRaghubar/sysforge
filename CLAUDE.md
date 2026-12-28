@@ -24,6 +24,8 @@ make check-design    # guard: DESIGN.md in sync with sources
 make roadmap-view SORT=effort  # print Planned table sorted by a column (read-only)
 make check-shipped   # guard: etc/sysforge, PKGBUILD*, hooks, completions, manpage parity
 make check-standards
+make diagrams        # redraw docs/assets/*.svg after editing docs/assets/diagrams.toml
+make demo-gif TAPE=docs/assets/X.tape  # re-record (real commands in a container)
 make surface         # regenerate tests/data/surface.json after any user-facing change
 make check-surface   # guard: snapshot current; surface changes vs main named in release notes
 make sync-config     # adopt new shipped defaults into untracked live config (add-only)
@@ -93,6 +95,9 @@ Shipped-file edits must pass `make check-shipped`; doc/design edits `make check-
   vocabulary outside the closing "In sysforge" section, upstream sources cited, no numbers
   measured on one machine (`tests/test_concept_pages.py` checks the closing sections, the upstream
   links and the vocabulary); guides link them (and the glossary) rather than re-explaining.
+- **A picture is a set**: `docs/assets/NAME.{tape,gif,svg}`, steps in `diagrams.toml`, no Mermaid in
+  guides (`tests/test_pictures.py`). A change to output or a flow a picture shows redraws or re-records it
+  in the same change. §Release Process.
 - **`DOC` IDs are for user-facing docs only** (`docs/guides/`, `docs/concepts/`, README, man page,
   comments in shipped `etc/sysforge/*.toml`) and file under
   `## Changed` (patch; lint-enforced). Internal docs (design, CLAUDE.md, ROADMAP) get no ID;
