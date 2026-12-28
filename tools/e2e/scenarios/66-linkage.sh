@@ -29,7 +29,7 @@ out=$(install_lib 2) || fail "the library upgrade failed: $out"
 echo "$out"
 grep -q 'e2e-sfapp: /usr/bin/e2e-sfapp needs libsfe2e.so.1' <<<"$out" \
     || fail "the linkage hook did not name e2e-sfapp"
-grep -q 'sysforge build e2e-sfapp --rebuild -si' <<<"$out" || fail "the report gave no rebuild command"
+grep -q 'sysforge repair' <<<"$out" || fail "the report gave no rebuild command"
 grep -qx e2e-sfapp "$sentinels/linkage" || fail "the linkage hook left no sentinel naming e2e-sfapp"
 
 step "doctor agrees"
@@ -40,7 +40,7 @@ grep -q "NEEDED lib 'libsfe2e.so.1'" <<<"$out" || fail "doctor did not report th
 step "update --dry-run lists the rebuild and keeps the sentinel"
 out=$(sysforge update --dry-run --no-sysupgrade </dev/null 2>&1) || fail "update --dry-run failed: $out"
 echo "$out"
-grep -q 'needs a library that is gone' <<<"$out" || fail "the plan did not list e2e-sfapp's rebuild"
+grep -q 'library or symbol that is gone' <<<"$out" || fail "the plan did not list e2e-sfapp's rebuild"
 [[ -e $sentinels/linkage ]] || fail "update --dry-run consumed the linkage sentinel"
 
 step "update rebuilds it"
@@ -50,15 +50,34 @@ sysforge update --yes --no-sysupgrade </dev/null
 assert_no_sentinel
 
 
-step "the command the hook prints repairs it too"
+step "the command the hook prints repairs it too, and it stays sysforge's"
 # The version hasn't changed and the earlier package file is still there, so a
 # plain `build` would reuse it (4.2.0-B3).
 out=$(install_lib 3) || fail "the library upgrade failed: $out"
 if e2e-sfapp; then fail "e2e-sfapp still runs without libsfe2e.so.2"; fi
-cmd=$(sed -n 's/^.*rebuild before you reboot: //p' <<<"$out")
-[[ $cmd == "sysforge build e2e-sfapp "* ]] || fail "unexpected rebuild command: $cmd"
-(cd ~/e2e && $cmd </dev/null)
+cmd=$(sed -n 's/^.*repair before you reboot: //p' <<<"$out")
+[[ $cmd == "sysforge repair" ]] || fail "unexpected repair command: $cmd"
+$cmd --yes </dev/null
 [[ $(e2e-sfapp) == 42 ]] || fail "\`$cmd\` did not repair e2e-sfapp"
+[[ $(state_get e2e-sfapp build_mode) == source_built ]] || fail "the repair dropped e2e-sfapp's record"
+[[ ! -e $sentinels/linkage && ! -e $STATE_DIR/repair-queue.toml ]] || fail "a repaired package stayed queued"
+
+step "doctor queues what it finds, and update rebuilds it"
+install_lib 4 >/dev/null
+sudo rm "$sentinels/linkage"  # as if the hook were not installed
+expect_exit 1 sysforge doctor pkg e2e-sfapp --no-queue </dev/null
+expect_exit 1 sysforge doctor pkg e2e-sfapp --json </dev/null >/dev/null
+[[ ! -e $STATE_DIR/repair-queue.toml ]] || fail "--no-queue or --json queued a package"
+expect_exit 1 sysforge doctor pkg e2e-sfapp </dev/null
+grep -q e2e-sfapp "$STATE_DIR/repair-queue.toml" || fail "doctor did not queue e2e-sfapp"
+sysforge update --yes --no-sysupgrade </dev/null
+[[ $(e2e-sfapp) == 42 ]] || fail "update did not rebuild what doctor queued"
+[[ ! -e $STATE_DIR/repair-queue.toml ]] || fail "the repaired package stayed queued"
+
+step "doctor --apply repairs on its own"
+install_lib 5 >/dev/null
+sysforge doctor pkg e2e-sfapp --shallow --apply --yes </dev/null
+[[ $(e2e-sfapp) == 42 ]] || fail "doctor --apply did not repair e2e-sfapp"
 
 step "build says when it compiles nothing"
 output_has 'nothing compiled' sysforge build ~/e2e/e2e-sfapp </dev/null \

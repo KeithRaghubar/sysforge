@@ -52,12 +52,18 @@ def scope_packages() -> set[str]:
 
 
 def broken_packages(pkgnames, *, files_by_pkg: dict[str, list[str]] | None = None,
-                    file_root: Path = Path("/"),
+                    file_root: Path = Path("/"), symbols: bool = False,
                     ) -> dict[str, list[abi_check.AbiFinding]]:
     """``{pkgname: findings}`` for each of *pkgnames* with an ELF file whose
     NEEDED library the loader cannot find. *files_by_pkg* defaults to one pass
     over the local DB, which also answers which libraries some installed
-    package ships (``find_missing_needed``'s ``installed_names``)."""
+    package ships (``find_missing_needed``'s ``installed_names``).
+
+    *symbols* also reports a library needing a versioned symbol that its
+    dependency dropped. That runs ``nm`` and ``readelf`` per library, so the
+    hook leaves it out. Only its symbol findings count: its own view of missing
+    libraries is coarser (a bundled library outside the loader's path).
+    """
     files = files_by_pkg if files_by_pkg is not None else pacman.get_all_package_files()
     names_memo: list[set[str]] = []
 
@@ -74,6 +80,10 @@ def broken_packages(pkgnames, *, files_by_pkg: dict[str, list[str]] | None = Non
         elfs = abi_check.package_elf_files(files.get(name, []), file_root)
         found = abi_check.find_missing_needed(elfs, ldconfig_map=ldconfig_map,
                                               installed_names=installed_names)
+        if symbols:
+            libs = [p for p in elfs if ".so" in p.name]
+            found = found + [f for f in abi_check.find_abi_issues(libs)
+                             if f.kind == "symbol"]
         if found:
             out[name] = found
     return out
@@ -151,14 +161,19 @@ def forecast(new_files: dict[str, list[str]], *, pkgnames=None,
 
 
 def rebuild_command(pkgnames) -> str:
-    """The command that repairs *pkgnames*, for every message that names one.
+    """The command that rebuilds *pkgnames* as sysforge builds, broken or not.
 
-    ``--rebuild`` because a broken package's version hasn't changed: without
-    it ``build`` takes the package file of the earlier build again. ``-si``
-    because ``build`` alone doesn't install. Without either, the package stays
-    broken (4.2.0-B3).
+    ``--rebuild`` because the version hasn't changed: without it ``build``
+    takes the package file of the earlier build again. ``-si`` because
+    ``build`` alone doesn't install (4.2.0-B3).
     """
     return f"sysforge build {' '.join(pkgnames)} --rebuild -si"
+
+
+def repair_command(pkgnames=()) -> str:
+    """The command that repairs broken packages, for every message that names
+    one (4.2.0-F3); with no *pkgnames*, everything found broken."""
+    return " ".join(["sysforge repair", *pkgnames])
 
 
 def format_report(broken: dict[str, list[abi_check.AbiFinding]],
@@ -172,7 +187,7 @@ def format_report(broken: dict[str, list[abi_check.AbiFinding]],
     for name, findings in broken.items():
         for f in findings:
             lines.append(f"  {name}: {f.so} needs {f.soname}")
-    lines.append(f"sysforge: rebuild before you reboot: {rebuild_command(broken)}")
+    lines.append(f"sysforge: repair before you reboot: {repair_command()}")
     if own := sorted(own_builds & broken.keys()):
         lines.append(f"sysforge: (the next `sysforge update` also rebuilds {', '.join(own)})")
     return lines

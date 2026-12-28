@@ -81,6 +81,7 @@ joins a file onto the state dir that this section does not name.
     artifacts.toml                   # managed-artifact registry
     artifacts-ignored.toml           # artifacts the user declined to manage
     opted-out.toml                   # packages the user stopped sysforge tracking (revert / state forget)
+    repair-queue.toml                # broken packages found and not yet repaired (doctor, the linkage hook)
     bench.toml                       # last bench result per target
     stage_timings.toml               # step-duration rings per stage
     kbuild_steps.toml                # Kbuild step-count rings per kernel, for the build's percentage

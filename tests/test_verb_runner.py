@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 
 import pytest
+from cli_args import cli_args
 
 from sysforge.primitives.config import ConfigError
 from sysforge.primitives.privilege import privileged_argv
@@ -374,16 +375,19 @@ def test_doctor_verb_logs_on_dry_run_apply(tmp_path):
     ) == "sysforge-doctor.log"
 
 
-def test_doctor_verb_opts_out_of_run_log_on_real_apply(tmp_path):
-    """`doctor --apply` (non-dry-run) delegates to cmd_update, which opens its
-    own sysforge-update.log on the process-global unified-log handle
-    (2.1.0-F4). Doctor must not also open a log here — the singleton has no
-    reentrancy guard, so a doctor-opened handle would be leaked (never
-    closed) and rebuild output would silently land in the wrong file."""
+def test_doctor_verb_logs_and_guards_a_real_apply(monkeypatch):
+    """`doctor pkg --apply` repairs in this process (4.2.0-F6), so it keeps its
+    own log and takes the sentinel; a dry run changes nothing."""
+    from sysforge import doctor
     from sysforge.doctor import DoctorPkgVerb
-    assert DoctorPkgVerb().unified_log_basename(
-        _args(apply=True, dry_run=False)
-    ) is None
+    monkeypatch.setattr(doctor, "_derive_pkg_targets", lambda args, config: [])
+    for dry_run in (False, True):
+        verb = DoctorPkgVerb()
+        args = cli_args("doctor", "pkg", "x", "--apply", dry_run=dry_run)
+        args.config = {}
+        verb.pre_check(args)
+        assert verb.unified_log_basename(args) == "sysforge-doctor.log"
+        assert verb.requires_sentinel is verb.throttle_process is not dry_run
 
 
 def test_flagged_verb_persists_log_via_runner(tmp_path):

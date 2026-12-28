@@ -15,7 +15,8 @@ from pathlib import Path
 import pytest
 
 from sysforge import update
-from sysforge.primitives import install_reconcile, linkage
+from sysforge.primitives import install_reconcile, linkage, pacman, repair_queue
+from sysforge.primitives.abi_check import AbiFinding
 from sysforge.primitives.build_state import BuildState
 from sysforge.primitives.linkage import LibChange
 from sysforge.update import UpdateRun
@@ -321,10 +322,14 @@ def test_declining_keeps_the_linkage_flag(tmp_path, monkeypatch):
     (install_reconcile.SENTINEL_DIR).mkdir(parents=True, exist_ok=True)
     flag = install_reconcile.SENTINEL_DIR / "linkage"
     flag.write_text("2026-12-20T22:12:54Z\nfoo\n")
-    monkeypatch.setattr(linkage, "broken_packages", lambda names: {"foo": []})
+    monkeypatch.setattr(linkage, "broken_packages", lambda names, **k: {"foo": [AbiFinding(
+        so="x", kind="missing_needed", message="m", soname="libgone.so.1")]})
+    monkeypatch.setattr(pacman, "get_all_package_files", lambda: {"foo": []})
     run = _run(tmp_path)
     run.results = [_result("foo")]
     update._phase_plan(run)
     assert [r.pkgbase for r in run.to_build] == ["foo"] and flag.exists()
     update._phase_recheck(run)
     assert [r.pkgbase for r in run.to_build] == ["foo"] and not flag.exists()
+    # The flag moved to the queue, which its working rebuild clears.
+    assert repair_queue.pending(run.state_dir).keys() == {"foo"}

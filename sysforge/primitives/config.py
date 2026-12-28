@@ -1120,3 +1120,27 @@ def parse_system_makepkg_conf(path=None):
             result.update(user_keys)
 
     return result
+
+
+def load_repo_optin(config) -> tuple[dict, set[str]]:
+    """Return (build_cfg, opted_in_names) from packages.toml.
+
+    ``opted_in_names`` is the set of per-package names whose
+    ``enable_build_from_source`` is true. Reads through
+    ``expand_package_groups``. The legacy ``pkgbuild_patch`` key is no longer
+    honored on read as of 3.0.0 — only the current key counts.
+    A missing/unreadable file yields ``({}, set())``.
+    """
+    from sysforge.primitives.paths import resolve_packages_path
+    try:
+        path = resolve_packages_path(config)
+        with path.open("rb") as f:
+            data = tomllib.load(f)
+    except Exception:
+        return {}, set()
+    build_cfg = data.get("build", {}) or {}
+    opted_in = {
+        e["name"] for e in expand_package_groups(data)
+        if e.get("name") and e.get(PKG_KEY_BUILD_FROM_SOURCE)
+    }
+    return build_cfg, opted_in

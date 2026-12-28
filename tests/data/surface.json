@@ -190,6 +190,7 @@
     "--graphics": null,
     "--integrity": null,
     "--json": null,
+    "--no-queue": null,
     "--repo": null,
     "--rust": null,
     "--shallow": null,
@@ -258,6 +259,7 @@
    "flags": {
     "--findings-only": null,
     "--json": null,
+    "--no-queue": null,
     "--perf": null
    },
    "positionals": {}
@@ -304,6 +306,7 @@
      "doctor",
      "fetch",
      "graphics-revert-to-stock",
+     "repair",
      "revert-to-stock",
      "run-hardware",
      "run-kernel",
@@ -364,6 +367,20 @@
   "packages remove": {
    "flags": {
     "--packages": null
+   },
+   "positionals": {
+    "PKG": null
+   }
+  },
+  "repair": {
+   "flags": {
+    "--dry-run": null,
+    "--log-dir": null,
+    "--no-review": null,
+    "--no-update": null,
+    "--review": null,
+    "--state-dir": null,
+    "--yes": null
    },
    "positionals": {
     "PKG": null
@@ -1046,6 +1063,7 @@
   "doctor",
   "fetch",
   "graphics-revert-to-stock",
+  "repair",
   "revert-to-stock",
   "run-hardware",
   "run-kernel",

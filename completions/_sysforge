@@ -40,6 +40,7 @@ _sysforge() {
         state)    _sysforge_state    ;;
         graphics) _sysforge_graphics ;;
         extras)   _sysforge_extras   ;;
+        repair)   _sysforge_repair   ;;
         bench)    _sysforge_bench    ;;
         revert-to-stock) _sysforge_revert ;;
         run)      _sysforge_run      ;;
@@ -86,6 +87,7 @@ _sysforge_commands() {
   local commands=(
     'build:build a package from a PKGBUILD'
     'update:check for and rebuild outdated sysforge-managed packages'
+    'repair:rebuild packages that need a missing library or symbol'
     'fetch:download PKGBUILD(s) into pkgbuild_src_dir without building'
     'search:search installed, repo, and AUR packages for a term'
     'help:print help for sysforge or for a COMMAND (alias for --help)'
@@ -340,7 +342,8 @@ _sysforge_doctor_pkg() {
     '--shallow[do not recurse into transitive dependencies]' \
     '--findings-only[suppress clean lines; print only packages with issues]' \
     '(-s --suggest)'{-s,--suggest}'[look up packages for each missing soname]' \
-    '--apply[hand REBUILD candidates to sysforge update; implies --suggest]' \
+    '--apply[repair the rebuild candidates; implies --suggest]' \
+    '--no-queue[do not queue broken packages for the next update]' \
     '--yes[skip the y/N prompt before --apply rebuilds]' \
     '--dry-run[report --apply work without rebuilding]' \
     '(--apply)--json[print one JSON document on stdout instead of the report]' \
@@ -557,6 +560,7 @@ _sysforge_graphics_list() {
 
 _sysforge_graphics_check() {
   _arguments \
+    '--no-queue[do not queue broken packages for the next update]' \
     '--perf[also run the advisory graphics-performance checks]' \
     '--findings-only[suppress clean lines; print only findings]' \
     '--json[print one JSON document on stdout instead of the report]'
@@ -573,6 +577,18 @@ _sysforge_graphics_revert_to_stock() {
     '--yes[skip the confirmation prompt]' \
     '--dry-run[show planned revert without making changes]' \
     '--state-dir[override state directory]:dir:_directories'
+}
+
+_sysforge_repair() {
+  _arguments \
+    '--yes[repair without asking]' \
+    '--dry-run[list what is broken; build nothing]' \
+    '--no-update[skip the source sync; build PKGBUILDs as checked out]' \
+    '(--no-review)--review[review changed sources including trusted ones]' \
+    '(--review)--no-review[skip the PKGBUILD review gate]' \
+    '--state-dir[override state directory]:dir:_directories' \
+    '--log-dir[write the logs to DIR]:dir:_directories' \
+    '*:installed package:_sysforge_installed_pkg_names'
 }
 
 _sysforge_extras() {
@@ -891,7 +907,7 @@ _sysforge_base_config_source() {
 
 _sysforge_log() {
   _arguments \
-    '(1)--verb[page a verb'"'"'s consolidated log]:verb:(build config-clean config-merge config-reset doctor fetch graphics-revert-to-stock revert-to-stock run-hardware run-kernel run-packages run-reconfigure run-toolchain setup state-forget state-repair uninstall update)' \
+    '(1)--verb[page a verb'"'"'s consolidated log]:verb:(build config-clean config-merge config-reset doctor fetch graphics-revert-to-stock repair revert-to-stock run-hardware run-kernel run-packages run-reconfigure run-toolchain setup state-forget state-repair uninstall update)' \
     '--log-dir[directory the log was written to]:directory:_files -/' \
     '--state-dir[override state directory]:directory:_files -/' \
     '--no-pager[do not pipe output through $PAGER]' \

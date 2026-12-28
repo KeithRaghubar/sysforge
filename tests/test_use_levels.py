@@ -42,6 +42,7 @@ COMMAND_LEVELS: dict[str, int | None] = {
     "graphics drivers": 2,
     "graphics list": 2,
     "graphics revert-to-stock": 2,
+    "repair": 2,
     "revert-to-stock": 2,
 
     "bench-package": 3,
@@ -92,9 +93,7 @@ COMMAND_LEVELS: dict[str, int | None] = {
 _LEVEL_3 = ("sysforge.update", "sysforge.pipeline.stages", "sysforge.pipeline.runner")
 
 #: (importing module, level 3 module) edges a level 2 command still reaches.
-_KNOWN_VIOLATIONS: frozenset[tuple[str, str]] = frozenset({
-    ("sysforge.doctor", "sysforge.update"),
-})
+_KNOWN_VIOLATIONS: frozenset[tuple[str, str]] = frozenset()
 
 #: Everything importing ``primitives/linkage.py`` may load.
 _HOOK_MODULES = frozenset({

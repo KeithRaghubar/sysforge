@@ -30,6 +30,7 @@ from sysforge.graphics_cmd import GRAPHICS_GROUP
 from sysforge.help_cmd import HelpVerb
 from sysforge.log_cmd import LogVerb
 from sysforge.packages_cmd import PACKAGES_GROUP
+from sysforge.repair_cmd import RepairVerb
 from sysforge.resolve import ResolveVerb
 from sysforge.revert_cmd import RevertToStockVerb
 from sysforge.run_cmd import RUN_GROUP
@@ -51,6 +52,7 @@ COMMANDS: tuple[type[Verb] | VerbGroup, ...] = (
     BuildVerb,
     FetchVerb,
     UpdateVerb,
+    RepairVerb,
     ResolveVerb,
     DOCTOR_GROUP,
     PACKAGES_GROUP,
@@ -90,7 +92,7 @@ def verb_log_names() -> list[str]:
 # `completions` verb is deliberately absent (it carries no help text and never
 # appears in the listing).
 _COMMAND_TIERS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("Everyday", ("build", "update", "fetch", "search", "help")),
+    ("Everyday", ("build", "update", "repair", "fetch", "search", "help")),
     ("Inspect", ("doctor", "resolve", "env", "log", "state", "graphics", "extras", "bench",
                  "artifact")),
     ("Maintain",
