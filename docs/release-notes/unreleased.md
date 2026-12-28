@@ -64,6 +64,10 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
+- **`4.2.0-DEV3` — a test fails when a lower level of use depends on a higher one.** **Before:** the rule was written down, and nothing checked it. **Now:** `tests/test_use_levels.py` gives each command its level and follows the imports of the repair and diagnose commands, those inside functions included. One that reaches `update` or a pipeline stage fails, as does a command with no level. The modules the linkage hook loads are a fixed list. The violations that existed are on a list that may only shrink.
+
+---
+
 - **`4.2.0-DOC1` — the README and drift guide show `doctor` finding a dropped symbol.** **Before:** no recording or diagram covered a library that loses a symbol while its version and soname stay the same, and the drift guide said the symbol check covers programs. **Now:** a recording shows a program failing after such a rebuild, `sysforge doctor pkg` naming the symbol, and a rebuild fixing it. A diagram in the drift guide and the shared libraries page shows why it happens. The guide says what is checked: the versioned symbols a package's shared libraries need. A program's own file is checked for missing libraries only. The guide also gives `sysforge build --rebuild` as the way to rebuild one package, since a plain `build` can reinstall the earlier package file.
 
 ## Fixed

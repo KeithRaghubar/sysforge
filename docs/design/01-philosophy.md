@@ -27,7 +27,7 @@ SysForge separates these into distinct config layers and produces a standard mut
 - A level 1 or 2 feature may offer a higher level, but never moves the user there unasked.
 - Levels 1 and 2 leave other tools' packages to those tools. A check reports a package whoever installed it.
 
-A new feature names its level. One that needs something from a higher level belongs to that level, or needs a different design. Some behaviour doesn't meet these rules yet (§Known Gaps).
+A new feature names its level. One that needs something from a higher level belongs to that level, or needs a different design. `tests/test_use_levels.py` holds each command's level and fails when a level 2 command imports `update` or a pipeline stage, directly or through another module, or when the linkage hook loads a module that isn't on its list. Some behaviour doesn't meet these rules yet (§Known Gaps).
 
 This document describes only **implemented** design. Planned features, candidate enhancements, and the rationale for purposely-excluded or abandoned ideas live in `/ROADMAP.md`. Roadmap items carry version-prefixed IDs (`<version>-<TYPE><n>`, counter reset only on a major/minor bump, not patch) that appear only in the roadmap and release notes — never here.
 

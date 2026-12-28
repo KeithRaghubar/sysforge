@@ -68,7 +68,7 @@ SysForge separates these into distinct config layers and produces a standard mut
 - A level 1 or 2 feature may offer a higher level, but never moves the user there unasked.
 - Levels 1 and 2 leave other tools' packages to those tools. A check reports a package whoever installed it.
 
-A new feature names its level. One that needs something from a higher level belongs to that level, or needs a different design. Some behaviour doesn't meet these rules yet (§Known Gaps).
+A new feature names its level. One that needs something from a higher level belongs to that level, or needs a different design. `tests/test_use_levels.py` holds each command's level and fails when a level 2 command imports `update` or a pipeline stage, directly or through another module, or when the linkage hook loads a module that isn't on its list. Some behaviour doesn't meet these rules yet (§Known Gaps).
 
 This document describes only **implemented** design. Planned features, candidate enhancements, and the rationale for purposely-excluded or abandoned ideas live in `/ROADMAP.md`. Roadmap items carry version-prefixed IDs (`<version>-<TYPE><n>`, counter reset only on a major/minor bump, not patch) that appear only in the roadmap and release notes — never here.
 
@@ -4622,7 +4622,7 @@ Implemented behaviour that is incomplete or has known limitations. These are not
 
 **The repair command a check prints does not always repair.** The linkage hook and `doctor` name `sysforge build <pkg>`. When the package file from the earlier build is still there, `build` installs that file again and reports success; `sysforge build --rebuild <pkg>` compiles it. For a dropped symbol, `doctor pkg --suggest` names the library's package rather than the broken one.
 
-**Level 2 code depends on level 3 code.** `doctor --apply` rebuilds by running `update`, which does not force the rebuild, so a package at its current version is left alone. The boot check in `doctor` loads the whole `pipeline.stages` package to read one kernel setting. The linkage hook (level 1) crosses no level, but loads AUR, git and prompt modules it never uses. No test enforces the level rules.
+**Level 2 code depends on level 3 code.** `doctor --apply` rebuilds by running `update`, which does not force the rebuild, so a package at its current version is left alone. The boot check in `doctor` loads the whole `pipeline.stages` package to read one kernel setting. The linkage hook (level 1) crosses no level, but loads AUR, git and prompt modules it never uses.
 
 **The first-install notice asks for level 3 setup.** Until `run reconfigure` and `run hardware` have both completed, every command warns (at `-v`) that they should run "before other commands". Levels 1 and 2 need neither.
 

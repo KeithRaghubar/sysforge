@@ -116,7 +116,6 @@ canonical ordering.
 | `4.2.0-B4` | doctor pkg --suggest and --apply name the library's package for a dropped symbol, not the broken one | high | small | patch |
 | `4.2.0-B7` | doctor doesn't fail a system that has no use for [multilib] | high | small | patch |
 | `4.2.0-DEV2` | an end-to-end scenario covers the hooks and repair commands with nothing set up | high | small | patch |
-| `4.2.0-DEV3` | a test fails when a lower level of use depends on a higher one | high | medium | patch |
 | `4.2.0-DOC4` | the README is organised around the three levels of use, and opens with the check after an update | high | medium | patch |
 | `4.2.0-F3` | update can rebuild only the packages that are broken | high | medium | minor |
 | `4.2.0-F4` | a desktop notification names the packages an upgrade broke | high | medium | minor |
@@ -399,17 +398,5 @@ canonical ordering.
   command they print repairs it, and `extras`, `graphics check` and `revert-to-stock --dry-run` run. It ships
   with or after `4.2.0-B3`, since the printed command doesn't repair the package until then.
   *Priority: high · Effort: small · Bump: patch* — nothing else would catch a change that breaks the promise.
-
----
-
-- **`4.2.0-DEV3` — a test fails when a lower level of use depends on a higher one.** §Philosophy "Levels of use" sets the
-  rule, and nothing checks it: `tests/test_module_layering.py` only keeps `primitives/` from importing
-  upward. Add a table giving each command its level, or none for a supporting command, and fail on a
-  command missing from it. Follow the imports from each level 1 and 2 entry point, imports inside functions
-  included, since that is how `doctor` reaches `update` and `pipeline.stages`. The linkage hook gets a short list
-  of allowed modules; level 2 may not reach `update` or `pipeline.stages`. Start from the entry points' own modules,
-  not `verbs/registry.py`, which imports every command. Existing violations (`4.2.0-F6`, `4.2.0-B10`, `4.2.0-B11`) go on
-  a list that may only shrink. `4.2.0-DEV2` covers what imports can't show, such as needing a setting.
-  *Priority: high · Effort: medium · Bump: patch* — first, so that the violations are listed and can't grow.
 
 ### Open questions
