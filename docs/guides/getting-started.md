@@ -1,7 +1,7 @@
 # Getting Started with SysForge
 
-From installing SysForge to your first optimized build, and what happens to that package
-afterwards. The [README](../../README.md#quick-start) has the short version.
+What SysForge does once it is installed, then your first optimized build and what happens to that
+package afterwards. The [README](../../README.md#quick-start) has the short version.
 
 ---
 
@@ -24,14 +24,32 @@ may just be prompted for `sudo` once more than usual.
 
 ---
 
-## The five steps
+## How much of it to use
+
+There is one package and nothing to choose when you install it:
+
+1. **Get told.** Installing is enough. After every `pacman` transaction SysForge checks your AUR
+   packages and names each one that broke. Desktop notifications start at your next login.
+2. **Repair and diagnose.** When something is wrong, run `sysforge repair`, `sysforge doctor` or
+   `sysforge graphics check`. They need no setup.
+3. **Build with it.** `sysforge build` and `sysforge update` build packages with your compiler flags
+   and keep them current. This is the part that has a setup, below.
+
+You can stop at any of them, and go further later by running the next command. The first two never
+take over a package that another tool installed.
+
+---
+
+## Building with it, in five steps
+
+For the check and the repair commands, step 1 is all you need.
 
 ```bash
 # 1. Install from the AUR
 git clone https://aur.archlinux.org/sysforge.git
 cd sysforge && makepkg -si
 
-# 2. One-time bootstrap (sysforge reminds you until both complete)
+# 2. One-time setup (build and update offer it until both complete)
 sudo sysforge run reconfigure   # adopt system/toolchain defaults
 sudo sysforge run hardware      # detect CPU/GPU, write the hardware profile
 

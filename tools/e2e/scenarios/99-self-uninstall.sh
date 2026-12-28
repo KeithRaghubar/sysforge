@@ -1,8 +1,9 @@
 # shellcheck shell=bash
 # Removing SysForge: a repo package built from source goes back to the repo
 # build, a local build stays installed, then the package, its state, caches,
-# config and group are gone. Last in order: nothing runs after it. Networked:
-# the stock package comes from the mirrors.
+# config and group are gone. Installing it again then says what it does, and an
+# upgrade doesn't (4.2.0-F7). Last in order: nothing runs after it. Networked: the
+# stock package comes from the mirrors.
 # start: ready
 
 step "build a repo package and a local one from source"
@@ -48,3 +49,10 @@ fi
 if grep -q 'sf-build' /etc/pacman.conf; then
     fail "IgnoreGroup still names sf-build"
 fi
+
+step "a first install says what the package does, an upgrade does not"
+file=$(find ~/pkg -maxdepth 1 -name "$package-*.pkg.tar*" ! -name "$package-debug-*" | head -1)
+[[ -n $file ]] || fail "the package file sysforge was installed from is gone"
+says="sysforge now checks your AUR packages"
+output_has "$says" sudo pacman -U --noconfirm "$file" || fail "the first install did not say what sysforge does"
+if output_has "$says" sudo pacman -U --noconfirm "$file"; then fail "an upgrade repeated the first-install message"; fi

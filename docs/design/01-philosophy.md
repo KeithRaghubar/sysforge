@@ -20,6 +20,8 @@ SysForge separates these into distinct config layers and produces a standard mut
 
 `setup`, `config`, `state`, `log` and the other supporting commands belong to no level.
 
+The user never picks a level: there is one package, and the level is which commands they run. `sysforge.install` prints on a first install that the check is on, and names the first command of the other two.
+
 **A lower level never depends on a higher one:**
 
 - Level 1 needs no command, setup or config. Of the five pacman hooks only the linkage hook belongs to it; the other four leave notes for `update`. The notification loads primitives only, and `[repair] notify` only tunes it. The linkage hook reads only pacman's local database and the packages' files. It never prompts, builds, or fails the transaction.

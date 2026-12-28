@@ -87,6 +87,12 @@ https://keepachangelog.com/en/1.1.0/
   broken packages, always compiles them, checks them again, and exits 1 naming any still broken. `update` makes
   the same check on the broken packages it rebuilt.
 
+---
+
+- **`4.2.0-F7` — installing `sysforge` says what it does and which commands come next.** **Before:** the install printed nothing
+  about the check that runs from then on. **Now:** a first install says that AUR packages are checked after every
+  `pacman` transaction, and names `sysforge repair` and the setup for building packages. An upgrade prints nothing.
+
 ## Changed
 
 - **`3.5.0-DEV32` — an end-to-end scenario covers package PGO (`build --pgo`).** **Before:** no scenario ran the path `docs/guides/pgo.md` describes. **Now:** `98-package-pgo` records a stand-in program, runs it, rebuilds it with the profile and once more without `--pgo`, then deletes the profile. It checks the counts in the profile, `state profiles`, and the profile each build recorded. It found `4.2.0-B1` and `4.2.0-B2`.
@@ -161,7 +167,7 @@ https://keepachangelog.com/en/1.1.0/
   **Before:** it went from the opening paragraph straight to building packages. **Now:** it opens with a recording of an
   upgrade that breaks a package, the hook naming it and `sysforge repair` fixing it, and says what the automatic check
   doesn't do. Then come the commands for when something is wrong, building with sysforge, and links to the guides for
-  the rest. The Quick start separates installing, which is all the check needs, from the setup for building packages.
+  the rest. The Quick start and Getting started separate installing, which is all the check needs, from the setup for building packages.
 
 ## Fixed
 
