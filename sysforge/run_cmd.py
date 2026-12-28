@@ -218,6 +218,9 @@ class RunToolchainVerb(_RunVerbBase):
     throttle_process = True  # every child inherits [build] (4.0.1-F1)
     makepkg_bearing = True
 
+    def uses_initial_setup(self, args) -> bool:
+        return True
+
     @classmethod
     def add_parser(cls, sub):
         p = sub.add_parser("toolchain",
@@ -400,6 +403,9 @@ class RunPackagesVerb(_RunVerbBase):
     throttle_process = True  # every child inherits [build] (4.0.1-F1)
     makepkg_bearing = True
 
+    def uses_initial_setup(self, args) -> bool:
+        return True
+
     @classmethod
     def add_parser(cls, sub):
         p = sub.add_parser("packages",
@@ -448,6 +454,9 @@ class RunKernelVerb(_RunVerbBase):
     inhibit = WHAT_SLEEP  # hours of build: no idle-suspend (4.0.0-F1)
     throttle_process = True  # every child inherits [build] (4.0.1-F1)
     makepkg_bearing = True
+
+    def uses_initial_setup(self, args) -> bool:
+        return True
 
     @classmethod
     def add_parser(cls, sub):

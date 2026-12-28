@@ -249,6 +249,10 @@ class BuildVerb(Verb):
     wants_run_log = True
     requires_sentinel = True
 
+    def uses_initial_setup(self, args) -> bool:
+        # --rebuild is how one package is repaired, which needs no setup.
+        return not getattr(args, "rebuild", False)
+
     @classmethod
     def add_parser(cls, sub):
         p = sub.add_parser("build", help="Build a package from a PKGBUILD.")

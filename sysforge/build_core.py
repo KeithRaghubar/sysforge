@@ -46,6 +46,7 @@ from sysforge.primitives import build_sandbox
 from sysforge.primitives import interrupt
 from sysforge.primitives import sudo_session
 from sysforge.primitives.build_state import BuildState
+from sysforge.primitives.linkage import rebuild_command
 from sysforge.primitives.timing import PhaseRecord, PhaseTimer
 from sysforge.primitives.makepkg_artifacts import find_artifacts
 from sysforge.primitives.pacman import (
@@ -1567,9 +1568,12 @@ def build_and_install(
                         _refuse_skewed_install(target, skew, state_dir, outcome)
                         continue
                     if existing:
-                        _log.info(
-                            f"{target.pkgbase}: package already built; "
-                            "installing existing artifact"
+                        # Said at default verbosity: exit 0 after compiling
+                        # nothing reads as a rebuild (4.2.0-B3).
+                        _log.ui(
+                            f"{target.pkgbase}: nothing compiled; using the package file "
+                            f"from an earlier build (`{rebuild_command([target.pkgbase])}` "
+                            "compiles it again)"
                         )
                         outcome.built_pkg_files.extend(existing)
                         built_files_by_pkgbase[target.pkgbase] = list(existing)

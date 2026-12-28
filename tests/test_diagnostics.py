@@ -258,6 +258,14 @@ def test_run_axes_still_returns_finding_lists():
     assert out == {"a": [f]}
 
 
+def test_render_axis_says_skipped_when_no_check_ran(capsys):
+    roster = diag.Roster(skipped=[("compile_cache", "nothing built here")])
+    assert diag.render_axis(log.get_logger("TEST"), "g", [], clean_msg="ready", roster=roster) == 0
+    text = "".join(capsys.readouterr())
+    assert "skipped: nothing built here" in text
+    assert "ready" not in text
+
+
 def test_render_axis_roster_hidden_below_vv(capsys, at_verbosity):
     at_verbosity(1)
     roster = diag.Roster(ran=["a"], skipped=[("b", "no gpu")])

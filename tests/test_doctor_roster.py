@@ -10,6 +10,7 @@ import inspect
 from types import SimpleNamespace
 
 import pytest
+from cli_args import cli_args
 
 from sysforge import doctor
 from sysforge.primitives import diagnostics as diag
@@ -100,7 +101,7 @@ def test_hardware_without_running_config_skips_the_audit(monkeypatch):
 def test_rust_pins_do_not_apply_without_targets(monkeypatch):
     from sysforge.primitives import rust_probe
     monkeypatch.setattr(rust_probe, "collect_active_findings", lambda: [])
-    res = doctor._collect_rust_findings({}, _args())
+    res = doctor._collect_rust_findings({}, _args(rust=True))
     assert res.roster.ran == ["active_toolchain"]
     assert res.roster.skipped == [("toolchain_pins", "no package targets named")]
 
@@ -160,3 +161,32 @@ def test_system_help_names_every_default_axis_and_their_count():
     listed = re.search(r"axes: ([^.]+)\.", help_text).group(1).replace(" ", "").split(",")
     assert sorted(listed) == sorted(defaults)
     assert f"all {len(defaults)} non-opt-in axes" in help_text
+
+
+def _state_with(tmp_path, build_mode):
+    from sysforge.primitives.build_state import BuildState
+    bs = BuildState(tmp_path)
+    bs._data["foo"] = {"pkgver": "1", "pkgrel": "1", "epoch": "0", "build_mode": build_mode}
+    bs.save()
+
+
+@pytest.mark.parametrize("axis,flag", [("cache", "--cache"), ("rust", "--rust")])
+def test_build_advice_is_skipped_where_nothing_was_built(tmp_path, monkeypatch, axis, flag):
+    """4.2.0-B12: someone who only wants the health check gets no advice about
+    building; naming the axis, or having built a package, runs it."""
+    from sysforge.primitives import cache_probe, rust_probe
+    monkeypatch.setattr(cache_probe, "check_cache_readiness",
+                        lambda: [{"tool": "ccache", "state": "absent"}])
+    monkeypatch.setattr(rust_probe, "collect_active_findings", lambda: [])
+    monkeypatch.setenv("SYSFORGE_STATE_DIR", str(tmp_path))
+
+    def ran(*argv):
+        args = cli_args("doctor", "system", *argv)
+        return bool(doctor._system_axes({}, args)[axis].run().roster.ran)
+
+    assert not ran()
+    _state_with(tmp_path, "pacman")
+    assert not ran()
+    assert ran(flag)
+    _state_with(tmp_path, "source_built")
+    assert ran()

@@ -2260,7 +2260,8 @@ def test_collect_suggestions_rebuilds_a_foreign_package_whose_soname_is_gone(mon
     monkeypatch.setattr(doctor, "suggest_for_soname", lambda *a, **k: [])
     out = doctor._collect_suggestions("cosmic-comp-git", [], [_GONE_ISSUE],
                                       installed_names={"cosmic-comp-git"},
-                                      foreign={"cosmic-comp-git"})
+                                      foreign={"cosmic-comp-git"},
+                                      rebuildable={"cosmic-comp-git"})
     assert out == {_GONE_ISSUE: (doctor.SUGGEST_KIND_REBUILD, ["cosmic-comp-git"])}
 
 
@@ -2284,4 +2285,37 @@ def test_abiwalk_tells_how_to_rebuild_a_foreign_package_without_suggest(monkeypa
     findings = doctor.AbiWalk(args, {}).run()
     linkage = [f for f in findings if f.check_id.startswith("abi:linkage:")]
     assert len(linkage) == 1
-    assert "sysforge build cosmic-comp-git" in linkage[0].remediation
+    assert "sysforge build cosmic-comp-git --rebuild -si" in linkage[0].remediation
+
+
+_DROPPED_SYMBOL = ("libplugin.so: undefined versioned symbol not found in any "
+                   "NEEDED lib: _Z4drawv@@RENDER_1.0")
+
+
+def test_a_dropped_symbol_suggests_the_package_that_needs_it(monkeypatch):
+    """4.2.0-B4: demo-render dropped the symbol, and rebuilding demo-plugin is
+    the fix. The library's package was suggested instead."""
+    monkeypatch.setattr(doctor, "suggest_for_soname", lambda *a, **k: ["aur/demo-render"])
+    monkeypatch.setattr(doctor, "needed_sonames", lambda p: ["librender.so.1"])
+    names = {"demo-plugin", "demo-render"}
+    out = doctor._collect_suggestions(
+        "demo-plugin", [], [_DROPPED_SYMBOL], so_paths=[Path("/usr/lib/libplugin.so")],
+        installed_names=names, foreign=names, rebuildable=names)
+    assert out == {_DROPPED_SYMBOL: (doctor.SUGGEST_KIND_REBUILD, ["demo-plugin"])}
+
+
+def test_a_dropped_symbol_has_a_fix_line_without_suggest(monkeypatch):
+    args = argparse.Namespace(packages=["mesa"], graphics=False, all=False,
+                              repo=False, shallow=True, findings_only=False)
+    monkeypatch.setattr(doctor.pacman, "get_all_installed_packages", lambda: {"mesa": "1"})
+    monkeypatch.setattr(doctor.pacman, "get_foreign_packages", lambda: {})
+    monkeypatch.setattr(doctor, "_walk_closure", lambda roots, shallow: ["mesa"])
+    monkeypatch.setattr(doctor, "_parse_ldconfig", lambda fn: set())
+    monkeypatch.setattr(doctor, "_check_one", lambda *a, **k: ([], [_DROPPED_SYMBOL], [], False))
+
+    def fix_line(own_builds):
+        monkeypatch.setattr(doctor.pacman, "get_group_members", lambda group: own_builds)
+        return doctor.AbiWalk(args, {}).run()[0].remediation
+
+    assert "sysforge build mesa --rebuild -si" in fix_line({"mesa"})
+    assert fix_line(set()) == ""  # the repo's own package: nothing for sysforge to rebuild

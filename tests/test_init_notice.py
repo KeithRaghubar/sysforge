@@ -12,6 +12,9 @@ maybe_emit_stage_config_notice() (3.1.0-F5) is the second advisory: the first
 run toolchain / run kernel on an install points the user at the TOML that
 decides what gets built, before it gets built.
 """
+import pytest
+from cli_args import cli_args
+
 from sysforge.pipeline.state import PipelineState
 from sysforge.primitives.init_notice import (
     FILENAME,
@@ -37,6 +40,30 @@ def test_present_with_incomplete_stages_advises(tmp_path):
     assert maybe_emit_init_notice(tmp_path) == "advised"
     # Advisory must not delete the notice — it persists until stages complete.
     assert notice_path(tmp_path).exists()
+
+
+def test_a_command_that_needs_no_setup_gets_no_offer(tmp_path, capsys):
+    """4.2.0-B6: checks and repairs work before the setup, so they don't ask
+    for it, but any command retires the marker once the setup is done."""
+    _make_notice(tmp_path)
+    assert maybe_emit_init_notice(tmp_path, offer=False) is None
+    assert "".join(capsys.readouterr()) == ""
+    ps = PipelineState(tmp_path)
+    ps.mark_done("reconfigure")
+    ps.mark_done("hardware")
+    ps.save()
+    assert maybe_emit_init_notice(tmp_path, offer=False) == "cleared"
+
+
+@pytest.mark.parametrize("argv,offers", [
+    (["build", "foo"], True), (["build", "foo", "--rebuild"], False),
+    (["update"], True), (["run", "kernel"], True), (["run", "hardware"], False),
+    (["doctor"], False), (["extras"], False), (["graphics", "check"], False),
+    (["state", "list"], False), (["revert-to-stock", "foo"], False),
+])
+def test_only_commands_that_use_the_setup_offer_it(argv, offers):
+    args = cli_args(*argv)
+    assert args.verb_cls().uses_initial_setup(args) is offers
 
 
 def test_present_with_one_stage_done_still_advises(tmp_path):

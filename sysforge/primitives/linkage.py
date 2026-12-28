@@ -149,8 +149,21 @@ def forecast(new_files: dict[str, list[str]], *, pkgnames=None,
     return out
 
 
-def format_report(broken: dict[str, list[abi_check.AbiFinding]]) -> list[str]:
-    """The hook's report: what is broken, then how to fix it."""
+def rebuild_command(pkgnames) -> str:
+    """The command that repairs *pkgnames*, for every message that names one.
+
+    ``--rebuild`` because a broken package's version hasn't changed: without
+    it ``build`` takes the package file of the earlier build again. ``-si``
+    because ``build`` alone doesn't install. Without either, the package stays
+    broken (4.2.0-B3).
+    """
+    return f"sysforge build {' '.join(pkgnames)} --rebuild -si"
+
+
+def format_report(broken: dict[str, list[abi_check.AbiFinding]],
+                  own_builds: set[str] = frozenset()) -> list[str]:
+    """The hook's report: what is broken, then how to fix it. *own_builds* are
+    the packages sysforge built, which ``update`` rebuilds by itself."""
     if not broken:
         return []
     lines = [f"sysforge: {len(broken)} package(s) need a library that is no longer "
@@ -158,8 +171,9 @@ def format_report(broken: dict[str, list[abi_check.AbiFinding]]) -> list[str]:
     for name, findings in broken.items():
         for f in findings:
             lines.append(f"  {name}: {f.so} needs {f.soname}")
-    lines.append(f"sysforge: rebuild before you reboot: sysforge build {' '.join(broken)}")
-    lines.append("sysforge: (the next `sysforge update` rebuilds the ones it tracks)")
+    lines.append(f"sysforge: rebuild before you reboot: {rebuild_command(broken)}")
+    if own := sorted(own_builds & broken.keys()):
+        lines.append(f"sysforge: (the next `sysforge update` also rebuilds {', '.join(own)})")
     return lines
 
 
@@ -168,10 +182,11 @@ def hook_main() -> int:
     fails cannot undo the transaction, only add noise to it."""
     try:
         broken = broken_packages(scope_packages())
+        own = pacman.get_group_members(pacman.IGNORE_GROUP) if broken else set()
     except Exception as e:  # never fail the transaction
         sys.stderr.write(f"sysforge: linkage check skipped ({e})\n")
         return 0
-    for line in format_report(broken):
+    for line in format_report(broken, own):
         sys.stderr.write(line + "\n")
     for name in broken:
         sys.stdout.write(name + "\n")

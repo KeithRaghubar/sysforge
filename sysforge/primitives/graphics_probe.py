@@ -41,6 +41,10 @@ SEV_INFO = "info"
 #: Skip reason for every NVIDIA-only check on a host without an NVIDIA GPU.
 NO_NVIDIA = "no NVIDIA GPU detected"
 
+#: The 32-bit OpenGL and Vulkan loaders. A 32-bit program that draws depends on
+#: one of them, so with neither installed nothing needs a 32-bit driver.
+LIB32_GRAPHICS_LOADERS = ("lib32-libglvnd", "lib32-vulkan-icd-loader")
+
 
 @dataclass(frozen=True)
 class GraphicsFinding:
@@ -215,14 +219,18 @@ def _check_nvidia_module_loaded(gpu_vendors: list[str]) -> GraphicsFinding | dia
     )
 
 
-def _check_multilib_enabled(gpu_vendors: list[str]) -> GraphicsFinding | diag.Skip | None:
+def _check_multilib_enabled(
+    gpu_vendors: list[str], installed: dict[str, str],
+) -> GraphicsFinding | diag.Skip | None:
     """
-    32-bit Steam games need lib32-* Vulkan/GL. [multilib] must be enabled in
-    /etc/pacman.conf. Only flagged when an NVIDIA/AMD/Intel GPU is present
-    (servers without gaming don't need this).
+    32-bit programs draw through lib32-* Vulkan/GL drivers, which come from
+    [multilib]. Flagged only when one of the 32-bit loaders is installed: a
+    system with no 32-bit graphics program has no use for the repo (4.2.0-B7).
     """
     if not any(v in gpu_vendors for v in ("nvidia", "amd", "intel")):
         return diag.Skip("no NVIDIA/AMD/Intel GPU detected")
+    if not any(n in installed for n in LIB32_GRAPHICS_LOADERS):
+        return diag.Skip("nothing installed needs 32-bit graphics drivers")
     conf = _read_text(Path("/etc/pacman.conf"))
     if conf is None:
         return diag.Skip("/etc/pacman.conf unreadable")
@@ -231,8 +239,9 @@ def _check_multilib_enabled(gpu_vendors: list[str]) -> GraphicsFinding | diag.Sk
         return None
     return GraphicsFinding(
         SEV_ERROR, "multilib_enabled",
-        "[multilib] is not enabled in /etc/pacman.conf. 32-bit Steam games "
-        "cannot load lib32 Vulkan/GL drivers without it.",
+        "32-bit graphics libraries are installed, but [multilib] is not enabled "
+        "in /etc/pacman.conf: their drivers no longer get updates and will stop "
+        "matching the 64-bit ones.",
         "Uncomment the `[multilib]` section and its `Include` line in "
         "/etc/pacman.conf, then run `sudo pacman -Sy`.",
     )
@@ -408,7 +417,7 @@ def check_system_graphics(
 
     _add("session_type", _check_session_type())
     _add("xwayland_present", _check_xwayland_present(installed))
-    _add("multilib_enabled", _check_multilib_enabled(gvendors))
+    _add("multilib_enabled", _check_multilib_enabled(gvendors, installed))
     # GPU-agnostic: mesa's libgallium links libLLVM regardless of vendor, so a
     # broken system libLLVM after a toolchain rebuild bricks the desktop on any
     # GPU. Self-diagnoses the "rebuilt toolchain → black screen" failure mode.

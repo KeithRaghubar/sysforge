@@ -5,6 +5,8 @@ discrimination for the source-built → pacman auto-demote feature.
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import sysforge.primitives.install_reconcile as ir
@@ -174,6 +176,51 @@ class _FakeBuildState:
 
     def all_failures(self):
         return {}
+
+    def all_packages(self):
+        return {}
+
+
+def _aur_build(tmp_path, monkeypatch, *, builddate, groups=("sf-build",), **extra):
+    """foo-git recorded at 12:00:00 after a 60 s build, and what is installed."""
+    from sysforge.primitives import pacman
+    from sysforge.primitives.build_state import BuildState
+    bs = BuildState(tmp_path)
+    bs.record("foo-git", "1", "1", "0", "foo-git", tmp_path, build_mode="source_built",
+              built_at="2026-06-21T12:00:00Z", build_seconds=60, **extra)
+    monkeypatch.setattr(pacman, "get_pacman_sync_version", lambda n: None)
+    monkeypatch.setattr(pacman, "get_all_package_fields", lambda *s, **k: {
+        "foo-git": {"%BUILDDATE%": [str(builddate)], "%GROUPS%": list(groups), "%BASE%": []}})
+    return bs
+
+
+_RECORDED = 1782043200  # 2026-06-21T12:00:00Z
+
+
+def test_an_aur_package_rebuilt_elsewhere_at_the_same_version_is_demoted(tmp_path, monkeypatch):
+    """4.2.0-B5: no repo carries it, so the hook's event proves nothing; the
+    installed package's own build date does."""
+    bs = _aur_build(tmp_path, monkeypatch, builddate=_RECORDED + 90, groups=())
+    assert ir.consume_external_installs(bs, tmp_path / "none").demoted == ["foo-git"]
+    assert bs.get("foo-git")["build_mode"] == "pacman"
+
+
+@pytest.mark.parametrize("builddate,groups,replaced", [
+    (_RECORDED - 60, ("sf-build",), False),   # our build
+    (_RECORDED - 60, (), False),              # ours, with the group turned off
+    (_RECORDED - 90000, ("sf-build",), False),  # an earlier file of ours, reused
+    (_RECORDED - 90000, (), True),            # another tool's cached package
+    (_RECORDED + 1, ("sf-build",), True),
+])
+def test_replaced_builds_reads_the_installed_package(
+        tmp_path, monkeypatch, builddate, groups, replaced):
+    bs = _aur_build(tmp_path, monkeypatch, builddate=builddate, groups=groups)
+    assert ir.replaced_builds(bs) == ({"foo-git"} if replaced else set())
+
+
+def test_replaced_builds_leaves_stage_owned_packages_alone(tmp_path, monkeypatch):
+    bs = _aur_build(tmp_path, monkeypatch, builddate=_RECORDED + 90, owner_stage="kernel")
+    assert ir.replaced_builds(bs) == set()
 
 
 def _external_window(tmp_path):

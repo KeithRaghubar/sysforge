@@ -29,7 +29,7 @@ out=$(install_lib 2) || fail "the library upgrade failed: $out"
 echo "$out"
 grep -q 'e2e-sfapp: /usr/bin/e2e-sfapp needs libsfe2e.so.1' <<<"$out" \
     || fail "the linkage hook did not name e2e-sfapp"
-grep -q 'sysforge build e2e-sfapp' <<<"$out" || fail "the report gave no rebuild command"
+grep -q 'sysforge build e2e-sfapp --rebuild -si' <<<"$out" || fail "the report gave no rebuild command"
 grep -qx e2e-sfapp "$sentinels/linkage" || fail "the linkage hook left no sentinel naming e2e-sfapp"
 
 step "doctor agrees"
@@ -47,4 +47,20 @@ step "update rebuilds it"
 sysforge update --yes --no-sysupgrade </dev/null
 [[ $(e2e-sfapp) == 42 ]] || fail "e2e-sfapp still does not run"
 [[ ! -e $sentinels/linkage ]] || fail "the linkage sentinel survived the rebuild"
+assert_no_sentinel
+
+
+step "the command the hook prints repairs it too"
+# The version hasn't changed and the earlier package file is still there, so a
+# plain `build` would reuse it (4.2.0-B3).
+out=$(install_lib 3) || fail "the library upgrade failed: $out"
+if e2e-sfapp; then fail "e2e-sfapp still runs without libsfe2e.so.2"; fi
+cmd=$(sed -n 's/^.*rebuild before you reboot: //p' <<<"$out")
+[[ $cmd == "sysforge build e2e-sfapp "* ]] || fail "unexpected rebuild command: $cmd"
+(cd ~/e2e && $cmd </dev/null)
+[[ $(e2e-sfapp) == 42 ]] || fail "\`$cmd\` did not repair e2e-sfapp"
+
+step "build says when it compiles nothing"
+output_has 'nothing compiled' sysforge build ~/e2e/e2e-sfapp </dev/null \
+    || fail "build reused the earlier package file without saying so"
 assert_no_sentinel

@@ -60,7 +60,7 @@ def healable_drift_line(message: str, *, queued: bool) -> str:
     if queued:
         return f"Gate 3: std:: re-export drift (healable by the queued consumer rebuild): {message}"
     return ("Gate 3: std:: re-export drift, and no consumer rebuild is queued; "
-            f"rebuild the consumer yourself with `sysforge build <pkg>`: {message}")
+            f"rebuild the consumer yourself with `sysforge build <pkg> --rebuild -si`: {message}")
 
 
 class ToolchainStage(Stage):

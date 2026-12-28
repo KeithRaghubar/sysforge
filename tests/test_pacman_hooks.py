@@ -174,3 +174,31 @@ def test_toolchain_hook_targets_every_lockstep_suite_member():
     targets = {line.split("=", 1)[1].strip() for line in text.splitlines()
                if line.startswith("Target")}
     assert set(LLVM_LOCKSTEP_SUITE) <= targets, set(LLVM_LOCKSTEP_SUITE) - targets
+
+
+def test_helper_compacts_a_file_nothing_consumes(tmp_path):
+    """4.2.0-B8: without `update` the file grew with every transaction. Past
+    64 KiB each name is kept once, under its latest stamp, which is what
+    decides whether pacman or sysforge installed it last."""
+    from sysforge.primitives import install_reconcile as ir
+    d = tmp_path / "sentinels"
+    d.mkdir()
+    blocks = [f"2026-01-01T{h:02}:{m:02}:{s:02}Z\nmesa\npkg{(h * 3600 + m * 60 + s) % 50}\n\n"
+              for h in range(2) for m in range(60) for s in range(60)]
+    (d / "buildstate").write_text("".join(blocks))
+    before = ir._last_seen(d / "buildstate")
+    assert _run_helper(d, stdin="llvm\n").returncode == 0
+    after = ir._last_seen(d / "buildstate")
+    assert (d / "buildstate").stat().st_size < 4096
+    assert after.pop("llvm") > max(before.values())
+    assert after == before
+    assert [p.name for p in d.iterdir()] == ["buildstate"]
+
+
+def test_helper_compacts_a_file_of_bare_timestamps(tmp_path):
+    d = tmp_path / "sentinels"
+    d.mkdir()
+    (d / "artifacts").write_text("2026-01-01T00:00:00Z\n\n" * 4000)
+    assert _run_helper(d, kind="artifacts", stdin="").returncode == 0
+    assert (d / "artifacts").read_text().split()[0].endswith("Z")
+    assert (d / "artifacts").stat().st_size < 100

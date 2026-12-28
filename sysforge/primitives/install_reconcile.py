@@ -266,6 +266,54 @@ def clear_stale_failures(bs, sentinel_dir=None) -> list[str]:
     return clear_removed_failures(bs, removed, fields=fields)
 
 
+def replaced_builds(bs) -> set[str]:
+    """*bs*'s source builds whose installed package is another tool's build of
+    the same version (4.2.0-B5).
+
+    Read from the installed package, not from the hook's events, so a lost
+    event can't demote anything. sysforge records a build when it finishes, so
+    its own package is never dated after ``built_at``: a later build date is
+    someone else's rebuild. A date from before the recorded build began is
+    someone else's older package put back, but only when it has also left the
+    ``sf-build`` group: reusing one of our own earlier files keeps the group.
+    """
+    from sysforge.primitives.build_state import is_source_build_mode
+    from sysforge.primitives.pacman import IGNORE_GROUP, get_all_package_fields
+
+    tracked = {n: e for n, e in bs.all_packages().items()
+               if is_source_build_mode(e.get("build_mode")) and not e.get("owner_stage")}
+    if not tracked:
+        return set()
+    installed = get_all_package_fields("%BUILDDATE%", "%GROUPS%")
+    out: set[str] = set()
+    for name, entry in tracked.items():
+        fields = installed.get(name) or {}
+        date = (fields.get("%BUILDDATE%") or [""])[0]
+        recorded = _epoch(entry.get("built_at"))
+        if not date.isdigit() or recorded is None:
+            continue
+        seconds = str(entry.get("build_seconds") or "").rsplit(",", 1)[-1]
+        began = recorded - int(seconds) - _RECORD_SLACK_S if seconds.isdigit() else None
+        if int(date) > recorded or (began is not None and int(date) < began
+                                    and IGNORE_GROUP not in fields.get("%GROUPS%", [])):
+            out.add(name)
+    return out
+
+
+#: What a build may spend outside its measured seconds before it is recorded
+#: (packaging, the ABI gate), so its own date isn't taken for an older one.
+_RECORD_SLACK_S = 3600
+
+
+def _epoch(stamp: str | None) -> int | None:
+    """An ISO-8601 UTC stamp (``built_at``) as epoch seconds, None if unreadable."""
+    try:
+        parsed = datetime.strptime(stamp or "", "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return None
+    return int(parsed.replace(tzinfo=timezone.utc).timestamp())
+
+
 class Reconciled(NamedTuple):
     """What :func:`consume_external_installs` changed in build state."""
 
@@ -289,6 +337,7 @@ def consume_external_installs(bs, sentinel_dir=None, *, read_only: bool = False)
     created ``root:root`` before group provisioning), and demoting it would
     mass-demote every ``-git`` package. ``get_pacman_sync_version`` reads the
     local sync DBs (offline-safe), returning None for anything not in a repo.
+    An AUR package another tool rebuilt is found by :func:`replaced_builds`.
 
     The window's removals, and tracked entries no longer installed, also clear
     their stale build failures (:func:`clear_stale_failures`, 3.5.0-B120,
@@ -301,11 +350,10 @@ def consume_external_installs(bs, sentinel_dir=None, *, read_only: bool = False)
     """
     try:
         cleared = clear_stale_failures(bs, sentinel_dir)
-        external = external_install_targets(sentinel_dir)
-        if not external:
-            return Reconciled([], cleared)
         from sysforge.primitives.pacman import get_pacman_sync_version
-        external = {n for n in external if get_pacman_sync_version(n) is not None}
+        external = {n for n in external_install_targets(sentinel_dir)
+                    if get_pacman_sync_version(n) is not None}
+        external |= replaced_builds(bs)
         demoted = bs.reconcile_external_installs(external) if external else []
         return Reconciled(demoted, cleared)
     finally:

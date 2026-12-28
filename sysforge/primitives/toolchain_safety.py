@@ -539,7 +539,7 @@ def _diff_consumers_against_libllvm(
                 "libLLVM so they re-link these symbols to libstdc++ "
                 "(@GLIBCXX_*). sysforge does this automatically per "
                 "rebuild_soname_consumers (prompt|auto|off); or rebuild them "
-                "yourself with: sysforge build <consumer pkgbases>.",
+                "yourself with: sysforge build <consumer pkgbases> --rebuild -si.",
                 is_brick=graphics,
                 healable=True,
             ))

@@ -141,6 +141,14 @@ class Verb(ABC):
         """
         raise NotImplementedError(f"{cls.__name__} does not define add_parser")
 
+    def uses_initial_setup(self, args) -> bool:
+        """Whether this run uses what ``run reconfigure`` and ``run hardware``
+        set up, so the first-install notice may offer them (4.2.0-B6). True for
+        the commands that build with profiles; a check or a repair works
+        without them (§Philosophy "Levels of use")."""
+        del args
+        return False
+
     @abstractmethod
     def pre_check(self, args) -> PreCheckResult:
         """Validate args, load config, run preflights. No state mutation."""

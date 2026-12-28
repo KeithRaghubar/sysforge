@@ -32,6 +32,7 @@ from sysforge.primitives import (  # noqa: E402
     build_sandbox,
     dep_analysis,
     extras,
+    graphics_probe,
     pacman_hooks,
     pkg_catalog,
     pkgbuild_meta,
@@ -81,6 +82,7 @@ NAMED = {
         *extras.TOOLCHAIN_OPTIONAL, *extras.TOOLCHAIN_LEFTOVERS,
         *(use for use, _ in extras.TOOLCHAIN_LEFTOVERS.values() if use)],
     "extras kernel names": extras.KERNEL_OPTIONAL,
+    "graphics_probe.LIB32_GRAPHICS_LOADERS": graphics_probe.LIB32_GRAPHICS_LOADERS,
     "PKGBUILD depends": _own_dependencies(),
 }
 
