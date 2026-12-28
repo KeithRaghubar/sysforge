@@ -49,12 +49,12 @@ _LICENSE_INSTALL_LINE = (
 def copy_shipped_tree(dst: Path) -> Path:
     """Copy etc/sysforge/, tests/data/etc/sysforge/, PKGBUILD, PKGBUILD-git,
     pyproject.toml, README.md, DESIGN.md, LICENSE, completions/, man/, and
-    etc/pacman.d/ into dst so the synthetic repo passes every check group.
+    etc/pacman.d/ and etc/systemd/ into dst so the synthetic repo passes every check group.
 
     Returns the destination path.
     """
     for sub in ("etc/sysforge", "tests/data/etc/sysforge",
-                "etc/pacman.d/hooks", "completions", "man",
+                "etc/pacman.d/hooks", "etc/systemd/user", "completions", "man",
                 "tools"):
         src = REPO / sub
         if src.is_dir():
