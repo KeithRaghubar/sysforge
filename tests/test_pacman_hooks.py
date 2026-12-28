@@ -202,3 +202,23 @@ def test_helper_compacts_a_file_of_bare_timestamps(tmp_path):
     assert _run_helper(d, kind="artifacts", stdin="").returncode == 0
     assert (d / "artifacts").read_text().split()[0].endswith("Z")
     assert (d / "artifacts").stat().st_size < 100
+
+
+def test_helper_compaction_reopens_no_name_in_the_shared_directory():
+    """The directory is group-writable and the helper is root: a temporary file
+    or a rename there could be redirected through a planted link."""
+    text = _HELPER.read_text()
+    body = text[text.index("compact() {"):text.index("size=$(stat")]
+    assert "mktemp" not in body and "mv " not in body and "chmod" not in body
+    assert '>"' not in body and "conv=excl" in body
+
+
+def test_helper_compaction_does_not_follow_a_link(tmp_path):
+    d = tmp_path / "sentinels"
+    d.mkdir()
+    target = tmp_path / "target"
+    original = "2026-01-01T00:00:00Z\nmesa\n\n" * 4000
+    target.write_text(original)
+    (d / "buildstate").symlink_to(target)
+    assert _run_helper(d, stdin="llvm\n").returncode == 0
+    assert target.read_text() == original

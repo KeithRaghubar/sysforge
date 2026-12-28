@@ -101,23 +101,24 @@ fi
 
 # Past 64 KiB, rewrite the file with each package name once, under its latest
 # timestamp: that is all install_reconcile reads from it (4.2.0-B8), so the
-# size is bounded by the number of package names, not of transactions. Read
-# with O_NOFOLLOW and replaced by rename, so a link planted at either step is
-# neither read as root nor written through.
+# size is bounded by the number of package names, not of transactions. The
+# directory is group-writable, so no file in it is ever reopened by name: the
+# new text is held in memory, the old file is unlinked, and conv=excl (O_EXCL)
+# refuses to open anything planted in its place, a link included.
 compact() {
-    tmp=$(mktemp ./.compact.XXXXXX 2>/dev/null) || return 0
-    if dd if="./$kind" iflag=nofollow,nonblock status=none 2>/dev/null | awk '
+    text=$(dd if="./$kind" iflag=nofollow,nonblock status=none 2>/dev/null | awk '
         /^[0-9-]+T[0-9:]+Z$/ { stamp = $0; next }
         NF && (stamp "") >= (seen[$0] "") { seen[$0] = stamp }
         END {
             block[stamp] = ""
             for (name in seen) block[seen[name]] = block[seen[name]] name "\n"
             for (s in block) printf "%s\n%s\n", s, block[s]
-        }' >"$tmp" 2>/dev/null && [ -s "$tmp" ]; then
-        chmod 644 "$tmp" 2>/dev/null
-        mv -f "$tmp" "./$kind" 2>/dev/null
-    fi
-    rm -f "$tmp" 2>/dev/null
+        }' 2>/dev/null)
+    [ -n "$text" ] || return 0
+    umask 022
+    rm -f "./$kind" 2>/dev/null || return 0
+    printf '%s\n\n' "$text" \
+        | dd of="./$kind" conv=excl oflag=nofollow status=none 2>/dev/null
 }
 size=$(stat -c %s "./$kind" 2>/dev/null) || size=0
 [ "$size" -gt 65536 ] && compact
