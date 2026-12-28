@@ -547,6 +547,11 @@ Repair without asking (needed without a terminal or with \-\-unattended).\& Chan
 List what is broken and would be rebuilt; build nothing.\& Exits 1 when something is broken.\&
 .PP
 .RE
+\fB\-\-prepare\fR
+.RS 4
+Build the repairs and install nothing; the next `sysforge repair` installs them.\& Builds only the exact source you last accepted, and never asks or uses sudo.\&
+.PP
+.RE
 \fB\-\-no\-update\fR
 .RS 4
 Skip the source sync (fetch and fast\-forward) and build each PKGBUILD as checked out.\&

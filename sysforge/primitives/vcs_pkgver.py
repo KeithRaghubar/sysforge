@@ -169,6 +169,10 @@ def evaluate_vcs_pkgver(
     return None
 
 
+_CHECKSUM_ARRAYS = frozenset({"cksums", "md5sums", "sha1sums", "sha224sums", "sha256sums",
+                              "sha384sums", "sha512sums", "b2sums"})
+
+
 def _single_git_source(globals_: dict) -> tuple[str, str, str | None] | None:
     """Identify the unique git source in a parsed PKGBUILD's ``source=()``.
 
@@ -298,6 +302,61 @@ def peek_upstream_commit(
         sha = line.split("\t", 1)[0].strip()
         if _SHA1.match(sha):
             return sha
+    return None
+
+
+def _held_commit(pkgbuild_dir: Path, clone: str, fragment: str | None) -> str | None:
+    """The commit makepkg would check out of its existing mirror of *clone*
+    under ``--holdver``, which skips the fetch. None without a mirror."""
+    from sysforge.primitives.pacman import get_srcdest
+    kind, _, value = (fragment or "").partition("=")
+    value = value.partition("?")[0]
+    ref = {"branch": f"refs/heads/{value}", "tag": f"refs/tags/{value}^{{commit}}",
+           "commit": value}.get(kind, "HEAD")
+    for parent in (get_srcdest(), pkgbuild_dir):
+        mirror = parent / clone if parent else None
+        if mirror is not None and mirror.is_dir():
+            r = run.probe(["git", "-C", str(mirror), "rev-parse", "--verify", "-q", ref])
+            sha = r.stdout.strip()
+            return sha if r.returncode == 0 and _SHA1.match(sha) else None
+    return None
+
+
+def why_source_can_move(pkgbuild_dir: Path, built_commit: str | None) -> str | None:
+    """Why building this PKGBUILD again with ``--holdver`` could compile code
+    other than last time's, or None when it can't (4.2.0-F5).
+
+    A checksum pins a file, and a full commit hash a git source. Any other git
+    source has to sit in makepkg's mirror at *built_commit*, the upstream
+    commit last built. What can't be told counts as able to move.
+    """
+    try:
+        globals_ = parse_pkgbuild(Path(pkgbuild_dir) / "PKGBUILD").get("globals", {})
+    except Exception as e:  # noqa: BLE001 - unparsable: nothing can be promised
+        return f"its PKGBUILD could not be read ({e})"
+    sources = globals_.get("source") or []
+    sources = [sources] if isinstance(sources, str) else list(sources)
+    sums = [v for k, v in globals_.items()
+            if k in _CHECKSUM_ARRAYS and isinstance(v, list) and len(v) == len(sources)]
+    for i, raw in enumerate(sources):
+        url = raw.partition("::")[2] or raw
+        scheme = url.partition("://")[0] if "://" in url else ""
+        if not scheme:
+            if url.startswith("$"):
+                return f"its source {raw} could not be resolved"
+            continue  # a file beside the PKGBUILD, reviewed with it
+        if scheme == "git" or scheme.startswith("git+"):
+            if re.fullmatch(r"commit=[0-9a-f]{40}", url.partition("#")[2].partition("?")[0]):
+                continue
+            single = _single_git_source(globals_)
+            held = _held_commit(Path(pkgbuild_dir), single[0], single[2]) if single else None
+            if built_commit is None or held != built_commit:
+                return "the upstream commit it was last built from is not the one on disk"
+        elif scheme.split("+")[0] in ("svn", "hg", "bzr", "fossil"):
+            return f"its {scheme.split('+')[0]} source has no recorded commit"
+        elif (not url.endswith((".sig", ".asc", ".sign"))
+              and all(s[i] == "SKIP" for s in sums)):
+            return f"its source {url.rsplit('/', 1)[-1]} has no checksum"
     return None
 
 

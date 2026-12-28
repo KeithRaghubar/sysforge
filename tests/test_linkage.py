@@ -209,6 +209,27 @@ def test_shipped_linkage_hook_runs_after_every_transaction():
     assert "AbortOnFail" not in text
 
 
+def test_a_built_archive_is_checked_as_if_installed(tmp_path, monkeypatch):
+    """4.2.0-F5: against the system's libraries and its own."""
+    monkeypatch.setattr(pacman, "get_all_package_files", lambda: {"app": ["usr/bin/app"]})
+    monkeypatch.setattr(pacman, "read_pkgname_from_file", lambda p: "app")
+    root = tmp_path / "pkg"
+    write_elf(root / "usr/bin/app", needed=["libown-sf.so.1"])
+    write_elf(root / "opt/app/libown-sf.so.1", executable=False)
+
+    def pack() -> Path:
+        archive = tmp_path / "app-1-1-any.pkg.tar"
+        subprocess.run(["bsdtar", "-cf", str(archive), "-C", str(root), "."], check=True)
+        return archive
+    assert linkage.broken_archives([pack()]) == {}
+    write_elf(root / "usr/bin/app", needed=["libgone-sf.so.1"])
+    [finding] = linkage.broken_archives([pack()])["app"]
+    assert finding.soname == "libgone-sf.so.1"
+    bad = tmp_path / "bad.pkg.tar"
+    bad.write_text("x")
+    assert "app" in linkage.broken_archives([bad])
+
+
 # --- update's promotion -------------------------------------------------------
 
 @pytest.fixture(autouse=True)

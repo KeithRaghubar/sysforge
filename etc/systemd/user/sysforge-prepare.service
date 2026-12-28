@@ -1,0 +1,15 @@
+# Started by sysforge.notify when [repair] notify = "prepare". A command that
+# builds stops it first, so the two never share a build directory. Exit 1 means
+# that something could not be prepared; the notification says why.
+[Unit]
+Description=Build the repair of a broken package in the background
+Documentation=man:sysforge(1)
+
+[Service]
+Type=oneshot
+ExecStart=-/usr/lib/sysforge/notify-helper.sh prepare
+ExecStartPost=/usr/lib/sysforge/notify-helper.sh notify --prepared
+TimeoutStartSec=infinity
+Nice=19
+CPUSchedulingPolicy=idle
+IOSchedulingClass=idle

@@ -1,0 +1,14 @@
+# Watches the file the linkage hook writes after a pacman transaction breaks a
+# package. Turn it off with `notify = "off"` under [repair] in
+# /etc/sysforge/sysforge.toml, or `systemctl --user mask sysforge-notify.path
+# sysforge-notify-login.service`.
+[Unit]
+Description=Watch for packages an upgrade broke
+Documentation=man:sysforge(1)
+ConditionUser=!@system
+
+[Path]
+PathModified=/var/lib/sysforge/sentinels/linkage
+
+[Install]
+WantedBy=default.target

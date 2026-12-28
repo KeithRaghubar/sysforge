@@ -408,7 +408,7 @@ _sysforge_graphics() {
 _sysforge_repair() {
     _sysforge_flag_arg && return
     if [[ $cur == -* ]]; then
-        COMPREPLY=( $(compgen -W "--yes --dry-run --no-update --review --no-review --state-dir --log-dir" -- "$cur") )
+        COMPREPLY=( $(compgen -W "--yes --dry-run --prepare --no-update --review --no-review --state-dir --log-dir" -- "$cur") )
     else
         COMPREPLY=( $(compgen -W "$(pacman -Qq 2>/dev/null)" -- "$cur") )
     fi

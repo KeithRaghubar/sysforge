@@ -44,6 +44,7 @@ from pathlib import Path
 from sysforge import log
 from sysforge.primitives import build_sandbox
 from sysforge.primitives import interrupt
+from sysforge.primitives import prepared_repairs
 from sysforge.primitives import sudo_session
 from sysforge.primitives.build_state import BuildState
 from sysforge.primitives.linkage import rebuild_command
@@ -1175,6 +1176,7 @@ def build_and_install(
     pgo_mode: str | None = None,
     timer: PhaseTimer | None = None,
     mesa_smoke: bool = True,
+    install: bool = True,
 ) -> BuildOutcome:
     """Resolve deps, build every target, then bulk-install — the shared core.
 
@@ -1215,6 +1217,12 @@ def build_and_install(
     ``mesa_smoke`` runs the post-install mesa smoke check after the bulk
     install (3.2.0-F10); ``update`` passes ``False`` and runs it once after its
     system upgrade.
+
+    ``install=False`` (``repair --prepare``, 4.2.0-F5) needs no root: it takes
+    no snapshot, installs no dependency (the caller checks they are there) and
+    no result. ``outcome.built_pkg_files`` is then what was built, and
+    build_state keeps describing the installed version. Pass one target: a
+    dependency between two would need the first installed.
     """
     # A stale caller with an unknown mode (the removed "auto") must fail
     # loudly: anything else would silently run with the gate off.
@@ -1230,6 +1238,8 @@ def build_and_install(
     outcome.phase_records = timer.records
     if not targets:
         return outcome
+    if install:
+        prepared_repairs.stop_background_build()
 
     # Imported here (not at module top) so tests patching
     # ``sysforge.build.makepkg_wrapper.run`` are observed.
@@ -1284,7 +1294,8 @@ def build_and_install(
     # Pre-build: optional snapshot + learned time estimate (1.2.0-F21).
     from sysforge.primitives import snapshot as _snapshot
     from sysforge.primitives import build_estimate as _estimate
-    _snapshot.ensure_pre_build_snapshot(config, interactive=interactive)
+    if install:
+        _snapshot.ensure_pre_build_snapshot(config, interactive=interactive)
     _target_names = [pn for t in targets for pn in (getattr(t, "pkgnames", None) or [])]
     if review_active:
         _bs_est = bs_review  # reuse the review-gate reader
@@ -1327,12 +1338,13 @@ def build_and_install(
     building_names = {t.pkgbase for t in targets}
     # First sudo use is the dependency prep below; take credentials now so
     # nothing in the rest of the build prompts mid-output (3.4.0-F1).
-    _keep_credentials_for_the_build()
+    if install:
+        _keep_credentials_for_the_build()
     _ui_progress.phase("resolving dependencies")
     dep_refused: dict[str, str] = {}
     dep_failed: dict[str, str] = {}
     with timer.phase("dep prep", aside=build_sandbox.take_upkeep):
-        proceed = prepare_deps(
+        proceed = not install or prepare_deps(
             pkgbuild_paths,
             config,
             building_names=building_names,
@@ -1618,6 +1630,12 @@ def build_and_install(
     # just-in-time path already installed (re-running pacman -U on those
     # would only re-trigger hooks). ``install_failed`` accumulates across
     # both paths.
+    if not install:
+        _revert_uninstalled_state(state_dir, outcome.built_pkg_files, {
+            n: prior_state[n] for t in targets if getattr(t, "adopt", True)
+            for n in t.pkgnames if prior_state and n in prior_state})
+        _ui_progress.phase(None)
+        return outcome
     remaining = [f for f in outcome.built_pkg_files if f not in jit_handled]
     if remaining:
         _ui_progress.phase("installing built packages")

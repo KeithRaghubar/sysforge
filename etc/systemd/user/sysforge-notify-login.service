@@ -1,0 +1,12 @@
+[Unit]
+Description=Notify about packages that are still broken at login
+Documentation=man:sysforge(1)
+ConditionUser=!@system
+
+[Service]
+Type=exec
+ExecStart=/usr/lib/sysforge/notify-helper.sh notify --login
+Nice=10
+
+[Install]
+WantedBy=default.target

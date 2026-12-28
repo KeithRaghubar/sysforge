@@ -16,6 +16,10 @@ run it. Every command it runs as root goes through `sudo` from one function in t
   `/var/lib/sysforge/sentinels/`, which the next `sysforge update` reads. The fifth names, in
   pacman's output and in a file there, any AUR or source-built package that needs a library that is gone.
   They change nothing else,
+- four systemd user units (`/usr/lib/systemd/user/sysforge-*`). They show a desktop notification when a
+  transaction breaks a package, and at login while it is still broken; with `notify = "prepare"` they
+  also build the repair, never install it. `notify = "off"` under `[repair]` in
+  `/etc/sysforge/sysforge.toml` turns them off,
 - the man page and shell completions.
 
 ## As your user, without sudo
