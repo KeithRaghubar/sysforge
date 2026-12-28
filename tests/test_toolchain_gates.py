@@ -132,7 +132,7 @@ def test_rebuild_consumers_build_failure_raises_with_manual_cmd(tmp_path, monkey
     _patch_rebuild(monkeypatch, out)
     state = PipelineState(tmp_path / "state")
     opts = make_options(state_dir=tmp_path)
-    with pytest.raises(RuntimeError, match="sysforge build mesa"):
+    with pytest.raises(RuntimeError, match="sysforge build mesa --rebuild -si"):
         rebuild_soname_consumers(["mesa"], {}, opts, state)
 
 def test_rebuild_consumers_all_unresolved_raises(tmp_path, monkeypatch):

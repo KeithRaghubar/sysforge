@@ -356,6 +356,7 @@ def render_axis(
           [SEV] check_id: message
               → remediation
           <clean_msg>                (no warning or error findings)
+          skipped: <reason>          (in its place when no check ran)
           [OK] check_id: detail      (each :class:`Pass` the roster holds)
         <label>: N check(s) ran, S skipped; W warning(s), E error(s).
     The last line is the axis verdict (4.1.0-F1); it drops the check counts
@@ -412,7 +413,12 @@ def render_axis(
             _emit(f, "  ")
 
     if not problems:
-        logger.ui(f"  {clean_msg}")
+        if roster is not None and roster.skipped and not roster.ran:
+            # Nothing was checked, so the axis can't call itself clean.
+            for reason in dict.fromkeys(r for _, r in roster.skipped):
+                logger.ui(f"  skipped: {reason}")
+        else:
+            logger.ui(f"  {clean_msg}")
     if roster is not None:
         for check_id, detail in roster.passed:
             logger.ui(f"  [{log.green('OK')}] {check_id}: {detail}")

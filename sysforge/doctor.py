@@ -38,6 +38,7 @@ from sysforge import log
 from sysforge.primitives import diagnostics as diag
 from sysforge.primitives import graphics_stack
 from sysforge.primitives import json_out
+from sysforge.primitives import linkage
 from sysforge.primitives import pacman
 from sysforge.primitives import pkgfiles_probe
 from sysforge.primitives import restart_probe
@@ -301,6 +302,7 @@ def _collect_suggestions(pkgname: str,
                          cache: dict[tuple[str, bool, bool], list[str]] | None = None,
                          installed_names: set[str] | None = None,
                          foreign: set[str] | None = None,
+                         rebuildable: set[str] | None = None,
                          ) -> dict[str, tuple[str, list[str]]]:
     """
     For each lookup-able issue, reverse-lookup candidate packages via
@@ -314,6 +316,10 @@ def _collect_suggestions(pkgname: str,
         — enumerate the NEEDED sonames of <file> and suggest whichever
         packages own them; those are the likely ABI-drift culprits and
         the fix is upgrade or rebuild, not reinstall.
+
+    A package in *rebuildable* (``linkage.scope_packages``) that needs a
+    library no package has any more, or a symbol its library dropped, is its
+    own ``rebuild`` candidate.
 
     For ``install`` kind, the ``installed_names`` filter (if provided) is
     applied at the `suggest_for_soname` layer so the returned candidate
@@ -364,7 +370,7 @@ def _collect_suggestions(pkgname: str,
         m = _ABI_NEEDED_ISSUE_RE.search(issue)
         if m:
             cands = _lookup(m.group(1), filter_installed=True)
-            if not cands and foreign is not None and pkgname in foreign:
+            if not cands and rebuildable and pkgname in rebuildable:
                 # No package carries the soname any more (a repo bump moved
                 # it on): the fix is rebuilding this local build against the
                 # library that replaced it (4.1.0-B5).
@@ -374,6 +380,11 @@ def _collect_suggestions(pkgname: str,
             continue
         m = _ABI_UNDEF_ISSUE_RE.match(issue)
         if not m:
+            continue
+        if rebuildable and pkgname in rebuildable:
+            # The package was built against a library that has since dropped the
+            # symbol: rebuilding it, not the library, is the fix (4.2.0-B4).
+            out[issue] = (SUGGEST_KIND_REBUILD, [pkgname])
             continue
         path = by_name.get(m.group("soname"))
         if path is None:
@@ -511,6 +522,8 @@ class AbiWalk:
         # re-shell out to pacman to rebuild it.
         self.installed: dict[str, str] = {}
         self.foreign: set[str] = set()
+        # What sysforge can rebuild: the linkage hook's scope.
+        self.rebuildable: set[str] = set()
         # --suggest classification, accumulated across the whole walk. These are
         # the structured candidates ``--apply`` consumes; they deliberately do
         # not ride inside ``Finding`` (which carries no payload) — see the
@@ -542,6 +555,7 @@ class AbiWalk:
         foreign = set(pacman.get_foreign_packages().keys())
         self.installed = installed
         self.foreign = foreign
+        self.rebuildable = foreign | pacman.get_group_members(pacman.IGNORE_GROUP)
         roots = self._roots(installed, foreign)
         for r in roots:
             if r not in installed:
@@ -554,7 +568,7 @@ class AbiWalk:
         tracked_names: set[str] | None = None
         try:
             from sysforge.primitives.build_state import BuildState
-            from sysforge.pipeline.state import resolve_state_dir
+            from sysforge.primitives.paths import resolve_state_dir
             state_dir, _ = resolve_state_dir(getattr(self.args, "state_dir", None))
             tracked_names = set(BuildState(state_dir).all_packages())
         except Exception:
@@ -603,7 +617,8 @@ class AbiWalk:
                 _collect_suggestions(pkgname, dep_issues, abi_issues, so_paths,
                                      cache=suggest_cache,
                                      installed_names=installed_name_set,
-                                     foreign=foreign)
+                                     foreign=foreign,
+                                     rebuildable=self.rebuildable)
                 if suggest else None
             )
             if suggestions:
@@ -618,10 +633,11 @@ class AbiWalk:
             # remediations across packages (ruff B023).
             def _remediation(issue: str, _sugg=suggestions, _pkg=pkgname) -> str:
                 if not _sugg or issue not in _sugg:
-                    if (_ABI_NEEDED_ISSUE_RE.search(issue)
-                            and (_pkg in foreign or _pkg in (tracked_names or ()))):
+                    if _pkg in self.rebuildable and (
+                            _ABI_NEEDED_ISSUE_RE.search(issue)
+                            or _ABI_UNDEF_ISSUE_RE.match(issue)):
                         return (f"rebuild {_pkg} against the current libraries: "
-                                f"`sysforge build {_pkg}`")
+                                f"`{linkage.rebuild_command([_pkg])}`")
                     return ""
                 kind, cands = _sugg[issue]
                 return _suggestion_remediation(kind, cands)
@@ -801,11 +817,29 @@ def _collect_rust_findings(config, args) -> diag.AxisResult:
     from sysforge.primitives import rust_probe
     packages = getattr(args, "packages", None) if args is not None else None
     derived = getattr(args, "derived_targets", None) if args is not None else None
+    if (args is not None and not (packages or derived or getattr(args, "rust", False))
+            and _nothing_built_here(args)):
+        return diag.AxisResult([], diag.Roster(skipped=[(
+            "active_toolchain", "sysforge has built no package here; "
+            "`sysforge doctor system --rust` checks it anyway")]))
     return rust_probe.collect_rust_result(config, packages=packages,
                                           derived=derived or ())
 
 
-def _collect_cache_findings(config) -> diag.AxisResult:
+def _nothing_built_here(args) -> bool:
+    """True when sysforge has built no installed package, so advice about
+    building is noise (4.2.0-B12). False when its records can't be read."""
+    from sysforge.primitives.build_state import BUILD_MODE_PACMAN, BuildState
+    from sysforge.primitives.paths import resolve_state_dir
+    try:
+        state_dir, _ = resolve_state_dir(getattr(args, "state_dir", None), provision=False)
+        entries = BuildState(state_dir).all_packages().values()
+    except Exception:  # noqa: BLE001 — unreadable: check anyway
+        return False
+    return all(e.get("build_mode") == BUILD_MODE_PACMAN for e in entries)
+
+
+def _collect_cache_findings(config, args=None) -> diag.AxisResult:
     """Compile-cache *readiness* before a build relies on it (2.2.0-F1) — the
     point-in-time analog of ``--cache-report``'s per-build effectiveness. Reuses
     ``cache_probe.check_cache_readiness`` (the one home for cache knowledge); no
@@ -815,8 +849,16 @@ def _collect_cache_findings(config) -> diag.AxisResult:
     single INFO (matches the boot axis's "missing-but-optional = INFO"); a tool
     that is installed but misconfigured (unwritable dir / unset-or-zero size cap)
     is a WARN carrying its remediation. A ready tool contributes to the axis's
-    clean message — no finding."""
+    clean message — no finding.
+
+    Skipped on a system where sysforge has built nothing, unless the user named
+    the axis with ``--cache``."""
     from sysforge.primitives import cache_probe
+
+    if args is not None and not getattr(args, "cache", False) and _nothing_built_here(args):
+        return diag.AxisResult([], diag.Roster(skipped=[(
+            "compile_cache", "sysforge has built no package here; "
+            "`sysforge doctor system --cache` checks it anyway")]))
 
     rows = cache_probe.check_cache_readiness()
     # Each tool's readiness is always determinable (absent is an answer).
@@ -1044,12 +1086,10 @@ def _boot_entry_audit_findings() -> list[diag.Finding] | diag.Skip:
     that id (brick-class) per kernel above. Best-effort: any read failure is
     simply no findings.
     """
-    from sysforge.pipeline.stages.kernel import config as kconfig
-    from sysforge.primitives import boot_entries
+    from sysforge.primitives import boot_entries, bootloader
 
     with contextlib.suppress(Exception):
-        kc = kconfig.load()
-        if kc is None or kconfig.resolve_bootloader(kc, None) != "systemd-boot":
+        if bootloader.configured() != "systemd-boot":
             return diag.Skip("sysforge-managed entries are systemd-boot only")
         ents = boot_entries.load_entries(boot_entries.entries_dir())
         return [
@@ -1208,7 +1248,7 @@ def _system_axes(config, args=None) -> dict[str, diag.Axis]:
                        "uninstalled pin")),
         "cache": diag.Axis(
             "cache", "compile-cache readiness",
-            lambda: _collect_cache_findings(config),
+            lambda: _collect_cache_findings(config, args),
             clean_msg="compile cache(s) ready (writable dir, size cap set)"),
         "hardware": diag.Axis(
             "hardware", "hardware checks",
@@ -1542,7 +1582,7 @@ def cmd_doctor_pkg(args):
         _require_completed_walk(walk)
         rc = _apply_rebuilds(args, walk.rebuild_candidates,
                              walk.install_candidates,
-                             walk.foreign, walk.installed)
+                             walk.rebuildable, walk.installed)
         # When apply runs, its return code dominates so a successful rebuild
         # produces exit 0 even if doctor found issues.
         return rc
@@ -1554,7 +1594,7 @@ def cmd_doctor_pkg(args):
 
 def _apply_rebuilds(
     args, rebuild_candidates: list[str], install_candidates: list[str],
-    foreign: set[str], installed: dict[str, str],
+    rebuildable: set[str], installed: dict[str, str],
 ) -> int:
     """Hand REBUILD-classified candidates to ``sysforge update``.
 
@@ -1572,7 +1612,7 @@ def _apply_rebuilds(
         if bare not in installed:
             # Defensive: REBUILD by definition implies installed; skip stragglers.
             continue
-        if bare in foreign:
+        if bare in rebuildable:
             eligible.append(bare)
         else:
             pacman_only.append(bare)

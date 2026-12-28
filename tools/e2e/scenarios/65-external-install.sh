@@ -52,3 +52,17 @@ out=$(sysforge update -v --yes --no-sysupgrade </dev/null 2>&1) || fail "update 
 if grep -q -F "$reminder" <<<"$out"; then
     fail "the toolchain reminder showed again"
 fi
+
+
+step "an AUR package another tool rebuilds at the same version is given up too"
+# No repo carries e2e-sflib, as none carries an AUR package (4.2.0-B5).
+lib=$(stage_pkg e2e-sflib)
+sysforge build "$lib" -si </dev/null
+[[ $(state_get e2e-sflib build_mode) == source_built ]] || fail "e2e-sflib's record is not source_built"
+sysforge update --yes --no-sysupgrade </dev/null
+[[ $(state_get e2e-sflib build_mode) == source_built ]] || fail "update gave up sysforge's own e2e-sflib"
+sleep 2
+(cd "$lib" && makepkg -f --noconfirm </dev/null)
+sudo pacman -U --noconfirm "$lib"/e2e-sflib-1.0-1-*.pkg.tar.*
+sysforge update --yes --no-sysupgrade </dev/null
+[[ $(state_get e2e-sflib build_mode) == pacman ]] || fail "update kept the replaced e2e-sflib as its own build"

@@ -54,7 +54,7 @@ import subprocess
 from pathlib import Path
 
 from sysforge import log
-from sysforge.primitives.aur_resolve import dep_name
+from sysforge.primitives.dep_spec import dep_name
 from sysforge.primitives.makepkg_flags import INSTALL_FLAGS, SYNC_FLAGS
 from sysforge.primitives.privilege import ensure_credentials, privileged_argv
 from sysforge.primitives.pty_runner import strip_ansi

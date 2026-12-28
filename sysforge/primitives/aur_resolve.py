@@ -25,6 +25,11 @@ from pathlib import Path
 from sysforge import log
 from sysforge.primitives.aur import aur_info, repo_packages
 from sysforge.primitives.config import find_pkgbuild
+from sysforge.primitives.dep_spec import (  # noqa: F401 (dep_name: re-export)
+    dep_name,
+    looks_unresolved as _looks_unresolved,
+    strip_version as _strip_version,
+)
 from sysforge.primitives.pkgbuild_meta import parse_pkgbuild
 from sysforge.primitives import run
 
@@ -32,9 +37,6 @@ from sysforge.primitives import run
 # graph* (build order), a different operation from the `resolve` verb's
 # profile/rule debugging — they share the word, not the concern.
 _log = log.get_logger("AUR_RESOLVE")
-
-# Version constraint operators, longest first so >= matches before >
-_VERSION_OPS = (">=", "<=", "!=", "=", ">", "<")
 
 
 # ---------------------------------------------------------------------------
@@ -55,42 +57,10 @@ class ResolvedDep:
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _strip_version(dep: str) -> str:
-    """Strip version constraints: 'cmake>=3.16' -> 'cmake'."""
-    for op in _VERSION_OPS:
-        idx = dep.find(op)
-        if idx != -1:
-            return dep[:idx]
-    return dep
-
-
 def _is_soname(dep: str) -> bool:
     """True if dep looks like a soname (e.g. libfoo.so, libfoo.so=2)."""
     name = _strip_version(dep)
     return ".so" in name
-
-
-def _looks_unresolved(dep: str) -> bool:
-    """True if a dep token still carries un-evaluated shell syntax.
-
-    The static parser resolves brace, array, and scalar expansions, but
-    constructs it cannot evaluate (command substitution, conditionals, unknown
-    variables) leave a residual token such as ``${_pydeps[@]/#/python-}`` or
-    ``$(uname -m)``.  These are not real package names: they must never reach
-    ``pacman``/AUR queries, and their presence signals that discovery should
-    fall back to authoritative AUR RPC metadata.
-    """
-    return any(c in dep for c in "${}`(")
-
-
-def dep_name(spec: str) -> str | None:
-    """The package *spec* names, or None when the name itself is unresolved.
-
-    A version the static parser cannot evaluate does not hide the name:
-    Arch's llvm needs ``llvm-pgo-data>=${pkgver%%.*}`` (4.0.1-B25).
-    """
-    name = _strip_version(spec)
-    return None if not name or _looks_unresolved(name) else name
 
 
 def _deps_need_rpc_rescue(depends: list[str], makedepends: list[str]) -> bool:

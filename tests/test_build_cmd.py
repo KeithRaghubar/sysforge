@@ -19,7 +19,7 @@ from cli_args import cli_args
 
 import sysforge.build_cmd as build_cmd
 import sysforge.build_core as build_core
-import sysforge.pipeline.state as pipeline_state
+from sysforge.primitives import paths, pipeline_state
 from sysforge.build_cmd import BuildVerb, _print_build_summary
 from sysforge.build_core import BuildOutcome, BuildTarget
 from sysforge.verbs import PreCheckResult
@@ -46,7 +46,7 @@ def _run_build(monkeypatch, tmp_path, pkgname, *, is_repo, force=True,
         captured["targets"] = targets
         return BuildOutcome()
     monkeypatch.setattr(build_core, "build_and_install", _fake_build_and_install)
-    monkeypatch.setattr(pipeline_state, "resolve_state_dir",
+    monkeypatch.setattr(paths, "resolve_state_dir",
                         lambda d: (tmp_path, None))
     monkeypatch.setattr(pipeline_state, "get_toolchain_variant", lambda st: "system")
     monkeypatch.setattr(pipeline_state, "get_toolchain_fingerprint", lambda st: None)
@@ -86,7 +86,7 @@ def test_split_package_members_dedup_to_one_target(monkeypatch, tmp_path):
         captured["targets"] = targets
         return BuildOutcome()
     monkeypatch.setattr(build_core, "build_and_install", _fake_build_and_install)
-    monkeypatch.setattr(pipeline_state, "resolve_state_dir", lambda d: (tmp_path, None))
+    monkeypatch.setattr(paths, "resolve_state_dir", lambda d: (tmp_path, None))
     monkeypatch.setattr(pipeline_state, "get_toolchain_variant", lambda st: "system")
     monkeypatch.setattr(pipeline_state, "get_toolchain_fingerprint", lambda st: None)
     monkeypatch.setattr(pipeline_state, "PipelineState", lambda d: None)
@@ -158,7 +158,7 @@ def test_gate_refusal_beside_a_built_target_still_exits_1(monkeypatch, tmp_path)
         captured["targets"] = targets
         return BuildOutcome()
     monkeypatch.setattr(build_core, "build_and_install", _fake_build_and_install)
-    monkeypatch.setattr(pipeline_state, "resolve_state_dir", lambda d: (tmp_path, None))
+    monkeypatch.setattr(paths, "resolve_state_dir", lambda d: (tmp_path, None))
     monkeypatch.setattr(pipeline_state, "get_toolchain_variant", lambda st: "system")
     monkeypatch.setattr(pipeline_state, "get_toolchain_fingerprint", lambda st: None)
     monkeypatch.setattr(pipeline_state, "PipelineState", lambda d: None)
@@ -289,7 +289,7 @@ def _run_build_capture_kwargs(monkeypatch, tmp_path, pkgname, *, force,
         captured.update(kwargs)
         return BuildOutcome()
     monkeypatch.setattr(build_core, "build_and_install", _fake_build_and_install)
-    monkeypatch.setattr(pipeline_state, "resolve_state_dir",
+    monkeypatch.setattr(paths, "resolve_state_dir",
                         lambda d: (tmp_path, None))
     monkeypatch.setattr(pipeline_state, "get_toolchain_variant", lambda st: "system")
     monkeypatch.setattr(pipeline_state, "get_toolchain_fingerprint", lambda st: None)

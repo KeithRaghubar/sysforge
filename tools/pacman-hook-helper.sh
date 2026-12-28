@@ -11,7 +11,8 @@
 # Hooks run as root mid-pacman-transaction. Three correctness rules:
 #   (1) never fail — exit 0 even on permission/IO errors so we cannot
 #       break a pacman transaction;
-#   (2) be fast — total work is one mkdir + one append. `linkage` is the one
+#   (2) be fast — total work is one mkdir + one append (and, rarely, a
+#       rewrite of a file past 64 KiB). `linkage` is the one
 #       kind that does real work first: it runs sysforge's scan of the
 #       packages it can rebuild (sysforge/primitives/linkage.py), whose report
 #       goes to stderr for pacman to show and whose broken package names, on
@@ -85,8 +86,8 @@ if [ -e "$kind" ] || [ -L "$kind" ]; then
 fi
 
 # Append rather than overwrite so the consumer can see all events between
-# two `sysforge update` runs. The consumer unlinks after reading, so the
-# file does not grow without bound.
+# two `sysforge update` runs. The consumer unlinks after reading; compact()
+# below bounds the file on a system where `update` never runs.
 {
     printf '%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     if [ -n "$payload" ]; then
@@ -97,5 +98,29 @@ fi
     printf '\n'
 } | dd of="./$kind" oflag=append,nofollow,nonblock conv=notrunc status=none \
     2>/dev/null || exit 0
+
+# Past 64 KiB, rewrite the file with each package name once, under its latest
+# timestamp: that is all install_reconcile reads from it (4.2.0-B8), so the
+# size is bounded by the number of package names, not of transactions. The
+# directory is group-writable, so no file in it is ever reopened by name: the
+# new text is held in memory, the old file is unlinked, and conv=excl (O_EXCL)
+# refuses to open anything planted in its place, a link included.
+compact() {
+    text=$(dd if="./$kind" iflag=nofollow,nonblock status=none 2>/dev/null | awk '
+        /^[0-9-]+T[0-9:]+Z$/ { stamp = $0; next }
+        NF && (stamp "") >= (seen[$0] "") { seen[$0] = stamp }
+        END {
+            block[stamp] = ""
+            for (name in seen) block[seen[name]] = block[seen[name]] name "\n"
+            for (s in block) printf "%s\n%s\n", s, block[s]
+        }' 2>/dev/null)
+    [ -n "$text" ] || return 0
+    umask 022
+    rm -f "./$kind" 2>/dev/null || return 0
+    printf '%s\n\n' "$text" \
+        | dd of="./$kind" conv=excl oflag=nofollow status=none 2>/dev/null
+}
+size=$(stat -c %s "./$kind" 2>/dev/null) || size=0
+[ "$size" -gt 65536 ] && compact
 
 exit 0

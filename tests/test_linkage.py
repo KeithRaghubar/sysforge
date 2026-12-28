@@ -71,7 +71,10 @@ def test_report_names_each_file_and_the_rebuild_command():
                              message="m", soname="libdisplay-info.so.3")
     lines = linkage.format_report({"cosmic-comp-git": [f]})
     assert "  cosmic-comp-git: /usr/bin/cosmic-comp needs libdisplay-info.so.3" in lines
-    assert "sysforge build cosmic-comp-git" in lines[-2]
+    assert lines[-1].endswith("sysforge build cosmic-comp-git --rebuild -si")
+    # `update` is mentioned only for a package sysforge built itself.
+    lines = linkage.format_report({"cosmic-comp-git": [f]}, {"cosmic-comp-git", "mesa"})
+    assert "sysforge update" in lines[-1] and "mesa" not in lines[-1]
     assert linkage.format_report({}) == []
 
 
@@ -79,6 +82,7 @@ def test_hook_main_reports_on_stderr_and_lists_names_on_stdout(monkeypatch, caps
     f = abi_check.AbiFinding(so="/usr/bin/x", kind="missing_needed", message="m", soname="l.so.1")
     monkeypatch.setattr(linkage, "scope_packages", lambda: {"x-git"})
     monkeypatch.setattr(linkage, "broken_packages", lambda names: {"x-git": [f]})
+    monkeypatch.setattr(pacman, "get_group_members", lambda group: set())
     assert linkage.hook_main() == 0
     out, err = capsys.readouterr()
     assert out == "x-git\n"
@@ -263,7 +267,7 @@ def test_a_flagged_package_update_does_not_track_is_named_with_its_rebuild(
     update._promote_broken_linkage(run)
     assert run.results[0].action == "UP_TO_DATE"
     out, err = capsys.readouterr()
-    assert "sysforge build stray-aur" in out + err
+    assert "sysforge build stray-aur --rebuild -si" in out + err
 
 
 def test_no_sentinel_means_no_scan(tmp_path, monkeypatch):
@@ -296,4 +300,4 @@ def test_a_flagged_vcs_package_is_rebuilt_without_devel(tmp_path, monkeypatch, c
         assert r.pkgbuild_path == tmp_path / "PKGBUILD"
     else:
         assert r.action == "DEVEL"
-        assert "sysforge build cosmic-comp-git" in "".join(capsys.readouterr())
+        assert "sysforge build cosmic-comp-git --rebuild -si" in "".join(capsys.readouterr())

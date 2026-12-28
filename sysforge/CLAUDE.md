@@ -9,7 +9,7 @@ check-standards` (group `claude_md`) verifies they still resolve.
 - **Levels of use** (1 passive hooks, 2 repair and diagnose, 3 full suite): a lower level never
   depends on a higher one. `primitives/linkage.py`'s hook path reads no sysforge config or state;
   level 2 commands work before `setup`/`run reconfigure` and on packages sysforge didn't build. A new
-  feature names its level. §Philosophy "Levels of use".
+  feature names its level (`tests/test_use_levels.py`). §Philosophy "Levels of use".
 - **`tests/test_pipeline.py`** imports from both `primitives.config` and `…profile` — moving
   symbols across them breaks it; update the test in the same change.
 - **`primitives/` must not import from `pipeline/`, `ui/` or `build/`** (the orchestration layer

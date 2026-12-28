@@ -64,6 +64,10 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
+- **`4.2.0-DEV3` — a test fails when a lower level of use depends on a higher one.** **Before:** the rule was written down, and nothing checked it. **Now:** `tests/test_use_levels.py` gives each command its level and follows the imports of the repair and diagnose commands, those inside functions included. One that reaches `update` or a pipeline stage fails, as does a command with no level. The modules the linkage hook loads are a fixed list. The violations that existed are on a list that may only shrink.
+
+---
+
 - **`4.2.0-DOC1` — the README and drift guide show `doctor` finding a dropped symbol.** **Before:** no recording or diagram covered a library that loses a symbol while its version and soname stay the same, and the drift guide said the symbol check covers programs. **Now:** a recording shows a program failing after such a rebuild, `sysforge doctor pkg` naming the symbol, and a rebuild fixing it. A diagram in the drift guide and the shared libraries page shows why it happens. The guide says what is checked: the versioned symbols a package's shared libraries need. A program's own file is checked for missing libraries only. The guide also gives `sysforge build --rebuild` as the way to rebuild one package, since a plain `build` can reinstall the earlier package file.
 
 ## Fixed
@@ -80,4 +84,64 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
+- **`4.2.0-B3` — the rebuild command that the linkage hook, `doctor` and `update` print repairs the package.** **Before:** they
+  printed `sysforge build <pkg>`. The version hadn't changed, so `build` could take the package file of the
+  earlier build, and without `-si` it installs nothing: it exited 0 and the package stayed broken.
+  **Now:** every message prints `sysforge build <pkg> --rebuild -si`, from one function
+  (`linkage.rebuild_command`). `build` says so when it compiles nothing and uses an earlier file, and the
+  hook mentions the next `sysforge update` only for packages `sysforge` built. The end-to-end scenario
+  `66-linkage` runs the printed command.
+
+---
+
+- **`4.2.0-B4` — for a dropped symbol, `doctor pkg` tells you to rebuild the package that needs it.** **Before:** `--suggest`
+  and `--apply` offered the package that owns the library, and without `--suggest` the finding had no fix line.
+  **Now:** when the broken package is an AUR package or one `sysforge` built, that package is the rebuild
+  candidate, and the finding always carries its rebuild command. For a repo package the suggestions are
+  unchanged.
+
+---
+
+- **`4.2.0-B5` — an AUR package that another tool rebuilt at the same version is no longer recorded as a `sysforge` build.** **Before:** a
+  replaced package was given up only if a sync repo carried it, so `state list` still said `source_built` and
+  `update` compared flags the installed package wasn't built with. **Now:** the installed package's build date and
+  `sf-build` membership are compared with the recorded build, and `update` gives up one that `sysforge` didn't
+  build. The end-to-end scenario `65-external-install` covers it.
+
+---
+
+- **`4.2.0-B6` — the first-install notice is an offer, shown only by commands that use the setup.** **Before:** until
+  `run reconfigure` and `run hardware` had completed, every command (at `-v`) said to run them "before other
+  commands", also `doctor` and `extras`, which work without them. **Now:** only `update`, `build`
+  (without `--rebuild`), `run toolchain`, `run packages` and `run kernel` show it, worded as a way to tune builds
+  to the machine.
+
+---
+
+- **`4.2.0-B7` — `doctor` asks for `[multilib]` only when something installed uses 32-bit graphics.** **Before:** on any machine with an NVIDIA, AMD or Intel GPU, a disabled `[multilib]` was an error, so plain `sysforge doctor` and `sysforge graphics check` exited 1 on a healthy system with no 32-bit software. **Now:** the check applies only when a 32-bit OpenGL or Vulkan loader (`lib32-libglvnd`, `lib32-vulkan-icd-loader`) is installed, and is otherwise listed as skipped at `-vv`.
+
+---
+
+- **`4.2.0-B8` — the pacman hooks' notes stay small when `update` is never run.** **Before:** the files in
+  `/var/lib/sysforge/sentinels/` grew with every transaction, and only `update` clears them. **Now:** past
+  64 KiB the hook rewrites a file with each package name once, under its latest time, which is all
+  `update` reads from it.
+
+---
+
 - **`4.2.0-B9` — the package description and man page start with checking and repairing packages.** **Before:** `pacman -Si`, the AUR page and `sysforge --help` called sysforge an "AUR helper that catches library breakage after every update and diagnoses graphics stack issues", and sysforge(1) opened with compiler-flag profiles. **Now:** they say "Package health checker and AUR helper that finds and repairs what library updates break". sysforge(1) describes the three ways to use it: the check after each pacman transaction, the repair commands, which need no setup, and the full build suite.
+
+---
+
+- **`4.2.0-B10` — `doctor` and the repair commands read their settings without loading the pipeline.** **Before:** `doctor`'s boot check loaded every pipeline stage to learn the bootloader from `kernel.toml`, and `build`, `revert-to-stock` and `graphics` loaded the toolchain and kernel stages for the notice about a kept profile store, so a fault in a stage could break them. **Now:** those readers are in `primitives/`, and none of these commands loads a stage. An invalid value elsewhere in `kernel.toml` no longer makes `doctor` skip its boot-entry check.
+
+---
+
+- **`4.2.0-B11` — the linkage hook loads only the code it uses.** **Before:** the check that runs as root after every pacman transaction also loaded the AUR, git, network-policy and configuration code. **Now:** it loads 13 modules instead of 20, none of them from that code, so less can go wrong in it.
+
+---
+
+- **`4.2.0-B12` — `doctor` gives no build advice where `sysforge` has built nothing.** **Before:** bare `doctor` checked
+  the compile caches and the active Rust toolchain on such a system too, and suggested installing `ccache` or
+  `sccache`. **Now:** both checks are listed as skipped, with the reason and the command that runs them.
+  `doctor system --cache` and `--rust` still check.

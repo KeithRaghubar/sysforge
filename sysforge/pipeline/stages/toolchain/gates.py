@@ -19,7 +19,7 @@ half-installed LLVM is worse than no new LLVM.
 from pathlib import Path
 import subprocess
 
-from sysforge.primitives import toolchain_safety
+from sysforge.primitives import linkage, toolchain_safety
 from sysforge.primitives.stage_sentinel import Recovery, sentinel_scope
 from sysforge.primitives.toolchain_preflight import LLVM_LOCKSTEP_SUITE
 
@@ -296,7 +296,7 @@ def gate_soname_consumers(
     for name in impact.consumers:
         _log.warn(f"  - {name}")
 
-    manual_cmd = "sysforge build " + " ".join(impact.consumers)
+    manual_cmd = linkage.rebuild_command(impact.consumers)
 
     if options.dry_run:
         _log.ui(
@@ -373,7 +373,7 @@ def rebuild_soname_consumers(consumers: list[str], config, options, state) -> No
         get_toolchain_variant,
     )
 
-    manual_cmd = "sysforge build " + " ".join(consumers)
+    manual_cmd = linkage.rebuild_command(consumers)
     _log.ui(
         f"Rebuilding {len(consumers)} libLLVM consumer(s) against the new "
         f"soname: {', '.join(consumers)}"
@@ -583,7 +583,7 @@ def resolve_abi_consumers_to_rebuild(
     # CLI flag > toolchain.toml. The "prompt" default lives in ToolchainConfig
     # (3.2.0-F6), so there is no third fallback here to drift from it.
     mode = getattr(options, "rebuild_soname_consumers", None) or tcfg.rebuild_soname_consumers
-    manual_cmd = "sysforge build " + " ".join(consumers)
+    manual_cmd = linkage.rebuild_command(consumers)
     _log.warn(
         f"{len(consumers)} installed package(s) link libLLVM and must be "
         "rebuilt against the new libLLVM:"

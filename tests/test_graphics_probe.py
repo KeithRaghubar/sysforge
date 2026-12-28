@@ -206,23 +206,33 @@ def test_module_loaded_skipped_when_no_nvidia_vendor(monkeypatch):
 # multilib_enabled
 # ---------------------------------------------------------------------------
 
+_LIB32 = {"lib32-libglvnd": "1.7.0-1"}
+
+
 def test_multilib_enabled_clean(monkeypatch):
     _patch_read(monkeypatch, {"/etc/pacman.conf":
         "[options]\nArchitecture = auto\n\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n"})
-    assert gp._check_multilib_enabled(["nvidia"]) is None
+    assert gp._check_multilib_enabled(["nvidia"], _LIB32) is None
 
 
 def test_multilib_disabled_detected(monkeypatch):
     _patch_read(monkeypatch, {"/etc/pacman.conf":
         "[options]\nArchitecture = auto\n\n#[multilib]\n#Include = /etc/pacman.d/mirrorlist\n"})
-    f = gp._check_multilib_enabled(["nvidia"])
+    f = gp._check_multilib_enabled(["nvidia"], _LIB32)
     assert f is not None
     assert f.severity == gp.SEV_ERROR
 
 
 def test_multilib_skipped_without_gpu(monkeypatch):
     # headless — no 32-bit libs needed
-    _skip(gp._check_multilib_enabled([]), "no NVIDIA/AMD/Intel GPU detected")
+    _skip(gp._check_multilib_enabled([], _LIB32), "no NVIDIA/AMD/Intel GPU detected")
+
+
+def test_multilib_is_not_asked_for_without_32_bit_software(monkeypatch):
+    """4.2.0-B7: a fresh system with a GPU and no lib32 package is healthy."""
+    _patch_read(monkeypatch, {"/etc/pacman.conf": "[options]\n#[multilib]\n"})
+    _skip(gp._check_multilib_enabled(["nvidia"], {"mesa": "1", "lib32-glibc": "2"}),
+          "nothing installed needs 32-bit graphics drivers")
 
 
 # ---------------------------------------------------------------------------
@@ -478,7 +488,7 @@ def test_module_loaded_skip_when_lsmod_missing(monkeypatch):
 
 def test_multilib_skip_when_conf_unreadable(monkeypatch):
     _patch_read(monkeypatch, {})
-    _skip(gp._check_multilib_enabled(["amd"]), "/etc/pacman.conf unreadable")
+    _skip(gp._check_multilib_enabled(["amd"], _LIB32), "/etc/pacman.conf unreadable")
 
 
 def test_fbdev_skip_when_kernel_version_unreadable(monkeypatch):
@@ -487,7 +497,7 @@ def test_fbdev_skip_when_kernel_version_unreadable(monkeypatch):
 
 
 def test_orchestrator_roster_without_nvidia(monkeypatch):
-    monkeypatch.setattr(pacman_mod, "get_all_installed_packages", lambda: {})
+    monkeypatch.setattr(pacman_mod, "get_all_installed_packages", lambda: dict(_LIB32))
     monkeypatch.delenv("XDG_SESSION_TYPE", raising=False)
     monkeypatch.delenv("XDG_CURRENT_DESKTOP", raising=False)
     _patch_read(monkeypatch, {"/etc/pacman.conf": "[multilib]\n"})

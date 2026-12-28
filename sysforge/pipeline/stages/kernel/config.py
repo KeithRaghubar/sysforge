@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 import tomllib
 
+from sysforge.primitives import bootloader
 from sysforge.primitives.paths import KERNEL_PATH
 
 from sysforge.pipeline.stages.kernel import constants
@@ -103,17 +104,9 @@ def resolve_keep_hotplug_drivers(kernel_cfg, options):
 def resolve_bootloader(kernel_cfg, options):
     """Resolve bootloader: CLI override > kernel.toml > 'systemd-boot' default."""
     cli = getattr(options, "bootloader", None)
-    if cli and cli not in constants.VALID_BOOTLOADERS:
-        raise RuntimeError(
-            f"[KERNEL] invalid --bootloader value {cli!r}: "
-            f"must be one of {constants.VALID_BOOTLOADERS}"
-        )
-    cfg = kernel_cfg.bootloader
-    if cfg not in constants.VALID_BOOTLOADERS:
-        raise RuntimeError(
-            f"[KERNEL] invalid kernel.toml bootloader {cfg!r}: "
-            f"must be one of {constants.VALID_BOOTLOADERS}"
-        )
+    if cli:
+        bootloader.validate(cli, "--bootloader")
+    cfg = bootloader.validate(kernel_cfg.bootloader, "kernel.toml bootloader")
     return cli or cfg
 
 
@@ -348,7 +341,7 @@ class KernelConfig:
     boot_audit: bool = True
     require_fallback_kernel: bool = True
     min_boot_free_mb: int = 200
-    bootloader: str = "systemd-boot"
+    bootloader: str = bootloader.DEFAULT_BOOTLOADER
     boot_entries: str = "manage"
     boot_entries_prefix: str | None = None
 
@@ -389,7 +382,7 @@ class KernelConfig:
             boot_audit=bool(data.get("boot_audit", True)),
             require_fallback_kernel=bool(data.get("require_fallback_kernel", True)),
             min_boot_free_mb=int(data.get("min_boot_free_mb", 200)),
-            bootloader=str(data.get("bootloader", "systemd-boot")),
+            bootloader=str(data.get("bootloader", bootloader.DEFAULT_BOOTLOADER)),
             boot_entries=str(data.get("boot_entries", "manage")),
             boot_entries_prefix=data.get("boot_entries_prefix"),
             fdo_mode=_parse_fdo_mode(data.get("fdo")),

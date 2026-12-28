@@ -16,14 +16,15 @@ Both are strictly advisory: they print, never prompt, never block, never raise.
 
 A fresh ``pacman -S sysforge`` install drops an empty marker file at
 ``<state_dir>/.sysforge-init-notice`` from the PKGBUILD ``post_install``
-scriptlet. On *every* CLI invocation :func:`maybe_emit_init_notice` checks
+scriptlet. On every CLI invocation :func:`maybe_emit_init_notice` checks
 for it and:
 
   * if absent → does nothing (the steady state);
   * if present and the ``reconfigure``/``hardware`` bootstrap stages are not
-    both ``done`` → prints a one-time advisory naming the stages still to run
-    (the file persists, so the advice repeats until setup is complete or the
-    operator deletes the file to dismiss it);
+    both ``done`` → offers the stages still to run, if this command uses what
+    they set up (``Verb.uses_initial_setup``: a check or a repair doesn't,
+    4.2.0-B6). The file persists, so the offer repeats until setup is complete
+    or the operator deletes the file to dismiss it;
   * if present and both stages are ``done`` → silently removes the marker.
 
 State dir resolution matches :class:`StageSentinel` / :class:`PipelineState`:
@@ -44,7 +45,7 @@ _log = log.get_logger("INIT")
 
 FILENAME = ".sysforge-init-notice"
 
-# Bootstrap stages a fresh install must run before anything else is useful.
+# The stages that set sysforge up to build packages for this machine.
 _REQUIRED_STAGES = ("reconfigure", "hardware")
 
 # 3.1.0-F5: the two stages whose behaviour is decided almost entirely by their
@@ -92,12 +93,15 @@ def notice_path(state_dir: Path | str | None = None) -> Path:
     return _resolve_state_dir(state_dir) / FILENAME
 
 
-def maybe_emit_init_notice(state_dir: Path | str | None = None) -> str | None:
+def maybe_emit_init_notice(state_dir: Path | str | None = None, *,
+                           offer: bool = True) -> str | None:
     """Surface or retire the first-install notice. Best-effort; never raises.
 
+    *offer* is whether the running command uses what the stages set up.
+
     Returns one of:
-      ``None``     — no notice present (nothing to do);
-      ``"advised"``— notice present, bootstrap incomplete, advisory printed;
+      ``None``     — no notice present, or not one for this command;
+      ``"advised"``— notice present, bootstrap incomplete, offer printed;
       ``"cleared"``— notice present, bootstrap complete, marker removed.
     """
     try:
@@ -117,11 +121,10 @@ def maybe_emit_init_notice(state_dir: Path | str | None = None) -> str | None:
                 path.unlink()
             return "cleared"
 
-        cmds = " && ".join(f"sysforge run {s}" for s in pending)
-        _log.warn(
-            "Initial setup is incomplete. Run the bootstrap "
-            f"stage{'s' if len(pending) > 1 else ''} before other commands: {cmds}"
-        )
+        if not offer:
+            return None
+        cmds = " && ".join(f"sudo sysforge run {s}" for s in pending)
+        _log.warn(f"To tune builds to this machine, run: {cmds}")
         _log.warn(f"(or delete {path} to dismiss this notice)")
         return "advised"
     except Exception as e:  # pragma: no cover - defensive; never break a command

@@ -1875,7 +1875,7 @@ def _promote_broken_linkage(run: UpdateRun, *, final: bool = True) -> None:
     if unmanaged and final:
         _log.ui(f"{len(unmanaged)} package(s) this run does not rebuild need a library "
                 f"that is gone: {', '.join(unmanaged)}. Rebuild them: "
-                f"`sysforge build {' '.join(unmanaged)}`")
+                f"`{linkage.rebuild_command(unmanaged)}`")
 
 
 FORECAST_REASON = "needs a library the system upgrade replaces"
@@ -2395,6 +2395,9 @@ class UpdateVerb(Verb):
     inhibit = WHAT_SLEEP  # rebuilds can run for hours (4.0.0-F1)
     throttle_process = True  # every child inherits [build] (4.0.1-F1)
     requires_sentinel = True
+
+    def uses_initial_setup(self, args) -> bool:
+        return True
 
     @classmethod
     def run_log_name(cls) -> str | None:

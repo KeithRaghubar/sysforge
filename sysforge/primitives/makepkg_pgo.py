@@ -265,6 +265,34 @@ def _try_load_toml(path: Path) -> dict | None:
         return None
 
 
+def load_toolchain_cfg() -> dict | None:
+    """toolchain.toml, for the profile-store resolvers (None when absent)."""
+    from sysforge.primitives.paths import TOOLCHAIN_PATH
+
+    return _try_load_toml(TOOLCHAIN_PATH) if TOOLCHAIN_PATH.exists() else None
+
+
+def orphaned_profile_lines(names) -> list[str]:
+    """One notice per non-empty profile store left behind by a removal.
+
+    The store is deliberately kept (reverting for a bisect must not cost the
+    collected workload); this only makes the orphan visible (3.2.0-F11).
+    """
+    tcfg = load_toolchain_cfg()
+    root = resolve_profile_store_root(tcfg)
+    lines = []
+    for path in stores_for_package(tcfg, names):
+        try:
+            spec = path.relative_to(root).as_posix()
+        except ValueError:
+            spec = path.name
+        lines.append(
+            f"profile store kept: {path} (reclaim with "
+            f"`sysforge state profiles --delete {spec}`)"
+        )
+    return lines
+
+
 class PGOBuildSkipped(Exception):
     """
     Raised by run() when build_mode is pgo_llvm_toolchain but profdata is

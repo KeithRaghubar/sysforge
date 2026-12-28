@@ -46,6 +46,7 @@ from sysforge.primitives import build_sandbox
 from sysforge.primitives import interrupt
 from sysforge.primitives import sudo_session
 from sysforge.primitives.build_state import BuildState
+from sysforge.primitives.linkage import rebuild_command
 from sysforge.primitives.timing import PhaseRecord, PhaseTimer
 from sysforge.primitives.makepkg_artifacts import find_artifacts
 from sysforge.primitives.pacman import (
@@ -343,7 +344,7 @@ def _review_aur_deps(aur_deps, *, review, review_trusted, state_dir,
     if not buildable:
         return aur_deps
     if state_dir is None:
-        from sysforge.pipeline.state import resolve_state_dir
+        from sysforge.primitives.paths import resolve_state_dir
         state_dir, _ = resolve_state_dir(None)
     bs_deps = BuildState(state_dir)
     changed: list[str] = []
@@ -795,7 +796,7 @@ def _order_targets_by_intra_deps(targets) -> tuple[list, dict[str, set[str]]]:
     """
     from graphlib import CycleError, TopologicalSorter
 
-    from sysforge.primitives.aur_resolve import dep_name
+    from sysforge.primitives.dep_spec import dep_name
     from sysforge.primitives.pkgbuild_meta import parse_pkgbuild
 
     if len(targets) < 2:
@@ -1261,7 +1262,7 @@ def build_and_install(
     bs_review: BuildState | None = None
     if review_active:
         if state_dir is None:
-            from sysforge.pipeline.state import resolve_state_dir
+            from sysforge.primitives.paths import resolve_state_dir
             _review_state_dir, _ = resolve_state_dir(None)
         else:
             _review_state_dir = state_dir
@@ -1280,7 +1281,7 @@ def build_and_install(
     if review_active:
         _bs_est = bs_review  # reuse the review-gate reader
     else:
-        from sysforge.pipeline.state import resolve_state_dir
+        from sysforge.primitives.paths import resolve_state_dir
         _est_state_dir = state_dir or resolve_state_dir(None)[0]
         _bs_est = BuildState(_est_state_dir)
     _est_line = _estimate.format_estimate(_target_names, _bs_est)
@@ -1567,9 +1568,12 @@ def build_and_install(
                         _refuse_skewed_install(target, skew, state_dir, outcome)
                         continue
                     if existing:
-                        _log.info(
-                            f"{target.pkgbase}: package already built; "
-                            "installing existing artifact"
+                        # Said at default verbosity: exit 0 after compiling
+                        # nothing reads as a rebuild (4.2.0-B3).
+                        _log.ui(
+                            f"{target.pkgbase}: nothing compiled; using the package file "
+                            f"from an earlier build (`{rebuild_command([target.pkgbase])}` "
+                            "compiles it again)"
                         )
                         outcome.built_pkg_files.extend(existing)
                         built_files_by_pkgbase[target.pkgbase] = list(existing)
