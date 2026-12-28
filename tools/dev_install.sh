@@ -28,7 +28,16 @@ MAPPING=(
   "etc/pacman.d/hooks/sysforge-artifacts.hook|/usr/share/libalpm/hooks/sysforge-artifacts.hook"
   "etc/pacman.d/hooks/sysforge-linkage.hook|/usr/share/libalpm/hooks/sysforge-linkage.hook"
   "tools/pacman-hook-helper.sh|/usr/lib/sysforge/pacman-hook-helper.sh"
+  "etc/systemd/user/sysforge-notify.path|/usr/lib/systemd/user/sysforge-notify.path"
+  "etc/systemd/user/sysforge-notify.service|/usr/lib/systemd/user/sysforge-notify.service"
+  "etc/systemd/user/sysforge-notify-login.service|/usr/lib/systemd/user/sysforge-notify-login.service"
+  "etc/systemd/user/sysforge-prepare.service|/usr/lib/systemd/user/sysforge-prepare.service"
+  "tools/notify-helper.sh|/usr/lib/sysforge/notify-helper.sh"
 )
+
+# The units the PKGBUILD enables for every user, with the same symlinks.
+WANTS_DIR=/usr/lib/systemd/user/default.target.wants
+ENABLED_UNITS=(sysforge-notify.path sysforge-notify-login.service)
 
 # classify_existing SRC TGT: what to do with a real (non-symlink) file at TGT.
 # Prints one word: `owned` (a package owns it: never touched), `same` (no
@@ -115,12 +124,21 @@ do_install() {
   echo "-- editable venv entry point (uv pip install -e .) --"
   uv pip install -e "$REPO"
   for pair in "${MAPPING[@]}"; do link_one "${pair%%|*}" "${pair##*|}"; done
+  local unit
+  for unit in "${ENABLED_UNITS[@]}"; do
+    [[ -e "$WANTS_DIR/$unit" ]] && continue
+    echo "+ enable $unit for every user (from the next login)"
+    sudo install -d "$WANTS_DIR"
+    sudo ln -sfn "../$unit" "$WANTS_DIR/$unit"
+  done
   provision_runtime_dirs
   echo "== done =="
 }
 
 do_uninstall() {
   echo "== dev-uninstall from $REPO =="
+  local unit
+  for unit in "${ENABLED_UNITS[@]}"; do unlink_one - "$WANTS_DIR/$unit"; done
   for pair in "${MAPPING[@]}"; do unlink_one "${pair%%|*}" "${pair##*|}"; done
   echo "-- uv pip uninstall sysforge --"
   uv pip uninstall sysforge || true

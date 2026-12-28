@@ -290,6 +290,19 @@ rebuild_on_flag_drift = false
 #   build sysforge renamed still reverts on its own, after.
 transaction = "per-package"
 
+[repair]
+# What happens after a pacman transaction leaves a package without a library it
+# needs, besides the warning in pacman's own output. Needs a desktop with
+# notifications.
+#   "on"      — a notification names the packages and the command that repairs
+#               them, again at each login while they are still broken
+#   "prepare" — also build the repair in the background, at idle priority. Only
+#               the exact source you last accepted is built, nothing is
+#               installed until you run `sysforge repair`, and a package that
+#               can't be built that way gets the ordinary notification
+#   "off"     — no notification
+notify = "on"
+
 [doctor]
 # Thresholds for the read-only `sysforge doctor` health axes. Each check reads
 # its threshold here, falling back to the documented default when unset.

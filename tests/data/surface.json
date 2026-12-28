@@ -378,6 +378,7 @@
     "--log-dir": null,
     "--no-review": null,
     "--no-update": null,
+    "--prepare": null,
     "--review": null,
     "--state-dir": null,
     "--yes": null
@@ -760,6 +761,9 @@
     "pgo": [
      "allow",
      "skew_warn_ratio"
+    ],
+    "repair": [
+     "notify"
     ],
     "revert": [
      "transaction"

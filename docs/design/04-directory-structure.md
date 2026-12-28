@@ -59,6 +59,13 @@ joins a file onto the state dir that this section does not name.
     sysforge-artifacts.hook          # transaction record for the artifact-drift check
     sysforge-linkage.hook            # flags local builds left needing a removed library
 /usr/lib/sysforge/pacman-hook-helper.sh
+/usr/lib/sysforge/notify-helper.sh    # what the user units below run
+/usr/lib/systemd/user/               # the notification for broken packages, enabled for every user
+    sysforge-notify.path             # watches the linkage sentinel
+    sysforge-notify.service
+    sysforge-notify-login.service    # again at login while something is still broken
+    sysforge-prepare.service         # builds the repair in the background ([repair] notify = "prepare")
+    default.target.wants/            # symlinks enabling the path and the login unit
 /usr/lib/sysusers.d/sysforge.conf    # the sysforge group
 /usr/lib/tmpfiles.d/sysforge.conf    # the dirs below, root:sysforge 2775 (setgid)
 ~/.config/sysforge/                  # $XDG_CONFIG_HOME/sysforge
@@ -69,6 +76,8 @@ joins a file onto the state dir that this section does not name.
 ~/.local/share/sysforge/             # $XDG_DATA_HOME/sysforge
     artifacts/                       # managed-artifact content (authoritative, irreplaceable)
 ~/.local/state/sysforge/             # $XDG_STATE_HOME/sysforge: the state dir when /var/lib/sysforge is not writable
+    prepared-repairs.toml            # repairs built in the background, not yet installed
+    prepare.lock                     # held while one is being built
 /var/cache/sysforge/                 # regenerable profile stores ([profile_store] / SYSFORGE_PROFILE_STORE)
     llvm-pgo/                        # LLVM instrumentation-PGO profraw/profdata (pgo_store / SYSFORGE_PGO_STORE)
     pgo/ autofdo/ propeller/ bolt/   # per-method stores, <method>/<target>

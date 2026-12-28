@@ -225,3 +225,182 @@ def test_a_plain_build_s_failure_is_not_recorded(tmp_path):
         build_core._record_build_failure(
             tmp_path, build_core.BuildTarget("foo", ["foo"], Path("/x"), adopt=adopt), "boom")
         assert ("foo" in BuildState(tmp_path).all_failures()) is adopt
+
+
+# --- the background build (4.2.0-F5) -------------------------------------------
+
+@pytest.fixture
+def background(system, tmp_path, monkeypatch):
+    """``ours`` can be prepared: reviewed, unchanged, nothing missing. The
+    engine stub writes the package file it would build."""
+    from sysforge.primitives import build_sandbox, git_ops, pkgbuild_review, prepared_repairs
+    from sysforge.primitives import flag_drift, vcs_pkgver
+    system.broken = {"ours"}
+    system.head = "a" * 40
+    bs = BuildState(system.state)
+    bs.set_reviewed("ours", system.head)
+    bs.save()
+    monkeypatch.setattr(prepared_repairs.paths, "USER_STATE_DIR", tmp_path / "user")
+    monkeypatch.setattr(pkgbuild_review, "head_commit", lambda d: system.head)
+    monkeypatch.setattr(git_ops, "has_uncommitted_edits", lambda d: False)
+    monkeypatch.setattr(vcs_pkgver, "why_source_can_move", lambda d, sha: None)
+    monkeypatch.setattr(flag_drift, "current_sandboxed", lambda *a: False)
+    monkeypatch.setattr(build_sandbox, "get_policy",
+                        lambda: build_sandbox.SandboxPolicy(enabled=False))
+    monkeypatch.setattr(pacman, "filter_missing_deps", lambda deps: [])
+    monkeypatch.setattr(pacman, "read_pkgname_from_file", lambda p: "ours")
+    monkeypatch.setattr(pacman, "read_pkg_replaces_from_file", lambda p: set())
+    monkeypatch.setattr(linkage, "broken_archives", lambda files: {})
+    system.file = tmp_path / "ours-1-1-any.pkg.tar.zst"
+    system.engine = {}
+
+    def build(targets, **kwargs):
+        system.engine = kwargs
+        system.built.append(({t.pkgbase: t for t in targets}, kwargs))
+        system.file.write_text("built")
+        return BuildOutcome(built_pkgs=["ours"], built_pkg_files=[system.file])
+    monkeypatch.setattr(build_core, "build_and_install", build)
+    system.installed = []
+
+    def install(files, **kwargs):
+        system.installed += files
+        system.broken = set()
+        return files, {}
+    monkeypatch.setattr(build_core, "install_built", install)
+    return system
+
+
+def _run(system, *flags) -> int:
+    verb = RepairVerb()
+    args = cli_args("repair", *flags, "--state-dir", str(system.state))
+    pre = verb.pre_check(args)
+    assert not pre.blocker, pre.blocker
+    return verb.execute(args, pre).exit_code
+
+
+def test_prepare_builds_and_repair_installs_it(background, monkeypatch):
+    from sysforge.primitives import prepared_repairs
+    assert _run(background, "--prepare") == 0
+    assert background.installed == []
+    assert background.engine["install"] is False and background.engine["sync_source"] is False
+    assert background.engine["extra_flags"] == ["--holdver"]
+    assert _run(background, "--yes") == 0
+    assert background.installed == [background.file] and len(background.built) == 1
+    assert prepared_repairs.load() == {}
+
+
+def test_a_second_prepare_keeps_the_first_build(background):
+    _run(background, "--prepare")
+    assert _run(background, "--prepare") == 0 and len(background.built) == 1
+
+
+@pytest.mark.parametrize("spoil", ["file", "version", "unfit"])
+def test_a_prepared_build_that_no_longer_fits_is_built_again(background, monkeypatch, spoil):
+    _run(background, "--prepare")
+    if spoil == "file":
+        background.file.write_text("replaced")
+    elif spoil == "version":
+        monkeypatch.setattr(pacman, "get_all_installed_packages", lambda: {"ours": "2-1"})
+    else:
+        monkeypatch.setattr(linkage, "broken_archives", lambda files: {"ours": [_GONE]})
+    background.stay_broken = set()
+    _run(background, "--yes")
+    assert background.installed == [] and len(background.built) == 2
+
+
+def _not_prepared(system) -> str:
+    from sysforge.primitives import prepared_repairs
+    assert _run(system, "--prepare") == 1
+    assert system.installed == []
+    [prep] = prepared_repairs.load().values()
+    assert not prep.files
+    return prep.why_not
+
+
+def test_only_the_accepted_source_is_prepared(background, monkeypatch):
+    from sysforge.primitives import git_ops, vcs_pkgver
+    background.head = "b" * 40
+    assert "changed since you last reviewed" in _not_prepared(background)
+    background.head = "a" * 40
+    with monkeypatch.context() as m:
+        m.setattr(git_ops, "has_uncommitted_edits", lambda d: True)
+        assert "uncommitted edits" in _not_prepared(background)
+    monkeypatch.setattr(vcs_pkgver, "why_source_can_move", lambda d, sha: "it moved")
+    assert _not_prepared(background) == "it moved"
+    assert background.built == []
+
+
+def test_what_needs_root_is_not_prepared(background, monkeypatch):
+    from sysforge.primitives import flag_drift
+    with monkeypatch.context() as m:
+        m.setattr(pacman, "filter_missing_deps", lambda deps: ["cmake"])
+        assert "cmake" in _not_prepared(background)
+    monkeypatch.setattr(flag_drift, "current_sandboxed", lambda *a: True)
+    assert "sandbox" in _not_prepared(background)
+    assert background.built == []
+
+
+def test_a_package_never_reviewed_is_not_prepared(background):
+    background.broken = {"theirs"}
+    assert "not reviewed" in _not_prepared(background)
+
+
+def test_a_build_that_fails_or_goes_backwards_is_reported(background, monkeypatch):
+    monkeypatch.setattr(pacman, "get_all_installed_packages", lambda: {"ours": "3-1"})
+    assert "older than the installed 3-1" in _not_prepared(background)
+    monkeypatch.setattr(build_core, "build_and_install",
+                        lambda t, **k: BuildOutcome(failed_pkgs=["ours"]))
+    assert "no longer builds" in _not_prepared(background)
+
+
+def test_a_foreground_build_stops_the_background_one(tmp_path, monkeypatch):
+    import subprocess
+
+    from sysforge.primitives import build_lock, prepared_repairs
+    monkeypatch.setattr(prepared_repairs.paths, "USER_STATE_DIR", tmp_path)
+    stopped: list = []
+    monkeypatch.setattr(prepared_repairs.time, "sleep", lambda s: None)
+    prepared_repairs.stop_background_build()  # none running
+    with build_lock.build_lock(prepared_repairs.lock_path(), label="a", noun="b"):
+        monkeypatch.setattr(prepared_repairs.run, "probe", lambda argv, **k: (
+            stopped.append(argv), subprocess.CompletedProcess(argv, 0, "", ""))[1])
+        with pytest.raises(RuntimeError, match="still building"):
+            prepared_repairs.stop_background_build()
+    assert stopped == [["systemctl", "--user", "stop", prepared_repairs.UNIT]]
+
+
+@pytest.mark.parametrize("source,sums,why", [
+    ('"http://a/x.tgz"', "SKIP", "no checksum"),
+    ('"http://a/x.tgz"', "abc", None),
+    ('"x.patch"', "SKIP", None),
+    ('"http://a/x.tgz.sig"', "SKIP", None),
+    ('"git+https://a/b.git"', "SKIP", "upstream commit"),
+    (f'"git+https://a/b.git#commit={"a" * 40}"', "SKIP", None),
+    ('"git+https://a/b.git#commit=abc"', "SKIP", "upstream commit"),
+    ('"svn+https://a/b"', "SKIP", "no recorded commit"),
+])
+def test_which_sources_can_move(tmp_path, source, sums, why):
+    from sysforge.primitives.vcs_pkgver import why_source_can_move
+    (tmp_path / "PKGBUILD").write_text(
+        f"pkgname=x\npkgver=1\npkgrel=1\nsource=({source})\nsha256sums=({sums})\n")
+    got = why_source_can_move(tmp_path, None)
+    assert (got is None) if why is None else why in got
+
+
+def test_a_git_source_held_at_the_built_commit_cannot_move(tmp_path, monkeypatch):
+    import subprocess
+
+    from sysforge.primitives.vcs_pkgver import why_source_can_move
+    monkeypatch.setattr(pacman, "get_srcdest", lambda: None)
+    (tmp_path / "PKGBUILD").write_text(
+        'pkgname=x\npkgver=1\npkgrel=1\nsource=("git+https://a/b.git")\nsha256sums=(SKIP)\n')
+    mirror = tmp_path / "b"
+    git = ["git", "-C", str(mirror), "-c", "user.name=t", "-c", "user.email=t@t",
+           "-c", "commit.gpgsign=false"]
+    subprocess.run(["git", "init", "-q", str(mirror)], check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "a"], check=True)
+    sha = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True,
+                         text=True).stdout.strip()
+    assert why_source_can_move(tmp_path, sha) is None
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "b"], check=True)
+    assert "upstream commit" in why_source_can_move(tmp_path, sha)

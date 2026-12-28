@@ -583,6 +583,7 @@ _sysforge_repair() {
   _arguments \
     '--yes[repair without asking]' \
     '--dry-run[list what is broken; build nothing]' \
+    '--prepare[build the repairs; install nothing]' \
     '--no-update[skip the source sync; build PKGBUILDs as checked out]' \
     '(--no-review)--review[review changed sources including trusted ones]' \
     '(--review)--no-review[skip the PKGBUILD review gate]' \

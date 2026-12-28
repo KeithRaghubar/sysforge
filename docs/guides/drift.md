@@ -32,15 +32,29 @@ itself is never blocked or undone:
 ```mermaid
 flowchart TD
     accTitle: How a library breakage is found and fixed
-    accDescr: After a pacman transaction a hook checks whether any AUR or source-built package needs a library that is gone. It names each one with its rebuild command and flags it, and the next sysforge update rebuilds the flagged packages it tracks.
+    accDescr: After a pacman transaction a hook checks whether any AUR or source-built package needs a library that is gone. It names each one with the repair command, flags it and sends a desktop notification, and the next sysforge update rebuilds the flagged packages it tracks.
     pacman["A pacman transaction finishes"] --> hook{"Does an AUR or source-built package<br/>need a library that is gone?"}
     hook -- no --> quiet["Nothing is printed"]
-    hook -- yes --> report["pacman's output ends with the package,<br/>the library and the rebuild command"]
+    hook -- yes --> report["pacman's output ends with the package,<br/>the library and the repair command,<br/>and the desktop shows a notification"]
     report --> flag["The package is flagged"]
     flag --> tracked{"Does update<br/>maintain it?"}
     tracked -- yes --> update["The next sysforge update rebuilds it"]
     tracked -- no --> build["sysforge update names it;<br/>run sysforge repair"]
 ```
+
+On a desktop with notifications you also get one naming the package and the repair command, and again
+at each login while it is still broken. In `/etc/sysforge/sysforge.toml`:
+
+<!-- illustrative -->
+```toml
+[repair]
+notify = "on"        # "off" for none; "prepare" to also build the repair in the background
+```
+
+With `"prepare"`, `sysforge repair` only has to install the finished build. It builds nothing newer than
+the source you last accepted at review, and nothing is installed until you run the command. A package
+that can't be built that way (never reviewed, a missing build dependency, a sandboxed build) gets the
+ordinary notification with the reason.
 
 The hook looks for missing libraries only. `sysforge doctor pkg --all` checks every installed
 package for them, and also finds dropped symbols.

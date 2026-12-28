@@ -420,6 +420,12 @@ def _uncommitted_dirty_paths(pkgbuild_dir: Path, *, is_vcs: bool) -> list[str]:
     return paths
 
 
+def has_uncommitted_edits(pkgbuild_dir: Path) -> bool:
+    """Whether tracked files differ from HEAD, apart from makepkg's own pkgver
+    bump: the checkout is then not the version its HEAD names."""
+    return bool(_uncommitted_dirty_paths(pkgbuild_dir, is_vcs=True))
+
+
 def git_is_dirty(pkgbuild_dir: Path, *, is_vcs: bool = False) -> bool:
     """
     Return True if pkgbuild_dir is a git repo with local modifications, defined as:

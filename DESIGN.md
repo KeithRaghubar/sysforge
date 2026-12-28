@@ -55,7 +55,7 @@ SysForge separates these into distinct config layers and produces a standard mut
 
 | Level | The user | SysForge | Main parts |
 |---|---|---|---|
-| **1. Passive check** | installs it and updates as before, with `pacman` or another AUR helper | names each foreign or source-built package a transaction left without a library it needs | the linkage hook (§Primitives Layer) |
+| **1. Passive check** | installs it and updates as before, with `pacman` or another AUR helper | names each foreign or source-built package a transaction left without a library it needs | the linkage hook (§Primitives Layer), the desktop notification (§CLI Verb Framework → `repair`) |
 | **2. Repair and diagnose** | runs a command when something is wrong | finds the cause, rebuilds what broke, goes back to the repo version | `doctor`, `graphics check`, `repair`, `build --rebuild`, `revert-to-stock`, `extras` |
 | **3. Full suite** | lets SysForge manage builds | builds AUR and repo packages with chosen flags, tracks drift, upgrades the system and rebuilds in one run | `update`, `fetch`, profiles, PGO, `bench`, the sandbox, `run kernel`, `run toolchain`, the bootstrap |
 
@@ -63,7 +63,7 @@ SysForge separates these into distinct config layers and produces a standard mut
 
 **A lower level never depends on a higher one:**
 
-- Level 1 needs no command, setup or config. Of the five pacman hooks only the linkage hook belongs to it; the other four leave notes for `update`. The linkage hook reads only pacman's local database and the packages' files. It never prompts, builds, or fails the transaction.
+- Level 1 needs no command, setup or config. Of the five pacman hooks only the linkage hook belongs to it; the other four leave notes for `update`. The notification loads primitives only, and `[repair] notify` only tunes it. The linkage hook reads only pacman's local database and the packages' files. It never prompts, builds, or fails the transaction.
 - Level 2 needs no level 3 choice. It works on the shipped defaults, on packages SysForge did not build, and before `setup` or `run reconfigure` has run. (`revert-to-stock` is the exception by nature: it undoes SysForge's own builds.)
 - A level 1 or 2 feature may offer a higher level, but never moves the user there unasked.
 - Levels 1 and 2 leave other tools' packages to those tools. A check reports a package whoever installed it.
@@ -201,6 +201,7 @@ sysforge/
 ├── help_cmd.py  # `sysforge help [COMMAND ...]` verb (2.5.0-F2)
 ├── log.py  # SysForge structured logging
 ├── log_cmd.py  # `sysforge log [PKG]` verb
+├── notify.py  # a desktop notification for the packages an upgrade broke (4.2.0-F4)
 ├── packages_cmd.py  # packages.toml lifecycle management
 ├── profile_writer.py  # the single programmatic writer for profiles.toml
 ├── repair_cmd.py  # `sysforge repair [PKG...]` (4.2.0-F3)
@@ -351,6 +352,7 @@ sysforge/
 │   ├── pkgbuild_patcher.py  # PKGBUILD mutation and flag extraction
 │   ├── pkgbuild_review.py  # interactive review gate for changed PKGBUILD sources
 │   ├── pkgfiles_probe.py  # package-file integrity checks for `doctor --integrity`
+│   ├── prepared_repairs.py  # repairs built in the background and not yet installed (4.2.0-F5)
 │   ├── privilege.py  # the privilege-escalation seam (2.3.0-F10 / STD row 18)
 │   ├── profile.py  # profile resolution, rule matching, and consumes
 │   ├── progress_hooks.py  # the small progress surface primitives actually need
@@ -444,6 +446,13 @@ joins a file onto the state dir that this section does not name.
     sysforge-artifacts.hook          # transaction record for the artifact-drift check
     sysforge-linkage.hook            # flags local builds left needing a removed library
 /usr/lib/sysforge/pacman-hook-helper.sh
+/usr/lib/sysforge/notify-helper.sh    # what the user units below run
+/usr/lib/systemd/user/               # the notification for broken packages, enabled for every user
+    sysforge-notify.path             # watches the linkage sentinel
+    sysforge-notify.service
+    sysforge-notify-login.service    # again at login while something is still broken
+    sysforge-prepare.service         # builds the repair in the background ([repair] notify = "prepare")
+    default.target.wants/            # symlinks enabling the path and the login unit
 /usr/lib/sysusers.d/sysforge.conf    # the sysforge group
 /usr/lib/tmpfiles.d/sysforge.conf    # the dirs below, root:sysforge 2775 (setgid)
 ~/.config/sysforge/                  # $XDG_CONFIG_HOME/sysforge
@@ -454,6 +463,8 @@ joins a file onto the state dir that this section does not name.
 ~/.local/share/sysforge/             # $XDG_DATA_HOME/sysforge
     artifacts/                       # managed-artifact content (authoritative, irreplaceable)
 ~/.local/state/sysforge/             # $XDG_STATE_HOME/sysforge: the state dir when /var/lib/sysforge is not writable
+    prepared-repairs.toml            # repairs built in the background, not yet installed
+    prepare.lock                     # held while one is being built
 /var/cache/sysforge/                 # regenerable profile stores ([profile_store] / SYSFORGE_PROFILE_STORE)
     llvm-pgo/                        # LLVM instrumentation-PGO profraw/profdata (pgo_store / SYSFORGE_PGO_STORE)
     pgo/ autofdo/ propeller/ bolt/   # per-method stores, <method>/<target>
@@ -1635,6 +1646,10 @@ The operation is `repair_core.py` (`4.2.0-F6`), also behind `doctor pkg --apply`
 - `find_broken(names)` is the one check: `linkage.broken_packages(…, symbols=True)`, missing libraries plus versioned symbols a library dropped.
 - `plan(names)` makes one target per pkgbase, with only the members installed. A package with a source-build record uses the checkout it was built from, keeps its profile and stays a SysForge build. Any other **stays with the tool that installed it**: `BuildTarget.adopt = False` builds it with the plain `makepkg.conf` flags, no `sf-build` group, no host-specific patch and no `build_state` record, a failure included, and so are its AUR dependencies when every target is like that. A stage-owned package is left to `sysforge run <stage>`.
 - `run_plan` builds through `build_core.build_and_install`, always with makepkg's `-f` because the version is unchanged, then checks again and settles the queue. `report` exits 1 when anything is still broken, failed, refused or without a PKGBUILD.
+
+**`repair --prepare`** (`4.2.0-F5`) builds the plan's targets, one at a time, and installs nothing. It never asks and never uses root, so it builds only what `_why_not_prepare` passes: the checkout is at the commit last accepted at review with no uncommitted edits; no source can have moved (`vcs_pkgver.why_source_can_move`: a checksum or a full commit hash pins one, and any other git source must sit in makepkg's mirror at the recorded `built_upstream_commit`, built with `--holdver`); every dependency is installed; it doesn't build in the sandbox. The result must not be older than the installed version, and `linkage.broken_archives` checks it as if installed. `build_and_install(install=False)` leaves `build_state` describing the installed version; `install_built` puts the new record in when the file is installed. `plan` offers a prepared build only while its files are unchanged, the installed versions are the same and it still fits the system; otherwise the target is built as usual.
+
+**The notification** (`4.2.0-F4`, `notify.py`, level 1). The hook has no desktop session, so systemd user units do it. `sysforge-notify.path` watches the `linkage` sentinel and runs `sysforge.notify` through `tools/notify-helper.sh`, which finds a checkout's sysforge as the hook helper does; `sysforge-notify-login.service` runs it with `--login` for whatever is still queued. The package enables both for every user through `default.target.wants`, and `ConditionUser=!@system` skips greeters. The module waits for a running sysforge install to end, checks the packages again and calls `org.freedesktop.Notifications` through `busctl`, retrying for two minutes because a login may start the service later; with none it gives up. It never clears the sentinel: deleting that file triggers the path unit too, so a triggered run also acts only on names found in it. `[repair] notify` is `on` (default), `prepare` or `off`. With `prepare` it also starts `sysforge-prepare.service` (idle CPU and I/O class), which runs `repair --prepare` and then `notify --prepared`; a login doesn't retry a package that could not be prepared, the next transaction does. `make dev-install` links the same units; `sysforge setup`, which copies the hooks where neither installed them, doesn't.
 
 `update` keeps its rebuilds in its own batch, where they are ordered with everything else it builds, and calls `repair_core.recheck` on them at the end: one still broken fails the run. `build` takes a working package off the queue and names what still waits.
 
@@ -3054,6 +3069,10 @@ Read-only inspection of sysforge's own persisted state for `doctor --state`. Pub
 ### `repair_queue.py`
 
 The packages known to be broken and not yet repaired (`4.2.0-F2`). The linkage hook flags names in the `linkage` sentinel, as root; `doctor pkg` and `graphics check` add names with a reason to `<state_dir>/repair-queue.toml`. Public API: `pending(state_dir) -> {pkgname: why}` (both sources), `add(state_dir, broken)`, `settle(state_dir, checked, broken)`. An entry is a claim to check, not a fact: `repair`, `update` and `build` scan the package again (`repair_core.recheck`) and `settle` drops the ones that work or are gone and keeps the rest, moving the hook's flags into the file so that clearing its sentinel loses none. So an entry leaves when its package works, never because a rebuild was tried. The file only repeats what a scan finds again, so a corrupt one reads as empty, and an unwritable one leaves everything queued.
+
+### `prepared_repairs.py`
+
+What `repair --prepare` built and nobody installed yet (`4.2.0-F5`): `Prepared` per pkgbase (the versions installed when it was built, and either each package file with its SHA-256 or `why_not`), in `prepared-repairs.toml` under `paths.USER_STATE_DIR`. It isn't in `/var/lib/sysforge` because those files are installed as root and every `sysforge` group member can write there. Public API: `load`, `save`, `discard`, `lock_path`, `stop_background_build`. The background build holds the lock while it runs; `build_core.build_and_install` calls `stop_background_build` first, which stops the systemd unit, so the two never share a build directory, and refuses when a `--prepare` started by hand is still running.
 
 ### `init_notice.py`
 

@@ -12,7 +12,7 @@ work.
 from __future__ import annotations
 
 from sysforge import log, repair_core
-from sysforge.primitives import journal, prompt, repair_queue
+from sysforge.primitives import build_lock, journal, prepared_repairs, prompt, repair_queue
 from sysforge.primitives.config import load_config
 from sysforge.primitives.paths import resolve_state_dir
 from sysforge.primitives.sleep_inhibit import WHAT_SLEEP
@@ -43,6 +43,10 @@ class RepairVerb(Verb):
         p.add_argument("--dry-run", action="store_true", dest="dry_run",
             help="List what is broken and would be rebuilt; build nothing. Exits 1 "
                  "when something is broken.")
+        p.add_argument("--prepare", action="store_true", dest="prepare",
+            help="Build the repairs and install nothing; the next `sysforge repair` "
+                 "installs them. Builds only the exact source you last accepted, and "
+                 "never asks or uses sudo.")
         p.add_argument("--no-update", action="store_true", dest="no_update",
             help="Skip the source sync (fetch and fast-forward) and build each "
                  "PKGBUILD as checked out.")
@@ -64,9 +68,14 @@ class RepairVerb(Verb):
     def pre_check(self, args) -> PreCheckResult:
         from sysforge.ui import progress
         dry_run = args.dry_run
-        if dry_run:
+        if dry_run and args.prepare:
+            return PreCheckResult(blocker="--prepare and --dry-run can't be combined",
+                                  exit_code=2)
+        if dry_run or args.prepare:
             self.requires_sentinel = False
-        state_dir, _ = resolve_state_dir(args.state_dir, provision=not dry_run)
+        if args.prepare:
+            self.inhibit = None  # nobody is waiting for it
+        state_dir, _ = resolve_state_dir(args.state_dir, provision=not (dry_run or args.prepare))
         progress.phase("looking for broken packages")
         queued = repair_queue.pending(state_dir)
         broken = repair_core.find_broken(args.packages or None)
@@ -87,7 +96,7 @@ class RepairVerb(Verb):
         _log.ui(f"{len(broken)} broken package(s):")
         for name, why in sorted(broken.items()):
             _log.ui(f"  {name}: {why}")
-        if not dry_run and not args.yes and not prompt.is_interactive():
+        if not (dry_run or args.prepare or args.yes) and not prompt.is_interactive():
             return PreCheckResult(
                 blocker=f"not repairing ({prompt.no_prompt_reason()}); pass --yes",
                 exit_code=2)
@@ -98,15 +107,35 @@ class RepairVerb(Verb):
             return ExecResult(exit_code=1)
         config, state_dir = load_config(), pre.ctx["state_dir"]
         repair_plan = repair_core.plan(pre.ctx["broken"], state_dir=state_dir, config=config)
+        if args.prepare:
+            return self._prepare(repair_plan, config, state_dir, args)
         if repair_plan.targets:
             for target in repair_plan.targets:
                 how = "with its profile" if target.adopt else "with the system's flags"
-                _log.ui(f"  rebuild {target.pkgbase} {how}")
+                _log.ui(f"  install {target.pkgbase}, already built in the background"
+                        if target.pkgbase in repair_plan.prepared
+                        else f"  rebuild {target.pkgbase} {how}")
+            built = len(repair_plan.prepared) == len(repair_plan.targets)
             if not args.yes and prompt.prompt_choice(
-                    ":: Rebuild and install? [Y/n] ", ("y", "yes", "n", "no"),
+                    ":: Install? [Y/n] " if built else ":: Rebuild and install? [Y/n] ",
+                    ("y", "yes", "n", "no"),
                     default="y", eof_default="n") not in ("y", "yes"):
                 _log.ui("Nothing changed.")
                 return ExecResult()
         result = repair_core.run_plan(repair_plan, config=config, state_dir=state_dir,
                                       args=args, sync_source=not args.no_update)
         return ExecResult(exit_code=repair_core.report(repair_plan, result))
+
+
+    def _prepare(self, repair_plan, config, state_dir, args) -> ExecResult:
+        lock = prepared_repairs.lock_path()
+        if build_lock.is_held(lock):
+            _log.ui("A repair is already being built in the background.")
+            return ExecResult(exit_code=1)
+        with build_lock.build_lock(lock, label="background", noun="repair"):
+            results = repair_core.prepare(repair_plan, config=config, state_dir=state_dir,
+                                          args=args)
+        for base, prep in sorted(results.items()):
+            _log.ui(f"  not prepared: {base}: {prep.why_not}" if prep.why_not
+                    else f"  ready to install: {base}")
+        return ExecResult(exit_code=1 if any(p.why_not for p in results.values()) else 0)

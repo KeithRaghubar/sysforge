@@ -26,8 +26,10 @@ from pathlib import Path
 
 from sysforge import build_core, log
 from sysforge.build_core import BuildOutcome, BuildTarget
-from sysforge.primitives import linkage, pacman, repair_queue
+from sysforge.primitives import linkage, pacman, prepared_repairs, repair_queue
 from sysforge.primitives.build_state import BUILD_MODE_PACMAN, BuildState
+from sysforge.primitives.prepared_repairs import Prepared
+from sysforge.primitives.version import vercmp
 
 _log = log.get_logger("REPAIR")
 
@@ -37,6 +39,9 @@ class RepairPlan:
     """What a repair will build, and why each package it can't build is out."""
     targets: list[BuildTarget] = field(default_factory=list)
     impossible: dict[str, str] = field(default_factory=dict)
+    #: pkgbase -> its package files, built earlier by ``prepare`` and still
+    #: fit to install. These targets aren't built again.
+    prepared: dict[str, list[Path]] = field(default_factory=dict)
 
 
 @dataclass
@@ -92,6 +97,107 @@ def _pkgbuild_for(base: str, entry: dict, config: dict) -> Path:
     return find_pkgbuild(entry.get("origin_pkgbase") or base, config)
 
 
+def _usable(base: str, prep: Prepared) -> list[Path]:
+    """The files of a background build that can be installed now: unchanged,
+    built for the versions installed, and not broken themselves."""
+    installed = pacman.get_all_installed_packages()
+    if any(installed.get(n) != v for n, v in prep.installed.items()) or not prep.intact():
+        return []
+    files = [Path(f) for f in sorted(prep.files)]
+    if unfit := linkage.broken_archives(files):
+        _log.info(f"{base}: the build prepared earlier no longer fits "
+                  f"({describe(next(iter(unfit.values())))}); building it again")
+        return []
+    return files
+
+
+def _why_not_prepare(target: BuildTarget, entry: dict, bs: BuildState,
+                     config: dict) -> str | None:
+    """Why *target* can't be built unattended and without root, or None.
+
+    Only the exact source last accepted at review counts: the PKGBUILD's
+    commit, and the upstream code it was last built from.
+    """
+    from sysforge.primitives import build_sandbox, git_ops, vcs_pkgver
+    from sysforge.primitives.config import load_conflict_groups
+    from sysforge.primitives.flag_drift import current_sandboxed
+    from sysforge.primitives.pkgbuild_review import head_commit
+
+    directory = Path(target.pkgbuild_path).parent
+    reviewed = bs.reviewed_commit(target.pkgbase, target.pkgnames)
+    if reviewed is None:
+        return "you have not reviewed its PKGBUILD with sysforge yet"
+    if head_commit(directory) != reviewed:
+        return "its PKGBUILD changed since you last reviewed it"
+    if git_ops.has_uncommitted_edits(directory):
+        return "its PKGBUILD has uncommitted edits"
+    if why := vcs_pkgver.why_source_can_move(directory, entry.get("built_upstream_commit")):
+        return why
+    policy = build_sandbox.get_policy()
+    sandboxed = (current_sandboxed(entry, config, load_conflict_groups(), policy)
+                 if target.adopt else policy.enabled)
+    if sandboxed is not False:
+        return "it builds in the sandbox, which needs root"
+    missing = pacman.filter_missing_deps(pacman.collect_builddeps([target.pkgbuild_path]))
+    if missing:
+        return f"it needs {', '.join(sorted(missing))} installed to build"
+    return None
+
+
+def _prepare_one(target: BuildTarget, *, config: dict, state_dir, args) -> dict[str, str]:
+    """Build *target* and return its installable files with their digests.
+    Raises ``RuntimeError`` saying why there are none."""
+    outcome = _build([target], config=config, state_dir=state_dir, args=args,
+                     sync_source=False, install=False, extra_flags=["--holdver"])
+    if target.pkgbase not in outcome.built_pkgs:
+        raise RuntimeError("it no longer builds; see `sysforge log " + target.pkgbase + "`")
+    installed = pacman.get_all_installed_packages()
+    files, _ = pacman.filter_pkgs_to_installed(outcome.built_pkg_files, set(target.pkgnames))
+    for file in files:
+        name = pacman.read_pkgname_from_file(file)
+        version = file.name.removeprefix(f"{name}-").rsplit("-", 1)[0]
+        if name in installed and vercmp(version, installed[name]) < 0:
+            raise RuntimeError(f"it built {version}, older than the installed {installed[name]}")
+    if not files:
+        raise RuntimeError("the build made none of the installed packages")
+    if unfit := linkage.broken_archives(files):
+        raise RuntimeError(f"rebuilt, {describe(next(iter(unfit.values())))} still")
+    return {str(f): prepared_repairs.sha256(f) for f in files}
+
+
+def prepare(repair_plan: RepairPlan, *, config: dict, state_dir, args) -> dict[str, Prepared]:
+    """Build *repair_plan*'s targets and install nothing (4.2.0-F5); record and
+    return what each pkgbase got. A build already prepared is kept.
+
+    Targets are built one at a time against what is installed now.
+    """
+    installed = pacman.get_all_installed_packages()
+    bs = BuildState(state_dir)
+    results: dict[str, Prepared] = {}
+    for name, why in repair_plan.impossible.items():
+        results[name] = Prepared({name: installed.get(name, "")}, why_not=why)
+    known = prepared_repairs.load()
+    for target in repair_plan.targets:
+        base = target.pkgbase
+        if base in repair_plan.prepared:
+            results[base] = known[base]
+            continue
+        versions = {n: installed[n] for n in target.pkgnames if n in installed}
+        entry = next((e for n in target.pkgnames if (e := bs.get(n))), {})
+        why = _why_not_prepare(target, entry, bs, config)
+        files: dict[str, str] = {}
+        if why is None:
+            try:
+                files = _prepare_one(target, config=config, state_dir=state_dir, args=args)
+            except RuntimeError as e:
+                why = str(e)
+        results[base] = Prepared(versions, files, why or "")
+        # After each: a later target can run for an hour or be stopped.
+        prepared_repairs.save(prepared_repairs.load() | results)
+    prepared_repairs.save(results)
+    return results
+
+
 def plan(pkgnames: Iterable[str], *, state_dir, config: dict) -> RepairPlan:
     """One target per pkgbase of *pkgnames*, carrying the members installed.
 
@@ -105,6 +211,7 @@ def plan(pkgnames: Iterable[str], *, state_dir, config: dict) -> RepairPlan:
         members.setdefault(base, []).append(name)
 
     out = RepairPlan()
+    known = prepared_repairs.load()
     done: set[str] = set()
     for name in sorted(set(pkgnames)):
         if name not in bases:
@@ -133,30 +240,24 @@ def plan(pkgnames: Iterable[str], *, state_dir, config: dict) -> RepairPlan:
         target.force_rebuild = True
         target.adopt = ours
         out.targets.append(target)
+        prep = known.get(target.pkgbase)
+        if prep is not None and prep.files and (files := _usable(target.pkgbase, prep)):
+            out.prepared[target.pkgbase] = files
     return out
 
 
-def run_plan(repair_plan: RepairPlan, *, config: dict, state_dir, args,
-             sync_source: bool = True) -> RepairResult:
-    """Build and install *repair_plan*'s targets, then check them again.
-
-    *args* supplies the review flags (``resolve_review_policy``) and the log
-    options, where the calling command has them.
-    """
+def _build(targets: list[BuildTarget], *, config: dict, state_dir, args,
+           sync_source: bool, **options) -> BuildOutcome:
     from sysforge.primitives.config import load_repo_optin
     from sysforge.primitives.pipeline_state import (
         PipelineState, get_toolchain_fingerprint, get_toolchain_variant,
     )
     from sysforge.primitives.pkgbuild_review import resolve_review_policy
 
-    names = {n for t in repair_plan.targets for n in t.pkgnames}
-    if not repair_plan.targets:
-        return RepairResult(BuildOutcome())
-    ours = any(t.adopt for t in repair_plan.targets)
-    pstate = PipelineState(state_dir) if ours else None
+    pstate = PipelineState(state_dir) if any(t.adopt for t in targets) else None
     review = resolve_review_policy(args, load_repo_optin(config)[0])
-    outcome = build_core.build_and_install(
-        repair_plan.targets,
+    return build_core.build_and_install(
+        targets,
         config=config,
         sync_source=sync_source,
         state_dir=state_dir,
@@ -165,7 +266,36 @@ def run_plan(repair_plan: RepairPlan, *, config: dict, state_dir, args,
         toolchain_fingerprint=get_toolchain_fingerprint(pstate) if pstate else None,
         review=review.mode,
         review_trusted=review.trusted,
+        **options,
     )
+
+
+def _install_prepared(repair_plan: RepairPlan, state_dir) -> dict[str, str]:
+    """Install the builds prepared earlier; ``{pkgbase: why}`` for the ones
+    pacman refused."""
+    base_of = {f: base for base, files in repair_plan.prepared.items() for f in files}
+    _, refused = build_core.install_built(list(base_of), state_dir=state_dir)
+    prepared_repairs.discard(repair_plan.prepared)
+    return build_core.not_installed_by_pkgbase(refused, base_of)
+
+
+def run_plan(repair_plan: RepairPlan, *, config: dict, state_dir, args,
+             sync_source: bool = True) -> RepairResult:
+    """Install what was prepared earlier, build and install the rest, then
+    check every package again.
+
+    *args* supplies the review flags (``resolve_review_policy``) and the log
+    options, where the calling command has them.
+    """
+    names = {n for t in repair_plan.targets for n in t.pkgnames}
+    if not names:
+        return RepairResult(BuildOutcome())
+    # Before the build: another broken package may need one of these to build.
+    refused = _install_prepared(repair_plan, state_dir) if repair_plan.prepared else {}
+    to_build = [t for t in repair_plan.targets if t.pkgbase not in repair_plan.prepared]
+    outcome = (_build(to_build, config=config, state_dir=state_dir, args=args,
+                      sync_source=sync_source) if to_build else BuildOutcome())
+    outcome.not_installed = refused | outcome.not_installed
     if outcome.aborted:
         return RepairResult(outcome)
     return RepairResult(outcome, recheck(state_dir, names))

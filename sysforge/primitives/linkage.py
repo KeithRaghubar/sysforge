@@ -37,11 +37,12 @@ from __future__ import annotations
 
 import re
 import sys
-from collections.abc import Set
+import tempfile
+from collections.abc import Iterable, Set
 from dataclasses import dataclass
 from pathlib import Path
 
-from sysforge.primitives import abi_check, pacman
+from sysforge.primitives import abi_check, pacman, run
 
 
 def scope_packages() -> set[str]:
@@ -87,6 +88,25 @@ def broken_packages(pkgnames, *, files_by_pkg: dict[str, list[str]] | None = Non
         if found:
             out[name] = found
     return out
+
+
+def broken_archives(archives: Iterable[Path]) -> dict[str, list[abi_check.AbiFinding]]:
+    """:func:`broken_packages` for built package files, as if installed over
+    what is on the system now (4.2.0-F5). One that can't be unpacked counts as
+    broken."""
+    files = pacman.get_all_package_files()
+    names: list[str] = []
+    with tempfile.TemporaryDirectory(prefix="sysforge-fit-") as tmp:
+        for archive in archives:
+            name = pacman.read_pkgname_from_file(archive) or archive.name
+            listing = run.probe(["bsdtar", "-tf", str(archive)])
+            unpacked = run.probe(["bsdtar", "-xf", str(archive), "-C", tmp])
+            if listing.returncode or unpacked.returncode:
+                return {name: [abi_check.AbiFinding(
+                    so=str(archive), kind="missing_needed", message="cannot be unpacked")]}
+            files[name] = [m for m in listing.stdout.splitlines() if not m.endswith("/")]
+            names.append(name)
+        return broken_packages(names, files_by_pkg=files, file_root=Path(tmp), symbols=True)
 
 
 _SONAME_RE = re.compile(r"(?P<stem>.+\.so)\.(?P<ver>\d[\w.]*)")

@@ -55,6 +55,23 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
+- **`4.2.0-F4` — a desktop notification names the packages an upgrade broke.** **Before:** the linkage hook's warning
+  appeared only in `pacman`'s own output, where a graphical updater can hide it. **Now:** a notification names the
+  packages and the command that repairs them, and comes back at each login while they are still broken. It works
+  from the next login with nothing to set up, and stays quiet about packages that `sysforge` is repairing itself.
+  `notify = "off"` under the new `[repair]` section of `sysforge.toml` turns it off.
+
+---
+
+- **`4.2.0-F5` — `sysforge` can build a repair in the background, and installs it when you confirm.** **Before:** a repair
+  started compiling only when you ran it. **Now:** with `[repair] notify = "prepare"`, the repair is built at idle
+  priority right after the upgrade, a second notification says it is ready, and `sysforge repair` installs it.
+  `sysforge repair --prepare` does the same by hand. It builds only the source you last accepted at review, a `-git`
+  package's upstream commit included, and never needs root; otherwise the notification says why nothing was built.
+  Starting another build stops the one in the background.
+
+---
+
 - **`4.2.0-F6` — `doctor pkg --apply` and `update` check that a broken package works after its rebuild.** **Before:** `--apply` ran a
   whole `update`, which synced sources and planned every package, and left a broken package at its current
   version alone. It also skipped a package whose library was gone. Neither command looked at the package again afterwards. **Now:** `--apply` rebuilds just the

@@ -1,0 +1,8 @@
+[Unit]
+Description=Notify about packages an upgrade broke
+Documentation=man:sysforge(1)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/sysforge/notify-helper.sh notify
+Nice=10
