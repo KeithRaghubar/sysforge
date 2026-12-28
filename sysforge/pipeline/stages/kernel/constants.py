@@ -10,6 +10,7 @@ are the *contract* with kernel.toml, not an implementation detail of whichever
 resolver happens to check them first.
 """
 
+from sysforge.primitives.bootloader import VALID_BOOTLOADERS  # noqa: F401 (re-export)
 from sysforge.primitives.source_sync import STATUS_FAILED
 from sysforge.primitives.source_sync import STATUS_FROZEN
 from sysforge.primitives.source_sync import STATUS_PURGE_REFUSED
@@ -43,5 +44,4 @@ def kernel_recovery_command():
     return kernel_recovery().display()
 
 VALID_COMPILERS = ("gcc", "llvm")
-VALID_BOOTLOADERS = ("systemd-boot", "grub", "none")
 VALID_SOURCES = ("local", "repo", "aur")

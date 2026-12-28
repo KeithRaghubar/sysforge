@@ -343,7 +343,7 @@ def _review_aur_deps(aur_deps, *, review, review_trusted, state_dir,
     if not buildable:
         return aur_deps
     if state_dir is None:
-        from sysforge.pipeline.state import resolve_state_dir
+        from sysforge.primitives.paths import resolve_state_dir
         state_dir, _ = resolve_state_dir(None)
     bs_deps = BuildState(state_dir)
     changed: list[str] = []
@@ -1261,7 +1261,7 @@ def build_and_install(
     bs_review: BuildState | None = None
     if review_active:
         if state_dir is None:
-            from sysforge.pipeline.state import resolve_state_dir
+            from sysforge.primitives.paths import resolve_state_dir
             _review_state_dir, _ = resolve_state_dir(None)
         else:
             _review_state_dir = state_dir
@@ -1280,7 +1280,7 @@ def build_and_install(
     if review_active:
         _bs_est = bs_review  # reuse the review-gate reader
     else:
-        from sysforge.pipeline.state import resolve_state_dir
+        from sysforge.primitives.paths import resolve_state_dir
         _est_state_dir = state_dir or resolve_state_dir(None)[0]
         _bs_est = BuildState(_est_state_dir)
     _est_line = _estimate.format_estimate(_target_names, _bs_est)

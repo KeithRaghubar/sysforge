@@ -6,7 +6,7 @@ Implemented behaviour that is incomplete or has known limitations. These are not
 
 **The repair command a check prints does not always repair.** The linkage hook and `doctor` name `sysforge build <pkg>`. When the package file from the earlier build is still there, `build` installs that file again and reports success; `sysforge build --rebuild <pkg>` compiles it. For a dropped symbol, `doctor pkg --suggest` names the library's package rather than the broken one.
 
-**Level 2 code depends on level 3 code.** `doctor --apply` rebuilds by running `update`, which does not force the rebuild, so a package at its current version is left alone. The boot check in `doctor` loads the whole `pipeline.stages` package to read one kernel setting. The linkage hook (level 1) crosses no level, but loads AUR, git and prompt modules it never uses.
+**Level 2 code depends on level 3 code.** `doctor --apply` rebuilds by running `update`, which does not force the rebuild, so a package at its current version is left alone. The linkage hook (level 1) crosses no level, but loads AUR, git and prompt modules it never uses.
 
 **The first-install notice asks for level 3 setup.** Until `run reconfigure` and `run hardware` have both completed, every command warns (at `-v`) that they should run "before other commands". Levels 1 and 2 need neither.
 

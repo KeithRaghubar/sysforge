@@ -554,7 +554,7 @@ class AbiWalk:
         tracked_names: set[str] | None = None
         try:
             from sysforge.primitives.build_state import BuildState
-            from sysforge.pipeline.state import resolve_state_dir
+            from sysforge.primitives.paths import resolve_state_dir
             state_dir, _ = resolve_state_dir(getattr(self.args, "state_dir", None))
             tracked_names = set(BuildState(state_dir).all_packages())
         except Exception:
@@ -1044,12 +1044,10 @@ def _boot_entry_audit_findings() -> list[diag.Finding] | diag.Skip:
     that id (brick-class) per kernel above. Best-effort: any read failure is
     simply no findings.
     """
-    from sysforge.pipeline.stages.kernel import config as kconfig
-    from sysforge.primitives import boot_entries
+    from sysforge.primitives import boot_entries, bootloader
 
     with contextlib.suppress(Exception):
-        kc = kconfig.load()
-        if kc is None or kconfig.resolve_bootloader(kc, None) != "systemd-boot":
+        if bootloader.configured() != "systemd-boot":
             return diag.Skip("sysforge-managed entries are systemd-boot only")
         ents = boot_entries.load_entries(boot_entries.entries_dir())
         return [

@@ -338,10 +338,10 @@ def profile_store_names(state_dir, pkgnames) -> list[str]:
 
 def emit_orphaned_profiles(names, emit) -> None:
     """Name each non-empty profile store a removal left behind. Never raises."""
-    from sysforge import state_cmd
+    from sysforge.primitives import makepkg_pgo
 
     try:
-        for line in state_cmd.orphaned_profile_lines(names):
+        for line in makepkg_pgo.orphaned_profile_lines(names):
             emit(line)
     except Exception:  # noqa: BLE001 — advisory notice after a completed removal
         return

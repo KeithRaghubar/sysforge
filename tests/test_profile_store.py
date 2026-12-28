@@ -146,7 +146,7 @@ def test_state_profiles_lists_the_store(tmp_path, monkeypatch, capsys):
 
     tc = _tcfg(tmp_path)
     _file(tmp_path / "root" / "pgo" / "htop" / "htop.profdata", 2048)
-    monkeypatch.setattr(state_cmd, "_load_toolchain_cfg", lambda: tc)
+    monkeypatch.setattr(mp, "load_toolchain_cfg", lambda: tc)
     assert state_cmd.cmd_state_profiles(_args()) == 0
     out = capsys.readouterr().out
     assert "pgo" in out and "htop" in out and "2.0 KiB" in out
@@ -157,7 +157,7 @@ def test_state_profiles_delete_needs_confirmation(tmp_path, monkeypatch):
 
     tc = _tcfg(tmp_path)
     store = _file(tmp_path / "root" / "pgo" / "htop" / "htop.profdata").parent
-    monkeypatch.setattr(state_cmd, "_load_toolchain_cfg", lambda: tc)
+    monkeypatch.setattr(mp, "load_toolchain_cfg", lambda: tc)
     monkeypatch.setattr("sysforge.primitives.prompt.is_interactive", lambda: True)
     monkeypatch.setattr("sysforge.primitives.prompt.prompt_choice", lambda *a, **k: "n")
     assert state_cmd.cmd_state_profiles(_args(delete="pgo/htop")) == 2
@@ -173,7 +173,7 @@ def test_state_profiles_delete_refuses_without_a_tty(tmp_path, monkeypatch):
 
     tc = _tcfg(tmp_path)
     store = _file(tmp_path / "root" / "pgo" / "mesa" / "mesa.profdata").parent
-    monkeypatch.setattr(state_cmd, "_load_toolchain_cfg", lambda: tc)
+    monkeypatch.setattr(mp, "load_toolchain_cfg", lambda: tc)
     monkeypatch.setattr("sysforge.primitives.prompt.is_interactive", lambda: False)
     assert state_cmd.cmd_state_profiles(_args(delete="pgo/mesa")) == 2
     assert store.is_dir()
@@ -186,7 +186,7 @@ def test_state_profiles_delete_yes_skips_the_prompt_without_a_tty(tmp_path, monk
 
     tc = _tcfg(tmp_path)
     store = _file(tmp_path / "root" / "pgo" / "htop" / "htop.profdata").parent
-    monkeypatch.setattr(state_cmd, "_load_toolchain_cfg", lambda: tc)
+    monkeypatch.setattr(mp, "load_toolchain_cfg", lambda: tc)
     monkeypatch.setattr("sysforge.primitives.prompt.is_interactive", lambda: False)
     assert state_cmd.cmd_state_profiles(_args(delete="pgo/htop", yes=True)) == 0
     assert not store.exists()
@@ -201,7 +201,7 @@ def test_state_profiles_delete_under_a_parent_the_user_cannot_write(
 
     tc = _tcfg(tmp_path)
     store = _file(tmp_path / "root" / "pgo" / "htop" / "htop.profdata").parent
-    monkeypatch.setattr(state_cmd, "_load_toolchain_cfg", lambda: tc)
+    monkeypatch.setattr(mp, "load_toolchain_cfg", lambda: tc)
     store.parent.chmod(0o555)
     try:
         assert state_cmd.cmd_state_profiles(_args(delete=spec, yes=True)) == 0
@@ -221,7 +221,7 @@ def test_state_profiles_delete_under_a_parent_the_user_cannot_write(
 def test_state_profiles_delete_rejects_unknown_method(tmp_path, monkeypatch):
     from sysforge import state_cmd
 
-    monkeypatch.setattr(state_cmd, "_load_toolchain_cfg", lambda: _tcfg(tmp_path))
+    monkeypatch.setattr(mp, "load_toolchain_cfg", lambda: _tcfg(tmp_path))
     assert state_cmd.cmd_state_profiles(_args(delete="bogus")) == 2
 
 
@@ -237,15 +237,13 @@ def test_cli_parses_state_profiles():
 # ---------------------------------------------------------------------------
 
 def test_orphaned_profile_notice_names_the_path(tmp_path, monkeypatch):
-    from sysforge import state_cmd
-
     tc = _tcfg(tmp_path)
     store = _file(tmp_path / "root" / "pgo" / "htop" / "htop.profdata").parent
-    monkeypatch.setattr(state_cmd, "_load_toolchain_cfg", lambda: tc)
-    lines = state_cmd.orphaned_profile_lines(["htop"])
+    monkeypatch.setattr(mp, "load_toolchain_cfg", lambda: tc)
+    lines = mp.orphaned_profile_lines(["htop"])
     assert len(lines) == 1
     assert str(store) in lines[0] and "state profiles --delete pgo/htop" in lines[0]
-    assert state_cmd.orphaned_profile_lines(["ripgrep"]) == []
+    assert mp.orphaned_profile_lines(["ripgrep"]) == []
 
 
 # ---------------------------------------------------------------------------
@@ -263,7 +261,7 @@ def _bench(tmp_path, monkeypatch, *, installed="23.1.1-1", fp=None, ratio=1.2,
     tc = _tcfg(tmp_path)
     _file(tmp_path / "root" / "llvm-pgo" / "clang.profdata", 2048)
     _file(tmp_path / "root" / "pgo" / "htop" / "htop.profdata", 2048)
-    monkeypatch.setattr(state_cmd, "_load_toolchain_cfg", lambda: tc)
+    monkeypatch.setattr(mp, "load_toolchain_cfg", lambda: tc)
     monkeypatch.setenv("SYSFORGE_STATE_DIR", str(tmp_path))
     monkeypatch.setattr(bench_core, "installed_version", lambda name: installed)
     monkeypatch.setattr(bench_core, "load_tcfg", lambda: None)

@@ -27,7 +27,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from sysforge import doctor, log
-from sysforge.pipeline.state import resolve_state_dir
+from sysforge.primitives.paths import resolve_state_dir
 from sysforge.primitives import config, journal, json_out, mesa_drivers, pacman
 from sysforge.primitives.build_state import BuildState
 from sysforge.primitives.graphics_stack import GraphicsPackage, graphics_packages, sort_key

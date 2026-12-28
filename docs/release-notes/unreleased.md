@@ -85,3 +85,7 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.2.0-B9` — the package description and man page start with checking and repairing packages.** **Before:** `pacman -Si`, the AUR page and `sysforge --help` called sysforge an "AUR helper that catches library breakage after every update and diagnoses graphics stack issues", and sysforge(1) opened with compiler-flag profiles. **Now:** they say "Package health checker and AUR helper that finds and repairs what library updates break". sysforge(1) describes the three ways to use it: the check after each pacman transaction, the repair commands, which need no setup, and the full build suite.
+
+---
+
+- **`4.2.0-B10` — `doctor` and the repair commands read their settings without loading the pipeline.** **Before:** `doctor`'s boot check loaded every pipeline stage to learn the bootloader from `kernel.toml`, and `build`, `revert-to-stock` and `graphics` loaded the toolchain and kernel stages for the notice about a kept profile store, so a fault in a stage could break them. **Now:** those readers are in `primitives/`, and none of these commands loads a stage. An invalid value elsewhere in `kernel.toml` no longer makes `doctor` skip its boot-entry check.

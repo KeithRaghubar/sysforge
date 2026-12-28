@@ -2099,10 +2099,10 @@ def test_suggest_does_not_resurrect_opt_ins_for_broad_selectors():
 
 
 def test_boot_entry_audit_findings_filters_missing(monkeypatch):
-    from sysforge.pipeline.stages.kernel import config as kconfig
+    from sysforge.primitives import bootloader
     from sysforge.primitives import boot_entries as be
     from sysforge.primitives import diagnostics as diag
-    monkeypatch.setattr(kconfig, "load", lambda: kconfig.KernelConfig.from_toml({"enabled": True}))
+    monkeypatch.setattr(bootloader, "configured", lambda: "systemd-boot")
     monkeypatch.setattr(be, "load_entries", lambda d: [])
     monkeypatch.setattr(be, "existing_images", lambda *a: set())
     monkeypatch.setattr(be, "audit", lambda ents, imgs: [
@@ -2115,10 +2115,13 @@ def test_boot_entry_audit_findings_filters_missing(monkeypatch):
     assert all(f.severity == diag.SEV_WARN and f.category == "boot" for f in out)
 
 
-def test_boot_entry_audit_findings_skips_grub(monkeypatch):
-    from sysforge.pipeline.stages.kernel import config as kconfig
-    cfg = kconfig.KernelConfig.from_toml({"enabled": True, "bootloader": "grub"})
-    monkeypatch.setattr(kconfig, "load", lambda: cfg)
+@pytest.mark.parametrize("text", ['bootloader = "grub"\n', None])
+def test_boot_entry_audit_findings_skips_grub(tmp_path, monkeypatch, text):
+    from sysforge.primitives import paths
+    path = tmp_path / "kernel.toml"
+    if text:
+        path.write_text(text)
+    monkeypatch.setattr(paths, "KERNEL_PATH", path)
     # 3.4.0-F5: not applicable to GRUB, so a skip rather than "clean".
     from sysforge.primitives import diagnostics as diag
     assert isinstance(doctor._boot_entry_audit_findings(), diag.Skip)

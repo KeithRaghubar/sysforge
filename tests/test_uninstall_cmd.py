@@ -66,7 +66,7 @@ def test_execute_removes_then_forgets_and_reconciles(tmp_path, monkeypatch):
 
 def test_execute_names_a_profile_store_the_uninstall_leaves_behind(
         tmp_path, monkeypatch, capsys):
-    from sysforge import state_cmd
+    from sysforge.primitives import makepkg_pgo
 
     bs = _bs(tmp_path, {
         "mesa-sysforge": {"build_mode": "pgo", "pkgbase": "mesa-sysforge",
@@ -79,7 +79,7 @@ def test_execute_names_a_profile_store_the_uninstall_leaves_behind(
     monkeypatch.setattr(uninstall_cmd.install_reconcile, "consume_external_installs",
                         lambda bs: uninstall_cmd.install_reconcile.Reconciled([], []))
     seen = []
-    monkeypatch.setattr(state_cmd, "orphaned_profile_lines",
+    monkeypatch.setattr(makepkg_pgo, "orphaned_profile_lines",
                         lambda names: seen.append(set(names)) or ["profile store kept: /s"])
     verb = uninstall_cmd.UninstallVerb()
     monkeypatch.setattr(uninstall_cmd.prompt, "is_interactive", lambda: True)

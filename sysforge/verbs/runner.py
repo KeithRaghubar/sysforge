@@ -171,7 +171,7 @@ def _consolidated_log(verb: Verb, args, _log):
         yield state
         return
 
-    from sysforge.pipeline.state import resolve_state_dir
+    from sysforge.primitives.paths import resolve_state_dir
 
     log_dir = (
         Path(args.log_dir)

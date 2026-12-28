@@ -94,9 +94,6 @@ _LEVEL_3 = ("sysforge.update", "sysforge.pipeline.stages", "sysforge.pipeline.ru
 #: (importing module, level 3 module) edges a level 2 command still reaches.
 _KNOWN_VIOLATIONS: frozenset[tuple[str, str]] = frozenset({
     ("sysforge.doctor", "sysforge.update"),
-    ("sysforge.doctor", "sysforge.pipeline.stages"),
-    ("sysforge.state_cmd", "sysforge.pipeline.stages"),
-    ("sysforge.bench_core", "sysforge.pipeline.stages"),
 })
 
 #: Everything importing ``primitives/linkage.py`` may load.

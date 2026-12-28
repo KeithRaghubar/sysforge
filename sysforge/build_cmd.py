@@ -225,7 +225,7 @@ def _add_recorded_failures(args) -> None:
     its failure is left out, in memory only, as ``state failed`` lists it
     (4.0.0-B1): a replaced ``-git`` package must not come back.
     """
-    from sysforge.pipeline.state import resolve_state_dir
+    from sysforge.primitives.paths import resolve_state_dir
     from sysforge.primitives import install_reconcile
     from sysforge.primitives.build_state import BuildState
 
@@ -416,7 +416,7 @@ class BuildVerb(Verb):
         # recorded label alone: a checkout from elsewhere never contacts the AUR.
         from sysforge.primitives.net_policy import get_policy
         if not get_policy().aur_enabled:
-            from sysforge.pipeline.state import resolve_state_dir
+            from sysforge.primitives.paths import resolve_state_dir
             from sysforge.primitives.aur import is_aur_checkout
             from sysforge.primitives.build_state import BuildState
             bs = BuildState(resolve_state_dir(getattr(args, "state_dir", None))[0])
@@ -570,9 +570,9 @@ class BuildVerb(Verb):
         # -s/-i stripped so makepkg never resolves deps itself, deferred bulk
         # install). The only difference is sync_source=True — build keeps its
         # inline per-package source sync (update syncs up front in Phase 2).
-        from sysforge.pipeline.state import (
+        from sysforge.primitives.paths import resolve_state_dir
+        from sysforge.primitives.pipeline_state import (
             PipelineState, get_toolchain_fingerprint, get_toolchain_variant,
-            resolve_state_dir,
         )
         state_dir, _ = resolve_state_dir(getattr(args, "state_dir", None))
         # 3.4.0-F4: building a package is an explicit adoption — lift any

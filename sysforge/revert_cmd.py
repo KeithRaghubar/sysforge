@@ -36,7 +36,7 @@ All paths then ``state forget`` the entry and run
 from __future__ import annotations
 
 
-from sysforge.pipeline.state import resolve_state_dir
+from sysforge.primitives.paths import resolve_state_dir
 from sysforge.primitives import config, journal, pacman, prompt  # noqa: F401 — pacman, prompt: tests patch them here
 from sysforge.primitives.build_state import BuildState
 from sysforge.primitives.stage_sentinel import Recovery

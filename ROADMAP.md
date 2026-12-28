@@ -122,7 +122,6 @@ canonical ordering.
 | `4.2.0-F6` | doctor --apply and update rebuild a broken package through one shared repair | high | medium | minor |
 | `4.2.0-B5` | an AUR package rebuilt by another tool at the same version stays recorded as sysforge's build | med | small | patch |
 | `4.2.0-B6` | the first-install notice doesn't ask for setup that the hooks and repair commands don't need | med | small | patch |
-| `4.2.0-B10` | doctor reads boot and state settings without loading the pipeline | med | small | patch |
 | `4.2.0-B11` | the linkage hook loads only the code it uses | med | small | patch |
 | `4.2.0-B12` | doctor gives no build advice where sysforge has built nothing | med | small | patch |
 | `4.2.0-DOC3` | the docs say that sysforge works alongside another AUR helper | med | small | patch |
@@ -312,15 +311,6 @@ canonical ordering.
   its checks never runs it. Cap the files in `tools/pacman-hook-helper.sh`, without losing the names that
   `install_reconcile` needs to notice a package replaced outside sysforge.
   *Priority: low · Effort: small · Bump: patch* — the files are small and the growth is slow.
-
----
-
-- **`4.2.0-B10` — `doctor` reads boot and state settings without loading the pipeline.** Its boot check imports
-  `pipeline.stages.kernel.config` to learn the bootloader, which loads all the stage modules (32 on
-  2026-12-27), so a fault in a level 3 stage can break a level 2 check. Move the reader it needs to
-  `primitives/`, leaving a re-export. `doctor`, `graphics_cmd`, `revert_cmd`, `build_cmd` and `build_core` also import
-  `resolve_state_dir` through `pipeline.state`; take it from `primitives/paths.py`, its home.
-  *Priority: med · Effort: small · Bump: patch* — nothing fails today, but `4.2.0-DEV3` lists it as a violation.
 
 ---
 
