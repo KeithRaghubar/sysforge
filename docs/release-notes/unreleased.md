@@ -151,8 +151,8 @@ https://keepachangelog.com/en/1.1.0/
 - **`4.2.0-F15` — output is coloured the same way everywhere.**
   - **Before:** on a log line only the tag and some levels had colour, and most reports had none.
   - **Now:** the log prefix is styled as a whole, commands you can run are cyan, and a status such as `ok`,
-    `drifted` or `failed` has the same colour in every report. Table headers and diffs are coloured too. `color
-    = "never"` under `[ui]` in `sysforge.toml`, `--color=never` or `NO_COLOR` turns it all off, as before.
+    `drifted` or `failed` has the same colour in every report. Table headers and diffs are coloured too.
+    `color = "never"` under `[ui]` in `sysforge.toml`, `--color=never` or `NO_COLOR` turns it all off, as before.
 
 ---
 
@@ -272,8 +272,8 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.2.0-DEV7` — a hung download no longer holds up the e2e job.**
-  - **Before:** the job had no time limit, and a scenario cut short left a record that made the later ones fail
-    or wait for an answer.
+  - **Before:** the job had no time limit, and a scenario cut short left a record that made the later ones
+    fail or wait for an answer.
   - **Now:** the job stops after 45 minutes and a prompted command after 15, and the record is removed after a
     failed scenario.
 
@@ -592,8 +592,8 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.2.0-B26` — output sent to a pipe has no colour codes in it.**
-  - **Before:** `sysforge state list | grep …` run from a terminal passed the codes along, because only stderr
-    was checked for being a terminal.
+  - **Before:** `sysforge state list | grep …` run from a terminal passed the codes along, because only
+    stderr was checked for being a terminal.
   - **Now:** stdout is checked for what is printed there. `--color=always` still keeps them.
 
 ---
