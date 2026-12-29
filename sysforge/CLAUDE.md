@@ -251,7 +251,8 @@ Mechanism lives in the cited §DESIGN section.
   import) or `primitives/deep_scan.py` `broken_packages` (that plus `Scanner`'s checks, for named packages
   and `doctor pkg --deep`). A new check goes in `Scanner`, reads files only, and first proves itself
   quiet on a full healthy system. A library only an optional dependency brings is
-  `primitives/optional_libs.py`, used by `doctor pkg` (`4.2.0-B14`). §doctor.
+  `primitives/optional_libs.py`: `doctor pkg` reports it as information (`4.2.0-B14`), and
+  `linkage.broken_packages` drops it only when the files db proves it, never on a guess (`4.2.0-B16`). §doctor.
 - **`doctor pkg`'s walk looks nothing up per package** (`4.2.0-B18`): add it to `doctor._Shared`; a check runs
   in `AbiWalk._auditor`, on several threads. §doctor.
 - **Toolchain preflight assumes rustup**: `toolchain_preflight._probe_cc` reads `$RUSTUP_TOOLCHAIN`;

@@ -68,6 +68,14 @@ def test_a_library_some_other_package_has_is_not_optional(libs):
     assert libs().source("glibc", "libother.so.1", guess=True) is None
 
 
+@pytest.mark.parametrize("guess", [False, True])
+def test_a_library_missing_from_an_installed_owner_is_not_optional(libs, monkeypatch, guess):
+    """The files database is older than the upgrade that dropped it (4.2.0-B16)."""
+    lib = libs()
+    monkeypatch.setitem(_FIELDS, "libx11", {"%OPTDEPENDS%": [], "%PROVIDES%": []})
+    assert lib.source("groff", "libX11.so.6", guess=guess) is None
+
+
 def test_a_package_without_optional_dependencies_has_nothing_optional(libs):
     assert libs().source("cairo", "libgd.so.3", guess=True) is None
 

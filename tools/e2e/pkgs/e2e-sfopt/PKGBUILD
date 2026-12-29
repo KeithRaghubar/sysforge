@@ -1,0 +1,22 @@
+# A local package with a plugin for a library that only its optional dependency
+# brings (4.2.0-B16). It links the plugin against a stand-in with the soname of
+# Arch's gd and doesn't ship it, so nothing here needs gd installed.
+pkgname=e2e-sfopt
+pkgver=1.0
+pkgrel=1
+pkgdesc="sysforge end-to-end test plugin"
+arch=('x86_64')
+license=('MIT')
+optdepends=('gd: for the thumbnail plugin')
+source=('plugin.c')
+sha256sums=('SKIP')
+
+build() {
+    echo 'int sfe2e_gd(void) { return 1; }' > gd.c
+    ${CC:-cc} $CFLAGS -shared -fPIC -Wl,-soname,libgd.so.3 -o libgd.so gd.c
+    ${CC:-cc} $CPPFLAGS $CFLAGS $LDFLAGS -shared -fPIC -o thumb.so plugin.c -L. -lgd
+}
+
+package() {
+    install -Dm755 thumb.so "$pkgdir/usr/lib/e2e-sfopt/thumb.so"
+}

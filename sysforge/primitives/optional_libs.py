@@ -119,6 +119,10 @@ class OptionalLibraries:
         if not absent:
             return None
         owners = self._packages_with(pkgname, soname)
+        if owners & self._fields.keys():
+            # Its owner is installed without it: the files database is older
+            # than an upgrade that dropped the library, which is a real break.
+            return None
         if owners:
             named = {e: e.partition(":")[0].strip() for e in absent}
             # The package that has the library, before one that depends on it.

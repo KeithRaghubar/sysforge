@@ -26,6 +26,16 @@ out=$(sysforge doctor pkg glibc --abi </dev/null 2>&1) || fail "doctor found gli
 grep "libgd.so.3" <<<"$out" | grep -q "INFO.*optional dependency.*gd" \
     || fail "doctor did not put libgd.so.3 down to the optional gd: $out"
 
+step "a plugin for an optional library is no break, for repair and the hook too"
+# The files database says that gd has the library (4.2.0-B16).
+sudo pacman -Fy --noconfirm >/dev/null
+opt=$(stage_pkg e2e-sfopt)
+out=$(build_pkg "$opt" 1.0) || fail "installing e2e-sfopt failed: $out"
+if grep "repair before you reboot\|e2e-sfopt:" <<<"$out"; then fail "the hook named e2e-sfopt"; fi
+sysforge repair e2e-sfopt --dry-run </dev/null || fail "repair would rebuild e2e-sfopt"
+out=$(sysforge doctor pkg e2e-sfopt --abi </dev/null 2>&1) || fail "doctor found e2e-sfopt broken: $out"
+grep -q "libgd.so.3.*optional dependency gd" <<<"$out" || fail "doctor did not name gd: $out"
+
 step "the hook names the package a library upgrade breaks"
 sed -i "s/^_so=.*/_so=2/; s/^pkgver=.*/pkgver=2.0/" "$lib/PKGBUILD"
 out=$(build_pkg "$lib" 2.0) || fail "the library upgrade failed: $out"

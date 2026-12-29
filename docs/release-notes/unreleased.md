@@ -365,7 +365,8 @@ https://keepachangelog.com/en/1.1.0/
 - **`4.2.0-B11` — the linkage hook loads only the code it uses.**
   - **Before:** the check that runs as root after every pacman transaction also loaded the AUR, git,
     network-policy and configuration code.
-  - **Now:** it loads 13 modules instead of 20, none of them from that code, so less can go wrong in it.
+  - **Now:** it loads 13 modules instead of 20, none of them from that code, so less can go wrong in it. Two
+    more load only when a library is missing.
 
 ---
 
@@ -401,6 +402,17 @@ https://keepachangelog.com/en/1.1.0/
     not track it.
   - **Now:** it says so and compiles the package again. A member of a split package installed later than the
     others takes their record.
+
+---
+
+- **`4.2.0-B16` — `repair`, the linkage hook and `update` leave alone a library that only an optional dependency
+  brings.**
+  - **Before:** an AUR or source-built package with a plugin for an optional library that isn't installed was
+    named after every transaction and offered for a rebuild, which can't bring the library.
+  - **Now:** it doesn't count as broken when pacman's file database (`sudo pacman -Fy` downloads it) shows that
+    an optional dependency has the library. With no database, or one older than the library, it is still
+    reported. `doctor pkg` also no longer calls a library optional when the package that used to have it is
+    installed without it, as after an upgrade newer than the database.
 
 ---
 

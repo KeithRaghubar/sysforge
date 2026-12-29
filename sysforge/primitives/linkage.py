@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import re
 import sys
-from collections.abc import Set
+from collections.abc import Callable, Set
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -59,6 +59,9 @@ def broken_packages(pkgnames, *, files_by_pkg: dict[str, list[str]] | None = Non
     over the local DB, which also answers which libraries some installed
     package ships (``find_missing_needed``'s ``installed_names``).
 
+    A library that only an optional dependency brings is left out: nothing is
+    broken, and a rebuild can't bring it (4.2.0-B16).
+
     Other breaks take longer to find: ``deep_scan`` (4.2.0-F1).
     """
     files = files_by_pkg if files_by_pkg is not None else pacman.get_all_package_files()
@@ -79,7 +82,30 @@ def broken_packages(pkgnames, *, files_by_pkg: dict[str, list[str]] | None = Non
                                               installed_names=installed_names)
         if found:
             out[name] = found
-    return out
+    return _without_optional(out, installed_names) if out else out
+
+
+def _without_optional(broken: dict[str, list[abi_check.AbiFinding]],
+                      installed_names: Callable[[], set[str]],
+                      ) -> dict[str, list[abi_check.AbiFinding]]:
+    """*broken* without what the files database puts down to an uninstalled
+    optional dependency. A guess doesn't count, and a lookup that fails leaves
+    everything in: a rebuild too many is better than a break not reported.
+
+    Imported here because the hook loads this module in every transaction, and
+    needs the lookup only when something is missing.
+    """
+    try:
+        from sysforge.primitives import optional_libs
+        optional = optional_libs.OptionalLibraries(installed_names)
+        needs = [(name, f.soname) for name, found in broken.items() for f in found if f.soname]
+        optional.look_up(needs)
+        brought = {need for need in needs if optional.source(*need, guess=False)}
+    except Exception:
+        return broken
+    kept = {name: [f for f in found if (name, f.soname) not in brought]
+            for name, found in broken.items()}
+    return {name: found for name, found in kept.items() if found}
 
 
 _SONAME_RE = re.compile(r"(?P<stem>.+\.so)\.(?P<ver>\d[\w.]*)")
