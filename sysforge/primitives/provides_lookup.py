@@ -41,7 +41,7 @@ def _seam_run(cmd, **kwargs):
 # already-resolved soname (libfoo.so.2). Same shape as dep_analysis._SONAME_RE
 # but kept local so this module has no cross-dependency.
 _SONAME_ENTRY_RE = re.compile(
-    r"^(?P<base>\S+\.so)(?:=(?P<ver>[^-=\s]+))?(?:-(?P<arch>\d+))?$"
+    r"^(?P<base>[^=\s]+\.so)(?:=(?P<ver>[^=\s]+?))?(?:-(?P<arch>\d+))?$"
 )
 
 _FILES_DB_DIR = Path("/var/lib/pacman/sync")
@@ -83,7 +83,8 @@ def _soname_query_path(entry: str, lib32: bool) -> str | None:
     if m:
         base = m.group("base")
         ver = m.group("ver")
-        soname = f"{base}.{ver}" if ver else base
+        # `libfoo.so=libfoo.so-64`: the soname has no version (4.2.0-B19).
+        soname = f"{base}.{ver}" if ver and ver != base else base
     elif ".so" in entry:
         soname = entry
     else:
