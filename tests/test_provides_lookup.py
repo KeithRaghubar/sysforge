@@ -212,3 +212,20 @@ def test_a_library_without_a_version_is_searched_by_its_own_name():
     from sysforge.primitives.provides_lookup import _soname_query_path
     entry = "libgegl-npd-0.4.so=libgegl-npd-0.4.so-64"
     assert _soname_query_path(entry, lib32=False) == "usr/lib/libgegl-npd-0.4.so"
+
+
+def test_packages_with_libraries_asks_once_and_prefers_the_library_directory(monkeypatch):
+    from types import SimpleNamespace
+    rows = [("extra", "postgresql-libs", "18-1", "usr/lib/libpq.so.5"),
+            ("extra", "postgresql-old-upgrade", "17-1", "opt/pgsql-17/lib/libpq.so.5"),
+            ("extra", "r", "4-1", "usr/lib/R/lib/libR.so"),
+            ("multilib", "lib32-gd", "2-1", "usr/lib32/libgd.so.3")]
+    calls = []
+    monkeypatch.setattr(pl.run, "probe", lambda argv: (calls.append(argv), SimpleNamespace(
+        returncode=1, stdout="".join("\0".join(r) + "\n" for r in rows)))[1])
+    found = pl.packages_with_libraries(
+        [("libpq.so.5", False), ("libR.so", False), ("libgd.so.3", True), ("libno.so", False)])
+    assert found == {("libpq.so.5", False): {"postgresql-libs"}, ("libR.so", False): {"r"},
+                     ("libgd.so.3", True): {"lib32-gd"}}
+    assert len(calls) == 1
+    assert pl.packages_with_libraries([]) == {} and len(calls) == 1

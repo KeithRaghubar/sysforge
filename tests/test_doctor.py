@@ -2413,7 +2413,8 @@ def test_a_library_from_an_optional_dependency_is_information(monkeypatch, capsy
     monkeypatch.setattr(doctor.pacman, "get_foreign_packages",
                         lambda: {"glibc": "2"} if foreign else {})
     monkeypatch.setattr(doctor.pacman, "get_group_members", lambda group: set())
-    monkeypatch.setattr(doctor.pacman, "get_all_package_files", dict)
+    monkeypatch.setattr(doctor.pacman, "get_all_package_files", lambda **k: {})
+    monkeypatch.setattr(doctor.pacman, "get_all_package_depends", dict)
     monkeypatch.setattr(doctor.pacman, "get_all_package_fields", lambda *s: {
         "glibc": {"%OPTDEPENDS%": ["gd: for memusagestat"], "%PROVIDES%": []}})
     monkeypatch.setattr(doctor.optional_libs, "files_db_present", lambda: False)

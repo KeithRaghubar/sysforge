@@ -19,9 +19,9 @@ _FIELDS = {
                  "%PROVIDES%": []},
     "cairo": {"%OPTDEPENDS%": [], "%PROVIDES%": []},
 }
-_OWNERS = {"libgd.so.3": ["extra/gd"], "libX11.so.6": ["extra/libx11"],
-           "libgtk-3.so.0": ["extra/gtk3"], "libQt6Gui.so.6": ["extra/qt6-base"],
-           "libother.so.1": ["extra/other"]}
+_OWNERS = {"libgd.so.3": {"gd"}, "libX11.so.6": {"libx11"},
+           "libgtk-3.so.0": {"gtk3"}, "libQt6Gui.so.6": {"qt6-base"},
+           "libother.so.1": {"other"}}
 
 
 @pytest.fixture
@@ -29,8 +29,8 @@ def libs(monkeypatch):
     def make(*, files_db=True, installed=()):
         monkeypatch.setattr(optional_libs.pacman, "get_all_package_fields", lambda *s: _FIELDS)
         monkeypatch.setattr(optional_libs, "files_db_present", lambda: files_db)
-        monkeypatch.setattr(optional_libs, "suggest_for_soname",
-                            lambda soname, lib32=False: _OWNERS.get(soname, []))
+        monkeypatch.setattr(optional_libs, "packages_with_libraries", lambda wanted: {
+            key: _OWNERS[key[0]] for key in wanted if key[0] in _OWNERS})
         brings = {"libxaw": "libx11\nlibxt\nlibxaw\n", "gd": "gd\n",
                   "gcr": "gtk3\ngcr\n", "gtk3": "gtk3\n",
                   "kguiaddons": "qt6-base\nkguiaddons\n",
@@ -44,7 +44,7 @@ def libs(monkeypatch):
 def test_the_files_database_names_the_optional_dependency(libs):
     found = libs().source("glibc", "libgd.so.3", guess=False)
     assert found.packages == ["gd"] and found.certain
-    assert found.message("memusagestat", "libgd.so.3") == (
+    assert found.message("memusagestat", ["libgd.so.3"]) == (
         "memusagestat: libgd.so.3 is not installed; it comes with the optional dependency "
         "gd (for memusagestat)")
 
@@ -59,7 +59,7 @@ def test_the_package_that_has_the_library_comes_before_one_that_needs_it(libs):
 
 def test_either_of_two_that_bring_it_will_do(libs):
     found = libs().source("pinentry", "libQt6Gui.so.6", guess=False)
-    assert found.message("pinentry-qt", "libQt6Gui.so.6").endswith(
+    assert found.message("pinentry-qt", ["libQt6Gui.so.6"]).endswith(
         "optional dependency kguiaddons or kwindowsystem")
 
 
@@ -77,7 +77,7 @@ def test_without_a_files_database_it_is_a_guess_the_caller_must_accept(libs):
     assert lib.source("glibc", "libgd.so.3", guess=False) is None
     found = lib.source("glibc", "libgd.so.3", guess=True)
     assert found.packages == ["gd"] and not found.certain
-    assert "probably" in found.message("memusagestat", "libgd.so.3")
+    assert "probably" in found.message("memusagestat", ["libgd.so.3"])
 
 
 @pytest.mark.parametrize("soname, installed", [
@@ -87,3 +87,23 @@ def test_without_a_files_database_it_is_a_guess_the_caller_must_accept(libs):
 def test_another_version_installed_means_a_soname_bump_not_a_guess(libs, soname, installed):
     lib = libs(files_db=False, installed=[installed])
     assert lib.source("glibc", soname, guess=True) is None
+
+
+def test_several_libraries_of_one_dependency_are_one_message(libs):
+    """opencv's viz module needs 21 libraries of vtk."""
+    found = libs().source("glibc", "libgd.so.3", guess=False)
+    assert found.message("viz", ["libgd.so.3", "libgdextra.so.3", "libgdmore.so.3"]) == (
+        "viz: libgd.so.3 and 2 more are not installed; they come with the optional dependency "
+        "gd (for memusagestat)")
+
+
+def test_one_search_answers_for_every_package(libs, monkeypatch):
+    lib = libs()
+    searches = []
+    monkeypatch.setattr(optional_libs, "packages_with_libraries", lambda wanted: (
+        searches.append(set(wanted)), {("libgd.so.3", False): {"gd"}})[1])
+    lib.look_up([("glibc", "libgd.so.3"), ("groff", "libnowhere.so.1"), ("cairo", "libz.so.9")])
+    assert lib.source("glibc", "libgd.so.3", guess=False).packages == ["gd"]
+    assert lib.source("groff", "libnowhere.so.1", guess=False) is None
+    # cairo has no optional dependencies, so its library isn't searched for.
+    assert searches == [{("libgd.so.3", False), ("libnowhere.so.1", False)}]

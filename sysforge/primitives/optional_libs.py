@@ -16,18 +16,19 @@ optional dependencies that aren't installed, and no version of the library is.
 A soname bump, the break that matters, leaves another version behind.
 
 Public API:
+    OptionalLibraries(installed_files).look_up([(pkgname, soname), ...])
     OptionalLibraries(installed_files).source(pkgname, soname, guess=...)
         -> OptionalSource | None
 """
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from functools import cached_property
 
 from sysforge.primitives import pacman, run
-from sysforge.primitives.provides_lookup import files_db_present, suggest_for_soname
+from sysforge.primitives.provides_lookup import files_db_present, packages_with_libraries
 
 _BARE_RE = re.compile(r"[<>=].*")
 
@@ -44,13 +45,18 @@ class OptionalSource:
     def packages(self) -> list[str]:
         return [e.partition(":")[0].strip() for e in self.entries]
 
-    def message(self, name: str, soname: str) -> str:
-        """What to say about the file *name*, which needs *soname*."""
+    def message(self, name: str, sonames: Sequence[str]) -> str:
+        """What to say about the file *name*, which needs *sonames*."""
+        if len(sonames) > 1:
+            what = f"{sonames[0]} and {len(sonames) - 1} more are not installed; they"
+            come, belong = "come", "belong"
+        else:
+            what, come, belong = f"{sonames[0]} is not installed; it", "comes", "belongs"
         if not self.certain:
-            return (f"{name}: {soname} is not installed; it probably belongs to an optional "
+            return (f"{name}: {what} probably {belong} to an optional "
                     f"dependency that isn't installed ({', '.join(self.packages)})")
         reason = self.entries[0].partition(":")[2].strip() if len(self.entries) == 1 else ""
-        return (f"{name}: {soname} is not installed; it comes with the optional dependency "
+        return (f"{name}: {what} {come} with the optional dependency "
                 f"{' or '.join(self.packages)}{f' ({reason})' if reason else ''}")
 
 
@@ -93,14 +99,18 @@ class OptionalLibraries:
             self._brought[dep] = {dep, *(r.stdout.split() if r.returncode == 0 else ())}
         return self._brought[dep]
 
-    def _packages_with(self, soname: str, lib32: bool) -> set[str]:
-        if not files_db_present():
-            return set()
-        key = (soname, lib32)
-        if key not in self._owners:
-            self._owners[key] = {c.rpartition("/")[2]
-                                 for c in suggest_for_soname(soname, lib32=lib32)}
-        return self._owners[key]
+    def look_up(self, needs: Iterable[tuple[str, str]]) -> None:
+        """Search the files database once for every ``(pkgname, soname)`` that
+        :meth:`source` will be asked about."""
+        wanted = {(soname, pkgname.startswith("lib32-")) for pkgname, soname in needs
+                  if self._not_installed(pkgname)} - self._owners.keys()
+        if wanted and files_db_present():
+            found = packages_with_libraries(wanted)
+            self._owners.update((key, found.get(key, set())) for key in wanted)
+
+    def _packages_with(self, pkgname: str, soname: str) -> set[str]:
+        self.look_up([(pkgname, soname)])
+        return self._owners.get((soname, pkgname.startswith("lib32-")), set())
 
     def source(self, pkgname: str, soname: str, *, guess: bool) -> OptionalSource | None:
         """The optional dependencies of *pkgname* that bring *soname*, or None
@@ -108,7 +118,7 @@ class OptionalLibraries:
         absent = self._not_installed(pkgname)
         if not absent:
             return None
-        owners = self._packages_with(soname, pkgname.startswith("lib32-"))
+        owners = self._packages_with(pkgname, soname)
         if owners:
             named = {e: e.partition(":")[0].strip() for e in absent}
             # The package that has the library, before one that depends on it.

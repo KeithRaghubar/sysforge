@@ -388,9 +388,10 @@ https://keepachangelog.com/en/1.1.0/
 - **`4.2.0-B14` — `doctor pkg` lists a library that only an optional dependency brings as information.**
   - **Before:** on a fresh system it warned that glibc's `memusagestat` could not find `libgd.so.3`, although
     nothing was broken.
-  - **Now:** it says which optional dependency has the library (`gd`), and the package counts as healthy.
-    Without pacman's file database (`sudo pacman -Fy` downloads it) that is a guess, worded as one, and made
-    only for repo packages when no version of the library is installed. Anything else is still a warning.
+  - **Now:** it says which optional dependency has the library (`gd`), once for each program or plugin, and the
+    package counts as healthy. Without pacman's file database (`sudo pacman -Fy` downloads it) that is a guess,
+    worded as one, and made only for repo packages when no version of the library is installed. Anything else is
+    still a warning.
 
 ---
 
