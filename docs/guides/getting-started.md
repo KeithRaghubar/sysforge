@@ -1,7 +1,7 @@
 # Getting Started with SysForge
 
-From installing SysForge to your first optimized build, and what happens to that package
-afterwards. The [README](../../README.md#quick-start) has the short version.
+What SysForge does once it is installed, then your first optimized build and what happens to that
+package afterwards. The [README](../../README.md#quick-start) has the short version.
 
 ---
 
@@ -13,7 +13,8 @@ afterwards. The [README](../../README.md#quick-start) has the short version.
   graphics/DKMS features are validated on Arch only. `sysforge doctor system --distro` reports
   which tier the machine you are on falls in.
 - Python 3.11+, plus `makepkg`, `pacman` and `sudo`.
-- No other AUR helper: SysForge handles AUR builds directly.
+- Nothing else for the AUR: SysForge builds AUR packages itself. It also
+  [works beside another AUR helper](#beside-another-aur-helper).
 
 SysForge's writable runtime directories (`/var/lib/sysforge`, `/var/cache/sysforge`) are owned by
 the `sysforge` group. The package install creates the group; the first privileged run also adds
@@ -23,14 +24,32 @@ may just be prompted for `sudo` once more than usual.
 
 ---
 
-## The five steps
+## How much of it to use
+
+There is one package and nothing to choose when you install it:
+
+1. **Get told.** Installing is enough. After every `pacman` transaction SysForge checks your AUR
+   packages and names each one that broke. Desktop notifications start at your next login.
+2. **Repair and diagnose.** When something is wrong, run `sysforge repair`, `sysforge doctor` or
+   `sysforge graphics check`. They need no setup.
+3. **Build with it.** `sysforge build` and `sysforge update` build packages with your compiler flags
+   and keep them current. This is the part that has a setup, below.
+
+You can stop at any of them, and go further later by running the next command. The first two never
+take over a package that another tool installed.
+
+---
+
+## Building with it, in five steps
+
+For the check and the repair commands, step 1 is all you need.
 
 ```bash
 # 1. Install from the AUR
 git clone https://aur.archlinux.org/sysforge.git
 cd sysforge && makepkg -si
 
-# 2. One-time bootstrap (sysforge reminds you until both complete)
+# 2. One-time setup (build and update offer it until both complete)
 sudo sysforge run reconfigure   # adopt system/toolchain defaults
 sudo sysforge run hardware      # detect CPU/GPU, write the hardware profile
 
@@ -66,23 +85,7 @@ the repos' LLVM and make it the default compiler, set `enabled = true`, `compile
 
 ## What a build does
 
-```mermaid
-flowchart TD
-    accTitle: What sysforge build does
-    accDescr: The PKGBUILD is found and its profile picked, you review a changed source, dependencies are installed, makepkg builds the package and pacman installs it when you passed -i. A refused review or a failed build is recorded for build --failed.
-    find["Find the PKGBUILD<br/>(yours, the AUR or Arch's packaging repos)"] --> repo{"Repo package, first time?"}
-    repo -- yes --> optin["Ask to build it from source<br/>(the answer is saved)"] --> review
-    repo -- no --> review{"Source changed since<br/>you last accepted it?"}
-    review -- yes --> ask["Show the change and ask"]
-    review -- no --> deps
-    ask -- accepted --> deps["Install missing dependencies,<br/>building AUR ones first"]
-    ask -- refused --> failed["Recorded for<br/>sysforge build --failed"]
-    deps --> profile["Pick the profile a rule matches"]
-    profile --> make["Build with those flags"]
-    make -- fails --> failed
-    make --> install["With -i: pacman installs it"]
-    install --> kept["sysforge update maintains it"]
-```
+![The PKGBUILD is found and its profile picked, you review a changed source, dependencies are installed, makepkg builds the package and pacman installs it when you passed -i. A refused review or a failed build is recorded for build --failed.](../assets/quickstart.svg)
 
 `sysforge resolve <pkg>` shows which profile that step picks, and why, without building.
 
@@ -94,6 +97,8 @@ Anything you `build` is then *maintained*: `sysforge update` rebuilds it from so
 advances. This works for repo packages too: `sysforge build mesa` keeps your optimized mesa
 current. The first time, `build` asks before it builds a repo package from source, and saves
 your answer in `packages.toml`:
+
+![The first time you build a package that Arch's repos carry, sysforge asks before it builds it from source and saves the answer. Then it checks out Arch's own PKGBUILD, builds it with your profile, installs it in the sf-build group and maintains it. Answering no builds nothing.](../assets/repo-build.svg)
 
 ![sysforge build tree -si asks whether to build the repo package tree from source, compiles it with -march=native, and pacman -Qi then shows it in the sf-build group](../assets/repo-build.gif)
 
@@ -110,6 +115,19 @@ takes it back.
 
 When a profile or the compiler changes, `update` also notices packages built the old way. The
 [drift guide](drift.md) explains what it rebuilds on its own and what it only reports.
+
+---
+
+## Beside another AUR helper
+
+You can keep the helper you have. SysForge's hooks run after every `pacman` transaction, whichever tool
+started it, and name any AUR package it broke. `sysforge repair` rebuilds that package and leaves it to
+the tool that installed it.
+
+`sysforge update` goes further: it covers every installed AUR package, and one it rebuilds becomes a
+SysForge build, which `update` then maintains. To keep the other helper from replacing those builds, let
+`sysforge setup` add `IgnoreGroup = sf-build` to `/etc/pacman.conf`: they are all in that group, and
+`pacman` and tools that follow its configuration skip them.
 
 ---
 
@@ -147,23 +165,9 @@ asks before building it. `--yes`, or
 `confirm_plan = false` in `packages.toml`, skips the question. `sysforge setup` asks about
 these choices (confirmation, review, AUR, build sandbox) and saves the ones you change.
 
-```mermaid
-flowchart TD
-    accTitle: What sysforge update does
-    accDescr: Update previews the system upgrade, syncs sources, compares versions, asks for review and then for confirmation. Only after that does it upgrade the system, check again for packages that now need a rebuild, build and install. A package found by that second check can still ask for review.
-    preview["Preview the system upgrade<br/>(only when this run does one)"] --> sync["Sync package sources"]
-    sync --> check["Compare versions, and look for<br/>builds missing a library"]
-    check --> review["Review each changed source"]
-    review --> plan["Print the plan"]
-    plan --> proceed{"Proceed?"}
-    proceed -- no --> stop["Stop: nothing is<br/>built or installed"]
-    proceed -- yes --> upgrade["Upgrade the system<br/>(sudo pacman -Syu)"]
-    upgrade --> recheck{"Does the upgrade need<br/>a rebuild not in the plan?"}
-    recheck -- "yes, not reviewed yet" --> late["Review it now"] --> build
-    recheck -- "no, or already reviewed" --> build["Build each package"]
-    build --> install["Install the builds"]
-    install --> summary["Summary: built, failed, refused"]
-```
+![Update previews the system upgrade, syncs sources, compares versions, asks for review and then for confirmation. Only after that does it upgrade the system, check again for packages that now need a rebuild, build and install. A package found by that second check can still ask for review.](../assets/update.svg)
+
+![cbonsai 1.4.0 is installed; sysforge update finds 1.4.2, shows its PKGBUILD for review, prints the plan, asks to proceed, and builds and installs it](../assets/update.gif)
 
 To stop sysforge asking anything at all, even at a terminal (an overnight `update` left
 running, an `ssh -t` script), pass `--unattended`, or set `unattended = true` under `[ui]` in

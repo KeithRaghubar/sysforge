@@ -327,9 +327,11 @@ _RN_ENTRY_RE = re.compile(
 
 _BEFORE_LABEL = "**Before:**"
 _NOW_LABEL = "**Now:**"
+#: A label anywhere but at the start of its own nested bullet.
+_INLINE_LABEL_RE = re.compile(r"(?<!^  - )\*\*(?:Before|Now):\*\*")
 
 
-def _check_before_now(text: str, cur_id: str, typ: str, where: str) -> list[Finding]:
+def _check_before_now(lines: list[str], cur_id: str, typ: str, where: str) -> list[Finding]:
     """An entry's body labels which behaviour each part describes.
 
     A title states the behaviour after the change; the body says what it was
@@ -339,8 +341,11 @@ def _check_before_now(text: str, cur_id: str, typ: str, where: str) -> list[Find
     title and the fix in the body). Every entry has a `**Now:**`; a `B` entry
     also has a `**Before:**`, since a fix always replaces a behaviour, and it
     comes first. Other types add `**Before:**` when they replace something.
+    Each part is its own nested bullet: run together in one paragraph, the two
+    are hard to tell apart (4.2.0-DEV5).
     """
     findings: list[Finding] = []
+    text = "\n".join(lines)
     now = text.find(_NOW_LABEL)
     before = text.find(_BEFORE_LABEL)
     if now < 0:
@@ -360,6 +365,12 @@ def _check_before_now(text: str, cur_id: str, typ: str, where: str) -> list[Find
         findings.append(Finding(
             "changelog", "error", where,
             f"`{cur_id}`: `{_BEFORE_LABEL}` must come before `{_NOW_LABEL}`",
+        ))
+    if any(_INLINE_LABEL_RE.search(line) for line in lines):
+        findings.append(Finding(
+            "changelog", "error", where,
+            f"`{cur_id}`: put `{_BEFORE_LABEL}` and `{_NOW_LABEL}` each on its own "
+            f"line, as a bullet under the title (`  - {_NOW_LABEL} …`)",
         ))
     return findings
 
@@ -413,7 +424,7 @@ def _check_accumulator_id_order(repo: Path, unreleased: Path) -> list[Finding]:
                     "ROADMAP.md entries use",
                 ))
             cur_id = f"{key[0]}.{key[1]}.{key[2]}-{key[3]}{key[4]}"
-            findings.extend(_check_before_now(text, cur_id, key[3],
+            findings.extend(_check_before_now(block, cur_id, key[3],
                                               f"{rel}:{lineno}"))
             if key[3] == "DOC" and heading != "Changed":
                 findings.append(Finding(

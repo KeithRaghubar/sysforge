@@ -43,14 +43,14 @@ check_standards = _load()
 
 # The Before/Now labels every accumulator entry carries; added to each entry
 # body unless a test is about the labels themselves.
-_LABELS = "**Before:** w. **Now:** "
+_LABELS = "\n  - **Before:** w.\n  - **Now:** "
 
 
 def _write_notes(repo: Path, body: str, *, labels: bool = True) -> None:
     notes = repo / "docs" / "release-notes"
     notes.mkdir(parents=True)
     if labels:
-        body = body.replace(".** ", ".** " + _LABELS)
+        body = body.replace(".** ", ".**" + _LABELS)
     (notes / "unreleased.md").write_text(body, encoding="utf-8")
 
 
@@ -287,9 +287,22 @@ def test_entry_without_now_is_error(tmp_path):
 
 
 def test_feature_needs_no_before(tmp_path):
-    _write_notes(tmp_path, "# t\n\n## Added\n\n- **`1.0.0-F1` — a thing.** "
-                           "**Now:** it does x.\n", labels=False)
+    _write_notes(tmp_path, "# t\n\n## Added\n\n- **`1.0.0-F1` — a thing.**\n"
+                           "  - **Now:** it does x.\n", labels=False)
     assert check_standards.check_changelog(tmp_path) == []
+
+
+@pytest.mark.parametrize("body", [
+    " **Before:** it broke. **Now:** it works.",
+    "\n  - **Before:** it broke. **Now:** it works.",
+    "\n  **Before:** it broke.\n  **Now:** it works.",
+])
+def test_before_and_now_on_one_line_is_error(tmp_path, body):
+    """4.2.0-DEV5. Markdown joins the last form into one paragraph too."""
+    _write_notes(tmp_path, f"# t\n\n## Fixed\n\n- **`1.0.0-B1` — x works.**{body}\n",
+                 labels=False)
+    msgs = [f.message for f in check_standards.check_changelog(tmp_path)]
+    assert len(msgs) == 1 and "each on its own line" in msgs[0], msgs
 
 
 def test_fix_without_before_is_error(tmp_path):

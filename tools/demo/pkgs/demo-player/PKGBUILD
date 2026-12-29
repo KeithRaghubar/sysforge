@@ -1,0 +1,19 @@
+# The program in the repair, update and checks recordings (docs/assets/*.tape).
+# It links demo-render, and depends on it by name only, as most packages do.
+pkgname=demo-player
+pkgver=1.0
+pkgrel=1
+pkgdesc="sysforge demo: a program that links demo-render"
+arch=('x86_64')
+license=('MIT')
+depends=('demo-render')
+source=('player.cpp')
+sha256sums=('SKIP')
+
+build() {
+    ${CXX:-c++} $CPPFLAGS $CXXFLAGS $LDFLAGS -o demo-player player.cpp -ldemo-render
+}
+
+package() {
+    install -Dm755 demo-player "$pkgdir/usr/bin/demo-player"
+}

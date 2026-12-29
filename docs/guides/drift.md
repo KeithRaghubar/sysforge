@@ -29,18 +29,9 @@ After every `pacman` transaction, whoever ran it, a hook checks the packages Sys
 (AUR and other foreign packages, and the repo packages it builds from source). The transaction
 itself is never blocked or undone:
 
-```mermaid
-flowchart TD
-    accTitle: How a library breakage is found and fixed
-    accDescr: After a pacman transaction a hook checks whether any AUR or source-built package needs a library that is gone. It names each one with the repair command, flags it and sends a desktop notification, and the next sysforge update rebuilds the flagged packages it tracks.
-    pacman["A pacman transaction finishes"] --> hook{"Does an AUR or source-built package<br/>need a library that is gone?"}
-    hook -- no --> quiet["Nothing is printed"]
-    hook -- yes --> report["pacman's output ends with the package,<br/>the library and the repair command,<br/>and the desktop shows a notification"]
-    report --> flag["The package is flagged"]
-    flag --> tracked{"Does update<br/>maintain it?"}
-    tracked -- yes --> update["The next sysforge update rebuilds it"]
-    tracked -- no --> build["sysforge update names it;<br/>run sysforge repair"]
-```
+![After a pacman transaction a hook checks whether any AUR or source-built package needs a library that is gone. If one does, pacman's output ends with the package, the library and the repair command, and the desktop shows a notification. sysforge repair rebuilds the package; if you don't run it, the next sysforge update rebuilds the ones it maintains.](../assets/repair.svg)
+
+![After sudo pacman -Syu upgrades demo-render, the hook says that demo-player needs a library that is no longer installed, and demo-player fails to start; sysforge repair rebuilds it, and it runs again](../assets/repair.gif)
 
 On a desktop with notifications you also get one naming the package and the repair command, and again
 at each login while it is still broken. In `/etc/sysforge/sysforge.toml`:
@@ -70,7 +61,7 @@ something you built needs. `pacman` and the hook see nothing wrong; the program 
 `sysforge repair <pkg>`, the command `doctor` prints. `doctor` also queues the package, so the next
 `sysforge update` rebuilds it if you don't (`--no-queue` turns that off).
 
-![demo-render was rebuilt at the same version, and demo-app stops with a symbol lookup error; sysforge doctor pkg demo-plugin names the missing std::string symbol; after sysforge build --rebuild, demo-app runs and doctor finds nothing](../assets/symbols.gif)
+![demo-render was rebuilt at the same version, and demo-app stops with a symbol lookup error; sysforge doctor pkg demo-plugin names the missing std::string symbol; after sysforge repair demo-plugin, demo-app runs again](../assets/symbols.gif)
 
 This check reads the shared libraries (`.so` files) a package installs, and only the symbols that carry a
 [version tag](../concepts/shared-libraries-and-abi.md#symbol-versioning), such as `memcpy@GLIBC_2.14`.
@@ -131,10 +122,12 @@ To rebuild a single package instead, use `sysforge build <pkg> --rebuild -si`. W
 `build` can take the package file from the earlier build again, because the version hasn't changed;
 `-si` installs the result.
 
+![You change a profile. The next sysforge update compares the flags each package was built with against the flags it would get now, and reports the ones that differ without rebuilding them. With --explain-drift it lists each difference; with --rebuild-on-flag-drift it rebuilds them.](../assets/drift.svg)
+
 The whole cycle on a fresh install: a package built with the shipped `standard` profile, the
 default switched to `optimized`, the drift reported, then rebuilt with the new flags.
 
-![sysforge update --dry-run --explain-drift lists the CFLAGS and LDFLAGS a package built with the standard profile would change to under optimized, then sysforge update --rebuild-on-flag-drift rebuilds it with -O3](../assets/drift.gif)
+![After the default profile changes to optimized, sysforge update --dry-run --explain-drift lists the CFLAGS and LDFLAGS a package built with the standard profile would change to under optimized, then sysforge update --rebuild-on-flag-drift rebuilds it with -O3](../assets/drift.gif)
 
 ---
 

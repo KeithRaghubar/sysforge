@@ -14,19 +14,16 @@ Set Padding 24
 Set Theme "GitHub Dark"
 Set TypingSpeed 35ms
 Set Framerate 20
-Set WaitTimeout 3m
+Set WaitTimeout 90s
 
-# Off camera: build a package with the shipped default profile (standard),
-# then switch the default to optimized.
 Hide
 Type "podman exec -it -u demo -w /home/demo $DEMO_CONTAINER bash" Enter
 Sleep 1s
-Type "sysforge build cbonsai -si" Enter
+Type ". ~/stage.sh drift" Enter
 Wait+Screen /\[a\]ccept/
 Type "a"
-Wait+Line /\$ ?$/
-Type `sudo sed -i 's/^profile = "standard"/profile = "optimized"/' /etc/sysforge/profiles.toml; PS1='$ '; clear` Enter
-Sleep 1s
+Wait+Line /^\$ ?$/
+Sleep 500ms
 Show
 
 Sleep 500ms

@@ -1,0 +1,275 @@
+# The steps of the flowcharts in this directory. `make diagrams` draws each
+# [chart.NAME] as NAME.svg; tools/diagrams.py says what the keys mean.
+# loop.svg and symbols.svg are drawn by hand.
+#
+# `strip` names the steps shown above NAME.gif, one per command in NAME.tape,
+# with the running one highlighted (tools/demo/add_steps.py).
+
+[chart.repair]
+strip = ["An upgrade removes a library", "A program stops working", "SysForge rebuilds it", "It works again"]
+title = "How a library breakage is found and fixed"
+desc = "After a pacman transaction a hook checks whether any AUR or source-built package needs a library that is gone. If one does, pacman's output ends with the package, the library and the repair command, and the desktop shows a notification. sysforge repair rebuilds the package; if you don't run it, the next sysforge update rebuilds the ones it maintains."
+[[chart.repair.step]]
+text = "A pacman transaction finishes"
+detail = "whichever tool started it"
+[[chart.repair.step]]
+text = "Does an AUR or source-built package need a library that is gone?"
+kind = "question"
+label = "no"
+next = "yes"
+side = { text = "Nothing is printed", kind = "done" }
+[[chart.repair.step]]
+text = "You're told right away"
+detail = "pacman's output ends with the package, the library and the repair command, and the desktop shows a notification"
+[[chart.repair.step]]
+text = "sysforge repair"
+detail = "rebuilds it against the libraries you have now"
+kind = "command"
+label = "not run"
+side = { text = "sysforge update", detail = "rebuilds the ones it maintains, and names the others", kind = "command", back = "" }
+[[chart.repair.step]]
+text = "Checked again, and it works"
+kind = "done"
+
+[chart.quickstart]
+strip = ["Review, build and install", "pacman owns it", "Keep it up to date"]
+title = "What sysforge build does"
+desc = "The PKGBUILD is found and its profile picked, you review a changed source, dependencies are installed, makepkg builds the package and pacman installs it when you passed -i. A refused review or a failed build is recorded for build --failed."
+[[chart.quickstart.step]]
+text = "Find the PKGBUILD"
+detail = "yours, the AUR or Arch's packaging repos"
+[[chart.quickstart.step]]
+text = "Source changed since you last accepted it?"
+kind = "question"
+label = "yes"
+next = "no"
+side = { text = "Show it and ask", back = "accepted", down = "failed", down_label = "refused" }
+[[chart.quickstart.step]]
+text = "Install missing dependencies"
+detail = "building AUR ones first"
+[[chart.quickstart.step]]
+text = "Pick the profile a rule matches"
+[[chart.quickstart.step]]
+text = "Build with those flags"
+label = "fails"
+side = { id = "failed", text = "Recorded for", detail = "sysforge build --failed", kind = "stop" }
+[[chart.quickstart.step]]
+text = "pacman installs it"
+detail = "with -i"
+[[chart.quickstart.step]]
+text = "sysforge update maintains it"
+kind = "done"
+
+[chart.repo-build]
+strip = ["Arch's package", "Build it from source", "Your build is installed"]
+title = "Building a repo package from source"
+desc = "The first time you build a package that Arch's repos carry, sysforge asks before it builds it from source and saves the answer. Then it checks out Arch's own PKGBUILD, builds it with your profile, installs it in the sf-build group and maintains it. Answering no builds nothing."
+[[chart.repo-build.step]]
+text = "sysforge build tree -si"
+kind = "command"
+[[chart.repo-build.step]]
+text = "Build this repo package from source?"
+detail = "asked once; the answer is saved in packages.toml"
+kind = "question"
+label = "no"
+next = "yes"
+side = { text = "Nothing is built", detail = "pacman's package stays", kind = "stop" }
+[[chart.repo-build.step]]
+text = "Check out Arch's own PKGBUILD"
+[[chart.repo-build.step]]
+text = "Build it with your profile's flags"
+[[chart.repo-build.step]]
+text = "Installed over the repo's build"
+detail = "in the sf-build group; sysforge update maintains it"
+kind = "done"
+
+[chart.update]
+strip = ["An older version is installed", "Review, confirm, rebuild", "The new version is installed"]
+title = "What sysforge update does"
+desc = "Update previews the system upgrade, syncs sources, compares versions, asks for review and then for confirmation. Only after that does it upgrade the system, check again for packages that now need a rebuild, build and install. A package found by that second check can still ask for review."
+[[chart.update.step]]
+text = "Preview the system upgrade"
+detail = "only when this run does one"
+[[chart.update.step]]
+text = "Sync sources and compare versions"
+detail = "and look for builds missing a library"
+[[chart.update.step]]
+text = "Review each changed source"
+[[chart.update.step]]
+text = "Print the plan. Proceed?"
+kind = "question"
+label = "no"
+next = "yes"
+side = { text = "Stop", detail = "nothing is built or installed", kind = "stop" }
+[[chart.update.step]]
+text = "Upgrade the system"
+detail = "sudo pacman -Syu"
+[[chart.update.step]]
+text = "Does the upgrade need a rebuild you haven't reviewed?"
+kind = "question"
+label = "yes"
+next = "no"
+side = { text = "Review it now", back = "" }
+[[chart.update.step]]
+text = "Build and install each package"
+[[chart.update.step]]
+text = "Summary: built, failed, refused"
+kind = "done"
+
+[chart.drift]
+strip = ["The profile changes", "See which flags differ", "Rebuild with the new flags"]
+title = "What update does when a build's flags no longer match"
+desc = "You change a profile. The next sysforge update compares the flags each package was built with against the flags it would get now, and reports the ones that differ without rebuilding them. With --explain-drift it lists each difference; with --rebuild-on-flag-drift it rebuilds them."
+[[chart.drift.step]]
+text = "You change a profile"
+detail = "or a rule, or a default flag"
+[[chart.drift.step]]
+text = "sysforge update"
+detail = "compares the flags each package was built with against the ones it would get now"
+kind = "command"
+[[chart.drift.step]]
+text = "Do they differ?"
+kind = "question"
+label = "no"
+next = "yes"
+side = { text = "Nothing to report", kind = "done" }
+[[chart.drift.step]]
+text = "Reported on one line, not rebuilt"
+label = "why?"
+next = "when you want them rebuilt"
+side = { text = "--explain-drift", detail = "lists each flag that differs", kind = "command" }
+[[chart.drift.step]]
+text = "sysforge update --rebuild-on-flag-drift"
+kind = "command"
+[[chart.drift.step]]
+text = "Built with the new flags"
+kind = "done"
+
+[chart.checks]
+strip = ["A program won't start", "A build failed", "Why it failed"]
+title = "Which check to run for which symptom"
+desc = "For one program that will not start, run doctor pkg. For a black screen, stutter or missing acceleration, run graphics check. For the machine in general, run doctor. For a build that failed, run state failed and then log."
+columns = ["What is wrong", "Run", "It looks at"]
+[[chart.checks.choice]]
+when = "One program won't start"
+run = "sysforge doctor pkg PKG"
+gives = "Its dependencies, the libraries it links, its Rust toolchain and its files on disk"
+[[chart.checks.choice]]
+when = "Desktop, driver or game trouble"
+run = "sysforge graphics check"
+detail = "add --perf for stutter"
+gives = "Driver, Wayland and session, plus the libraries every graphics package links"
+[[chart.checks.choice]]
+when = "Something after an update, or you're not sure"
+run = "sysforge doctor"
+gives = "Toolchain, hardware, boot, storage, services, pacman, config and more"
+[[chart.checks.choice]]
+when = "A build failed"
+run = "sysforge state failed"
+detail = "then sysforge log PKG"
+gives = "What failed or was refused, the likely fix, and the build output"
+
+[chart.inspect]
+strip = ["Which flags, and why", "Would it be rebuilt?", "Stop maintaining it", "What SysForge maintains"]
+title = "Asking about one package sysforge builds"
+desc = "For the profile and flags a package gets, and the rule that picks them, run sysforge resolve PKG --show-flags, for whether it would be rebuilt and why, run sysforge update --dry-run, which changes nothing, and for what sysforge maintains and what you opted out, run sysforge state list, which shows both."
+columns = ["You want to know", "Run", "It shows"]
+[[chart.inspect.choice]]
+when = "Which flags does it get, and why?"
+run = "sysforge resolve PKG --show-flags"
+gives = "The profile, the rule that picked it and the compiler flags"
+[[chart.inspect.choice]]
+when = "Would it be rebuilt?"
+run = "sysforge update --dry-run"
+gives = "What update would build and why; nothing changes"
+[[chart.inspect.choice]]
+when = "Who maintains it?"
+run = "sysforge state list"
+gives = "Every package sysforge maintains, and the ones you opted out"
+
+[chart.undo]
+strip = ["Back to the repo build", "Keep it, stop maintaining it", "Remove it"]
+title = "Which command undoes what"
+desc = "revert-to-stock leaves the repo package installed, state forget leaves your build installed but no longer maintained, uninstall leaves nothing installed, and self-uninstall reverts every package a repo carries and removes SysForge."
+columns = ["What you want back", "Run", "You're left with"]
+[[chart.undo.choice]]
+when = "The repo's version of a package"
+run = "sysforge revert-to-stock PKG"
+gives = "The repo package, upgraded by pacman"
+[[chart.undo.choice]]
+when = "Your build, but no more rebuilds"
+run = "sysforge state forget PKG"
+gives = "Your build stays, and update skips it"
+[[chart.undo.choice]]
+when = "The package gone"
+run = "sysforge uninstall PKG"
+gives = "Not installed"
+[[chart.undo.choice]]
+when = "SysForge gone"
+run = "sysforge self-uninstall"
+gives = "Repo packages back; builds no repo carries stay installed"
+
+[chart.kernel]
+title = "What sysforge run kernel does"
+desc = "The kernel source is synced and a preflight gate checks for a fallback kernel and boot space. The build pauses for a config review, then an audit gate stops a kernel that could not boot this machine before anything is installed. After the install a last gate verifies the image, initramfs, boot entry and DKMS modules."
+[[chart.kernel.step]]
+text = "Sync the kernel source"
+[[chart.kernel.step]]
+text = "Gate 1: fallback kernel, and space on /boot?"
+kind = "question"
+label = "no"
+next = "yes"
+side = "stop"
+[[chart.kernel.step]]
+text = "Merge the config, then you review it"
+[[chart.kernel.step]]
+text = "Build"
+[[chart.kernel.step]]
+text = "Gate 2: can this config boot this machine?"
+kind = "question"
+label = "no"
+next = "yes"
+side = { id = "stop", text = "Stop", detail = "no kernel is installed", kind = "stop" }
+[[chart.kernel.step]]
+text = "Install"
+detail = "then mkinitcpio -P and the bootloader update"
+[[chart.kernel.step]]
+text = "Gate 3: image, initramfs, boot entry and DKMS modules in place?"
+kind = "question"
+label = "no"
+next = "yes"
+side = { text = "Reported as an error", detail = "fix it before rebooting, or boot the fallback kernel", kind = "stop" }
+[[chart.kernel.step]]
+text = "Ready to reboot into it"
+kind = "done"
+
+[chart.fresh-install]
+title = "The stages of sysforge run pipeline"
+desc = "From the Arch ISO the pipeline runs install, hardware and configure, then you reboot. On the installed system it runs reconfigure, the optional toolchain stage, packages, and the optional kernel stage."
+[[chart.fresh-install.step]]
+text = "Booted from the Arch ISO"
+kind = "question"
+[[chart.fresh-install.step]]
+text = "1. install"
+[[chart.fresh-install.step]]
+text = "2. hardware"
+[[chart.fresh-install.step]]
+text = "3. configure"
+[[chart.fresh-install.step]]
+text = "Reboot into the installed system"
+detail = "then run it again with --resume"
+kind = "question"
+[[chart.fresh-install.step]]
+text = "4. reconfigure"
+[[chart.fresh-install.step]]
+text = "5. toolchain (opt-in)"
+[[chart.fresh-install.step]]
+text = "6. packages"
+[[chart.fresh-install.step]]
+text = "7. kernel (opt-in)"
+kind = "done"
+
+
+# Drawn by hand, so only its recording's steps are here.
+[chart.symbols]
+strip = ["Same version, same soname", "A program stops working", "doctor names the symbol", "SysForge rebuilds it", "It works again"]

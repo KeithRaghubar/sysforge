@@ -14,12 +14,13 @@ Set Padding 24
 Set Theme "GitHub Dark"
 Set TypingSpeed 35ms
 Set Framerate 20
-Set WaitTimeout 3m
+Set WaitTimeout 90s
 
 Hide
 Type "podman exec -it -u demo -w /home/demo $DEMO_CONTAINER bash" Enter
 Sleep 1s
-Type "PS1='$ '; clear" Enter
+Type ". ~/stage.sh repo-build" Enter
+Wait+Line /^\$ ?$/
 Sleep 500ms
 Show
 

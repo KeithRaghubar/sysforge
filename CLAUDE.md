@@ -24,6 +24,8 @@ make check-design    # guard: DESIGN.md in sync with sources
 make roadmap-view SORT=effort  # print Planned table sorted by a column (read-only)
 make check-shipped   # guard: etc/sysforge, PKGBUILD*, hooks, completions, manpage parity
 make check-standards
+make diagrams        # redraw docs/assets/*.svg after editing docs/assets/diagrams.toml
+make demo-gif TAPE=docs/assets/X.tape  # re-record (real commands in a container)
 make surface         # regenerate tests/data/surface.json after any user-facing change
 make check-surface   # guard: snapshot current; surface changes vs main named in release notes
 make sync-config     # adopt new shipped defaults into untracked live config (add-only)
@@ -63,14 +65,15 @@ Shipped-file edits must pass `make check-shipped`; doc/design edits `make check-
   item **removes it from ROADMAP in the same commit** (git history is the record — drop the whole
   entry, no "done" marker) and **appends its release-note entry to `docs/release-notes/unreleased.md`**
   (Keep a Changelog section; entry leads with its roadmap ID in ROADMAP's own shape —
-  ``- **`<ID>` — <title>.** **Before:** … **Now:** …`` — and is `---`-separated from its neighbour).
+  ``- **`<ID>` — <title>.**``, then `**Before:** …` and `**Now:** …` as two nested bullets — and is
+  `---`-separated from its neighbour).
   **Never leave a reader to guess from tense which behaviour a sentence describes**: the title
   states the behaviour *after* the change (so a bug's ROADMAP title, which names the defect, is
   rewritten), and the body labels its parts `**Before:**` (what it did; required for a `B`, else
   when the change replaces something) then `**Now:**` (what it does; always); `make
-  check-standards` enforces the labels. **Commits and PR descriptions use the same labels**: a
-  subject states the new behaviour, and the body (or each PR summary bullet) gives `Before:` then
-  `Now:`. Keep
+  check-standards` enforces the labels and the layout. **Commits and PR descriptions use the same labels**: a
+  subject states the new behaviour, and the body gives `Before:` then
+  `Now:`, each on its own line; a PR summary bullet is a short title with the two nested under it. Keep
   entries in ascending ID order **within each
   section** — re-sort on every add/remove; order is (version, type, number), so `B` < `DEV` < `DOC` <
   `F` < `Q` < `STD` inside a cycle, and the *first* ID in an entry is its filing ID (later ones are
@@ -93,6 +96,9 @@ Shipped-file edits must pass `make check-shipped`; doc/design edits `make check-
   vocabulary outside the closing "In sysforge" section, upstream sources cited, no numbers
   measured on one machine (`tests/test_concept_pages.py` checks the closing sections, the upstream
   links and the vocabulary); guides link them (and the glossary) rather than re-explaining.
+- **A picture is a set**: `docs/assets/NAME.{tape,gif,svg}`, steps in `diagrams.toml`, no Mermaid in
+  guides (`tests/test_pictures.py`). A change to output or a flow a picture shows redraws or re-records it
+  in the same change. §Release Process.
 - **`DOC` IDs are for user-facing docs only** (`docs/guides/`, `docs/concepts/`, README, man page,
   comments in shipped `etc/sysforge/*.toml`) and file under
   `## Changed` (patch; lint-enforced). Internal docs (design, CLAUDE.md, ROADMAP) get no ID;

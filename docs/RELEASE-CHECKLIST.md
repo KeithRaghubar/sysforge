@@ -122,6 +122,16 @@ The gates only *detect* stale generated files; they never fix them.
 make release-regen      # make design roadmap-table; fails listing whatever moved: commit it
 ```
 
+No gate can tell that a recording is out of date: each run shows new dates, build times and package
+versions, so the files always differ. Look at them instead:
+
+```bash
+make demo-gif           # re-records every tape in docs/assets/ from the committed HEAD
+```
+
+- [ ] Each new recording compared with the committed one. Commit those whose content changed, and
+      `git restore` the rest: stage 6 refuses a dirty tree.
+
 ## Stage 3: Static gates
 
 ```bash

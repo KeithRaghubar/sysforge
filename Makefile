@@ -1,4 +1,4 @@
-.PHONY: all help surface check-surface repo-layout install-hooks dev venv build install dev-install dev-uninstall clean distclean test test-x test-live lint typecheck coverage coverage-ratchet coverage-ratchet-update man demo-gif readme-preview \
+.PHONY: all help surface check-surface repo-layout install-hooks dev venv build install dev-install dev-uninstall clean distclean test test-x test-live lint typecheck coverage coverage-ratchet coverage-ratchet-update man diagrams demo-gif readme-preview \
         dev-deps dev-deps-core dev-deps-pkg dev-deps-container dev-deps-release dev-deps-docs dev-deps-list \
         lint-py lint-sh \
         bench-completions check-shipped check-personal check-standards check-bump check-standards-at next-id next-bump design check-design pre-release print-gates audit \
@@ -484,8 +484,11 @@ man: ## Render the man page from the scdoc source
 	  --out man/sysforge.1.scd
 	scdoc < man/sysforge.1.scd > man/sysforge.1
 
+diagrams: ## Redraw the flowcharts in docs/assets/ from diagrams.toml
+	uv run --no-sync python tools/diagrams.py
+
 # Real commands in a fresh Arch container (tools/demo/); TAPE= re-records just one.
-demo-gif: ## Re-record the terminal recordings in docs/assets/ (TAPE=, needs vhs + podman)
+demo-gif: ## Re-record the terminal recordings in docs/assets/ (TAPE=, needs vhs, podman, ffmpeg)
 	bash tools/record-demo.sh $(TAPE)
 
 # GitHub's own renderer; FILE= previews any other Markdown file (a guide, a concept page).

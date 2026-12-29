@@ -56,6 +56,8 @@ sysforge packages list          # manage the package manifest
 sysforge state list             # inspect build state
 ```
 
+![For the profile and flags a package gets, and the rule that picks them, run sysforge resolve PKG --show-flags, for whether it would be rebuilt and why, run sysforge update --dry-run, which changes nothing, and for what sysforge maintains and what you opted out, run sysforge state list, which shows both.](../assets/inspect.svg)
+
 To see why a package got its flags, whether `update` would rebuild it, and how to stop that:
 
 ![sysforge resolve cbonsai --show-flags lists the profile and compiler flags the package gets, sysforge update --dry-run finds nothing to change, and after sysforge state forget cbonsai, sysforge state list shows it as opted out](../assets/inspect.gif)
@@ -76,20 +78,9 @@ sysforge help [COMMAND]         # help for sysforge or one command (same as --he
 
 Which check to run depends on what is wrong:
 
-```mermaid
-flowchart LR
-    accTitle: Which check to run for which symptom
-    accDescr: For one program that will not start, run doctor pkg. For a black screen, stutter or missing acceleration, run graphics check. For the machine in general, run doctor system. For a build that failed, run state failed and then log.
-    q{"What is wrong?"}
-    q -- "One program won't start" --> pkg["sysforge doctor pkg PKG"]
-    q -- "Desktop, driver or game trouble" --> gfx["sysforge graphics check<br/>(--perf for stutter)"]
-    q -- "Something after an update,<br/>or you're not sure" --> sys["sysforge doctor"]
-    q -- "A build failed" --> failed["sysforge state failed,<br/>then sysforge log PKG"]
-    pkg --> pkgl["Its dependencies, the libraries it links,<br/>its Rust toolchain and its files on disk"]
-    gfx --> gfxl["Driver, Wayland and session, plus the<br/>libraries every graphics package links"]
-    sys --> sysl["Toolchain, hardware, boot, storage,<br/>services, pacman, config and more"]
-    failed --> faill["What failed or was refused,<br/>the likely fix, and the build output"]
-```
+![For one program that will not start, run doctor pkg. For a black screen, stutter or missing acceleration, run graphics check. For the machine in general, run doctor. For a build that failed, run state failed and then log.](../assets/checks.svg)
+
+![sysforge doctor pkg demo-player names the library it can't find and the repair command, sysforge state failed lists demo-plugin, and sysforge log demo-plugin shows the linker error that stopped its build](../assets/checks.gif)
 
 ## The graphics stack
 
