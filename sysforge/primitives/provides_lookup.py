@@ -156,7 +156,8 @@ def packages_with_libraries(wanted: Iterable[tuple[str, bool]]) -> dict[tuple[st
     names = sorted({soname for soname, _ in wanted})
     if not names:
         return {}
-    r = run.probe(["pacman", "-F", "--machinereadable", *names])
+    # The names come from ELF files, so one could look like an option.
+    r = run.probe(["pacman", "-F", "--machinereadable", "--", *names])
     found: dict[tuple[str, bool], dict[bool, set[str]]] = {}
     for line in r.stdout.splitlines():
         fields = line.split("\0")

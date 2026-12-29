@@ -228,4 +228,6 @@ def test_packages_with_libraries_asks_once_and_prefers_the_library_directory(mon
     assert found == {("libpq.so.5", False): {"postgresql-libs"}, ("libR.so", False): {"r"},
                      ("libgd.so.3", True): {"lib32-gd"}}
     assert len(calls) == 1
+    pl.packages_with_libraries([("--sysroot=x.so", False)])
+    assert calls.pop()[-2:] == ["--", "--sysroot=x.so"]  # a name, never an option
     assert pl.packages_with_libraries([]) == {} and len(calls) == 1

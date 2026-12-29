@@ -95,7 +95,7 @@ class OptionalLibraries:
     def _brings(self, dep: str) -> set[str]:
         """*dep* and what installing it would add."""
         if dep not in self._brought:
-            r = run.probe(["pacman", "-Sp", "--print-format", "%n", "--noconfirm", dep])
+            r = run.probe(["pacman", "-Sp", "--print-format", "%n", "--noconfirm", "--", dep])
             self._brought[dep] = {dep, *(r.stdout.split() if r.returncode == 0 else ())}
         return self._brought[dep]
 
