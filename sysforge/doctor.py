@@ -30,11 +30,12 @@ from __future__ import annotations
 import re
 import tomllib
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 from sysforge import log
+from sysforge.primitives import deep_scan
 from sysforge.primitives import diagnostics as diag
 from sysforge.primitives import graphics_stack
 from sysforge.primitives import json_out
@@ -43,6 +44,7 @@ from sysforge.primitives import pacman
 from sysforge.primitives import pkgfiles_probe
 from sysforge.primitives import restart_probe
 from sysforge.primitives.abi_check import (
+    AbiCache,
     check_so_files,
     find_missing_needed,
     is_abi_check_skipped_package,
@@ -138,32 +140,51 @@ def _expand_graphics_targets(config, installed: dict[str, str]) -> list[str]:
 # Per-package checks
 # ---------------------------------------------------------------------------
 
-def _so_paths_for_pkg(pkgname: str, file_root: Path) -> list[Path]:
-    """Return absolute paths to .so / .so.* files owned by pkgname that exist on disk."""
-    owned = pacman.get_package_files(pkgname)
-    paths: list[Path] = []
-    for rel in owned:
-        if ".so" not in rel:
-            continue
-        if rel.endswith(".a"):
-            continue
-        # Filter to actual ELF files, not plain .so symlinks that point at an
-        # unversioned name. .so.* and bare .so both welcome; check_so_files
-        # handles non-ELF robustly (nm -D just returns nothing).
-        abs_path = file_root / rel
-        if abs_path.is_file():
-            paths.append(abs_path)
-    return paths
+@dataclass
+class _Shared:
+    """What the walk looks up once for all its packages (4.2.0-B18). Doing it
+    per package read the whole local DB and the same few libraries thousands
+    of times."""
+    files: dict[str, list[str]]
+    depends: dict[str, list[str]]
+    #: The non-soname dependencies of any of them that pacman can't satisfy.
+    unsatisfied: set[str]
+    cache: AbiCache
+
+    @classmethod
+    def for_packages(cls, names: Iterable[str]) -> _Shared:
+        wanted = set(names)
+        depends = {n: d for n, d in pacman.get_all_package_depends().items() if n in wanted}
+        specs = {e for d in depends.values() for e in d if ".so" not in _strip_version(e)}
+        return cls(pacman.get_all_package_files(names=wanted), depends,
+                   _unsatisfied(sorted(specs)), AbiCache())
+
+
+def _shared_libs(elfs: list[Path]) -> list[Path]:
+    """The shared libraries among a package's ELF files."""
+    return [p for p in elfs if ".so" in p.name]
+
+
+def _unsatisfied(specs: list[str]) -> set[str]:
+    """The dependencies among *specs* that no installed package satisfies."""
+    if not specs:
+        return set()
+    result = run.probe(["pacman", "-T", *specs])
+    # pacman -T: exit 0 all satisfied; exit 127 some missing; stdout lists them.
+    if result.returncode == 0:
+        return set()
+    return {s for line in result.stdout.splitlines() if (s := line.strip())}
 
 
 def _check_depends(depends: list[str], ldconfig_set: set[str],
-                   pkgname: str = "") -> list[str]:
+                   pkgname: str = "", unsatisfied: set[str] | None = None) -> list[str]:
     """
     Return list of human-readable issue strings for unsatisfied depends.
 
     Soname entries (libfoo.so[=N]) are checked against ldconfig_set with
     a filesystem fallback (so a stale /etc/ld.so.cache doesn't generate
-    false positives). Everything else is batched into one `pacman -T` call.
+    false positives). Everything else is one `pacman -T` call, unless the caller
+    already knows which are ``unsatisfied``.
     """
     lib32 = pkgname.startswith("lib32-")
     issues: list[str] = []
@@ -175,14 +196,9 @@ def _check_depends(depends: list[str], ldconfig_set: set[str],
         else:
             pkg_specs.append(entry)
 
-    if pkg_specs:
-        result = run.probe(["pacman", "-T", *pkg_specs])
-        # pacman -T: exit 0 all satisfied; exit 127 some missing; stdout lists them.
-        if result.returncode != 0:
-            for line in result.stdout.splitlines():
-                line = line.strip()
-                if line:
-                    issues.append(f"unsatisfied dep: {line}")
+    if unsatisfied is None:
+        unsatisfied = _unsatisfied(pkg_specs)
+    issues += [f"unsatisfied dep: {s}" for s in dict.fromkeys(pkg_specs) if s in unsatisfied]
     return issues
 
 
@@ -203,6 +219,7 @@ def _walk_closure(roots: list[str], shallow: bool) -> list[str]:
     for r in roots:
         queue.append((r, 0))
     installed = pacman.get_all_installed_packages()
+    depends = pacman.get_all_package_depends()
 
     while queue:
         name, depth = queue.popleft()
@@ -214,7 +231,7 @@ def _walk_closure(roots: list[str], shallow: bool) -> list[str]:
             continue
         if shallow and depth >= 1:
             continue
-        for dep in pacman.get_package_depends(name):
+        for dep in depends.get(name, []):
             base = _strip_version(dep)
             if ".so" in base:
                 continue
@@ -230,16 +247,13 @@ def _walk_closure(roots: list[str], shallow: bool) -> list[str]:
 # Report
 # ---------------------------------------------------------------------------
 
-def _elf_paths_for_pkg(pkgname: str, file_root: Path) -> list[Path]:
-    """Every ELF file *pkgname* owns, executables included (4.1.0-B5)."""
-    return package_elf_files(pacman.get_package_files(pkgname), file_root)
-
-
 def _check_one(pkgname: str, ldconfig_set: set[str],
                installed: dict[str, str],
                file_root: Path,
                benign_sink: list[str] | None = None,
                installed_names=None,
+               shared: _Shared | None = None,
+               elfs: list[Path] | None = None,
                ) -> tuple[list[str], list[str], list[Path], bool]:
     """
     Return (dep_issues, abi_issues, so_paths, abi_skipped) for one package.
@@ -255,21 +269,32 @@ def _check_one(pkgname: str, ldconfig_set: set[str],
 
     ``benign_sink`` is forwarded to ``check_so_files`` to accumulate demoted
     optional-symbol cases (reduced-target libLLVM target-init absences) for the
-    caller's single summary line.
+    caller's single summary line. ``shared`` and ``elfs`` (its ELF files) are
+    what a walk over many packages has already looked up.
     """
     if pkgname not in installed:
         return ([f"{pkgname}: not installed"], [], [], False)
-    depends = pacman.get_package_depends(pkgname)
-    dep_issues = _check_depends(depends, ldconfig_set, pkgname=pkgname)
-    so_paths = _so_paths_for_pkg(pkgname, file_root)
+    if shared is None:
+        shared = _Shared({pkgname: pacman.get_package_files(pkgname)},
+                         {pkgname: (deps := pacman.get_package_depends(pkgname))},
+                         _unsatisfied([d for d in deps if ".so" not in _strip_version(d)]),
+                         AbiCache())
+    dep_issues = _check_depends(shared.depends.get(pkgname, []), ldconfig_set,
+                                pkgname=pkgname, unsatisfied=shared.unsatisfied)
+    if elfs is None:
+        elfs = package_elf_files(shared.files.get(pkgname, []), file_root)
+    so_paths = _shared_libs(elfs)
     if is_abi_check_skipped_package(pkgname):
         return (dep_issues, [], so_paths, True)
     missing = [f.message for f in find_missing_needed(
-        _elf_paths_for_pkg(pkgname, file_root), installed_names=installed_names)]
+        elfs, ldconfig_map=shared.cache.ldconfig_map, installed_names=installed_names)]
+    shared.cache.prime(so_paths)
     # The symbol walk's own view of missing libraries stops at the loader's
     # path, so it also names one the package bundles elsewhere and loads itself.
-    abi_issues = [i for i in check_so_files(so_paths, benign_sink=benign_sink)
+    abi_issues = [i for i in check_so_files(so_paths, benign_sink=benign_sink,
+                                               cache=shared.cache)
                   if i in missing or not _ABI_NEEDED_ISSUE_RE.search(i)]
+    shared.cache.forget(so_paths)
     abi_issues += [m for m in missing if m not in abi_issues]
     return (dep_issues, abi_issues, so_paths, False)
 
@@ -599,12 +624,15 @@ class AbiWalk:
             return _names_memo[0]
 
         from sysforge.ui import progress
-        for pkgname in targets:
-            # B11: surface the in-progress package instead of a static "starting…".
-            progress.phase(f"doctor: auditing {pkgname}")
-            dep_issues, abi_issues, so_paths, abi_skipped = _check_one(
-                pkgname, ldconfig_set, installed, file_root,
-                benign_sink=self.benign, installed_names=_installed_names)
+        audit = self._auditor(targets, ldconfig_set, file_root, _installed_names)
+        for done, (pkgname, (checked, benign, deep)) in enumerate(
+                deep_scan.in_parallel(audit, targets), 1):
+            # B11: surface the progress instead of a static "starting…".
+            progress.phase(f"doctor: auditing packages, {done}/{len(targets)}")
+            dep_issues, abi_issues, so_paths, abi_skipped = checked
+            self.benign += benign
+            deep_issues = [i for i in deep if i not in abi_issues]
+            abi_issues += deep_issues
             version = installed.get(pkgname)
             origin = _origin_tag(pkgname, foreign, installed, tracked=tracked_names)
             results.append(WalkResult(pkgname, version, origin, dep_issues,
@@ -633,11 +661,13 @@ class AbiWalk:
             # `_sugg` binds this iteration's suggestions — a bare closure over
             # the loop variable would resolve late and mis-attribute
             # remediations across packages (ruff B023).
-            def _remediation(issue: str, _sugg=suggestions, _pkg=pkgname) -> str:
+            def _remediation(issue: str, _sugg=suggestions, _pkg=pkgname,
+                             _deep=deep_issues) -> str:
                 if not _sugg or issue not in _sugg:
                     if _pkg in self.rebuildable and (
                             _ABI_NEEDED_ISSUE_RE.search(issue)
-                            or _ABI_UNDEF_ISSUE_RE.match(issue)):
+                            or _ABI_UNDEF_ISSUE_RE.match(issue)
+                            or issue in _deep):
                         return (f"rebuild {_pkg} against the current libraries: "
                                 f"`{linkage.repair_command([_pkg])}`")
                     return ""
@@ -661,6 +691,26 @@ class AbiWalk:
         self.scanned = len(targets)
         self.results = results
         return findings
+
+    def _auditor(self, targets: list[str], ldconfig_set: set[str], file_root: Path,
+                 installed_names: Callable[[], set[str]]):
+        """The checks of one package, for several threads to run: what
+        ``_check_one`` returns, the demoted symbols, and what ``--deep``
+        (4.2.0-F1) adds."""
+        shared = _Shared.for_packages(targets)
+        scanner = (deep_scan.Scanner(shared.files, file_root, shared.cache)
+                   if getattr(self.args, "deep", False) else None)
+
+        def audit(pkgname: str):
+            benign: list[str] = []
+            elfs = package_elf_files(shared.files.get(pkgname, []), file_root)
+            checked = _check_one(pkgname, ldconfig_set, self.installed, file_root,
+                                 benign_sink=benign, installed_names=installed_names,
+                                 shared=shared, elfs=elfs)
+            deep = [] if scanner is None or pkgname not in self.installed else [
+                f.message for f in scanner.findings(pkgname, elfs, symbols_checked=checked[2])]
+            return checked, benign, deep
+        return audit
 
     def _classify(self, pkgname: str, suggestions: dict) -> None:
         """Bucket one package's classified suggestions into the walk-wide
@@ -1913,6 +1963,11 @@ class DoctorPkgVerb(Verb):
                  "graphics system-state probes use `doctor system --graphics`.")
         p.add_argument("--shallow", action="store_true",
             help="Do not recurse into transitive dependencies of each target.")
+        p.add_argument("--deep", action="store_true",
+            help="Also check programs for symbols their libraries dropped, and "
+                 "packages for a missing interpreter, a Python, Perl or kernel "
+                 "version that is gone, and a CPU level this machine lacks. With "
+                 "--all it takes a minute or more.")
         p.add_argument("--findings-only", action="store_true", dest="findings_only",
             help="Suppress clean lines; print only packages with issues.")
         p.add_argument("--suggest", "-s", action="store_true",

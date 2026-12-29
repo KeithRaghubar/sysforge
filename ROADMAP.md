@@ -115,7 +115,6 @@ canonical ordering.
 | `4.2.0-DOC4` | the README is organised around the three levels of use, and opens with the check after an update | high | medium | patch |
 | `4.2.0-DOC3` | the docs say that sysforge works alongside another AUR helper | med | small | patch |
 | `4.2.0-DOC2` | every pictured scenario has a recording and a diagram, and the recording shows the diagram | med | large | patch |
-| `4.2.0-F1` | doctor has a deep scan that also checks programs, and what the quick scan leaves out | med | large | minor |
 | `4.0.1-F8` | the PGO and BOLT toolchain build is removed | low | large | major |
 <!-- END roadmap-table -->
 
@@ -137,25 +136,6 @@ canonical ordering.
   (`llvm_state`'s `pgo_profdata_mismatch`), with the sentence about it in the shipped comment.
   *Priority: low · Effort: large · Bump: major* — it removes config keys and flags, so it can only
   ship in 5.0.0.
-
----
-
-- **`4.2.0-F1` — `doctor` has a deep scan that also checks programs, and what the quick scan leaves out.**
-  `doctor pkg` runs its symbol check over a package's `.so` files only and looks only at versioned
-  symbols; a program gets just the missing-library check. So a library that drops a symbol a
-  program imports goes unreported until the program is started. Add an opt-in scan that may take
-  minutes over a whole system, with progress, and leave the default scan as fast as it is now.
-  **Design first**: choose the checks, the flag (`doctor pkg --deep` or an axis of its own) and how
-  findings are ranked, then write it up in `docs/design/verbs/doctor.md`. Candidates, each kept only
-  if a trial over a real system shows few false positives:
-  versioned symbols in executables; unversioned symbols that nothing in the load closure defines
-  (plugins take theirs from the host program, so these need a rule of their own); `RUNPATH` entries
-  and program interpreters (`PT_INTERP`, `#!`) that no longer exist; modules installed for a Python
-  or Perl version that is gone; kernel modules built for a kernel that isn't installed; and binaries
-  that require an x86-64 level this CPU lacks. The scan reads files and never runs them, which rules
-  out `ldd`. Out of scope: comparing types and structure layouts, which needs debug info that
-  packages don't ship.
-  *Priority: med · Effort: large · Bump: minor* — a program broken this way is found only by running it.
 
 ---
 

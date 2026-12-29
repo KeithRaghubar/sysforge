@@ -49,8 +49,17 @@ def _seam_run(cmd, **kwargs):
 #   libfoo.so=22.1-64     — suffix "22.1", arch 64       (arch suffix ignored
 #                                                         for ldconfig lookup)
 _SONAME_RE = re.compile(
-    r"^(?P<base>\S+\.so)(?:=(?P<ver>[^-=\s]+))?(?:-(?P<arch>\d+))?$"
+    r"^(?P<base>[^=\s]+\.so)(?:=(?P<ver>[^=\s]+?))?(?:-(?P<arch>\d+))?$"
 )
+
+
+def _wanted_soname(m: re.Match[str]) -> str | None:
+    """The soname a matched entry asks for, or None for any version. makepkg
+    writes a library whose soname has no version as
+    ``libfoo.so=libfoo.so-64`` (4.2.0-B19)."""
+    if m["ver"] is None:
+        return None
+    return m["base"] if m["ver"] == m["base"] else f"{m['base']}.{m['ver']}"
 
 
 # ---------------------------------------------------------------------------
@@ -99,6 +108,7 @@ def soname_satisfied(entry, available):
       libfoo.so         — any version of libfoo.so matches
       libfoo.so=N       — libfoo.so.N must be present (or longer suffix)
       libfoo.so=N.M     — libfoo.so.N.M must be present (or longer suffix)
+      libfoo.so=libfoo.so-ARCH — libfoo.so itself: its soname has no version
       libfoo.so=N-ARCH  — same as above; the ARCH suffix (32/64) is ignored
                           for the ldconfig match — ldconfig's own lookup
                           already selects the architecturally-correct lib
@@ -111,9 +121,10 @@ def soname_satisfied(entry, available):
     if not m:
         return False
     base = m.group("base")
-    ver = m.group("ver")
-    if ver is not None:
-        expected = f"{base}.{ver}"
+    expected = _wanted_soname(m)
+    if expected == base:
+        return base in available
+    if expected is not None:
         prefix = expected + "."
         return any(s == expected or s.startswith(prefix) for s in available)
     prefix = base + "."
@@ -228,12 +239,10 @@ def check_soname_deps(depends, config, pkgname="unknown", ldconfig_fn=None):
             continue
 
         if soname_available(entry, available, lib32=lib32):
-            display = f"{m.group('base')}.{m.group('ver')}" if m.group("ver") else m.group("base")
-            _log.info(f"[{pkgname}] soname ok: {display} → found")
+            _log.info(f"[{pkgname}] soname ok: {_wanted_soname(m) or m['base']} → found")
             continue
 
-        if m.group("ver") is not None:
-            expected = f"{m.group('base')}.{m.group('ver')}"
+        if (expected := _wanted_soname(m)) is not None:
             issue = (
                 f"soname {expected!r} not found in ldconfig cache "
                 f"(required by depends entry {entry!r})"

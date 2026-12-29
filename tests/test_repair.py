@@ -12,7 +12,7 @@ from cli_args import cli_args
 
 from sysforge import build_core, repair_core
 from sysforge.build_core import BuildOutcome
-from sysforge.primitives import install_reconcile, linkage, pacman, prompt, repair_queue
+from sysforge.primitives import deep_scan, install_reconcile, linkage, pacman, prompt, repair_queue
 from sysforge.primitives.abi_check import AbiFinding
 from sysforge.primitives.build_state import BuildState
 from sysforge.repair_cmd import RepairVerb
@@ -250,7 +250,7 @@ def background(system, tmp_path, monkeypatch):
     monkeypatch.setattr(pacman, "filter_missing_deps", lambda deps: [])
     monkeypatch.setattr(pacman, "read_pkgname_from_file", lambda p: "ours")
     monkeypatch.setattr(pacman, "read_pkg_replaces_from_file", lambda p: set())
-    monkeypatch.setattr(linkage, "broken_archives", lambda files: {})
+    monkeypatch.setattr(deep_scan, "broken_archives", lambda files: {})
     system.file = tmp_path / "ours-1-1-any.pkg.tar.zst"
     system.engine = {}
 
@@ -302,7 +302,7 @@ def test_a_prepared_build_that_no_longer_fits_is_built_again(background, monkeyp
     elif spoil == "version":
         monkeypatch.setattr(pacman, "get_all_installed_packages", lambda: {"ours": "2-1"})
     else:
-        monkeypatch.setattr(linkage, "broken_archives", lambda files: {"ours": [_GONE]})
+        monkeypatch.setattr(deep_scan, "broken_archives", lambda files: {"ours": [_GONE]})
     background.stay_broken = set()
     _run(background, "--yes")
     assert background.installed == [] and len(background.built) == 2

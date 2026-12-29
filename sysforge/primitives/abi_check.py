@@ -26,7 +26,7 @@ Resolution is symbol-version precise to avoid false positives:
     break (e.g. _ZNSt*@LLVM_*) is still flagged.
 
 Public API:
-    check_so_files(so_paths, *, benign_sink=None) -> list[str]
+    check_so_files(so_paths, *, benign_sink=None, cache=None) -> list[str]
         Pure .so-level core. Takes any list of on-disk shared libraries and
         returns warning strings. Used by the build path (via check_package_abi)
         and by doctor.py on installed .so files. ``benign_sink``, if given,
@@ -61,7 +61,7 @@ import struct
 import subprocess
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from sysforge import log
@@ -245,6 +245,9 @@ def _dynamic_deps(so_path: Path) -> tuple[list[str], list[str]]:
     loader searches them before the ldconfig cache (4.1.0-B4). systemd keeps
     ``libsystemd-shared-*.so`` in ``/usr/lib/systemd``, reachable only this way.
     """
+    dyn = read_elf_dynamic(Path(so_path))
+    if dyn is not None:
+        return list(dyn.needed), list(dyn.search_dirs)
     result = run.probe(["readelf", "-d", str(so_path)], stdin=subprocess.DEVNULL)
     if result.returncode != 0:
         return [], []
@@ -716,7 +719,8 @@ class AbiFinding:
     """One ABI finding, with the libraries it is attributed to.
 
     ``kind`` is ``"symbol"`` (a versioned requirement no NEEDED lib satisfies)
-    or ``"missing_needed"`` (a NEEDED soname absent from the ldconfig cache).
+    or ``"missing_needed"`` (a NEEDED soname absent from the ldconfig cache);
+    ``primitives/deep_scan.py`` adds ``"deep"`` for its own checks.
     ``libs`` are the resolved on-disk paths of the NEEDED libraries the
     requirement binds to — the ones defining its version node, or, when none
     does, the ones Verneed recorded — so a caller can ask *whose* library is
@@ -732,16 +736,75 @@ class AbiFinding:
 
 
 def check_so_files(so_paths: list[Path], *,
-                   benign_sink: list[str] | None = None) -> list[str]:
+                   benign_sink: list[str] | None = None,
+                   cache: AbiCache | None = None) -> list[str]:
     """Message-string view of :func:`find_abi_issues` (doctor and the advisory
     post-build report consume strings)."""
-    return [f.message for f in find_abi_issues(so_paths, benign_sink=benign_sink)]
+    return [f.message for f in find_abi_issues(so_paths, benign_sink=benign_sink,
+                                                 cache=cache)]
+
+
+@dataclass
+class AbiCache:
+    """What the checks look up about the system's libraries, kept across calls
+    of :func:`find_abi_issues` and :func:`load_closure`. Filling an entry twice
+    is harmless, so threads may share one."""
+    ldconfig_map: dict[tuple[str, str], str] = field(
+        default_factory=lambda: _build_ldconfig_map())
+    exports: dict[str, set[tuple[str, str]]] = field(default_factory=dict)
+    deps: dict[str, list[str]] = field(default_factory=dict)
+    #: ``nm -D`` output per file, for the files :meth:`prime` read together.
+    symbols: dict[str, str] = field(default_factory=dict)
+
+    def prime(self, paths: list[Path]) -> None:
+        """Read the symbols of *paths* with one ``nm``: starting a process per
+        file is most of what a scan of the whole system would cost."""
+        names = [n for p in paths if (n := str(p)) not in self.symbols]
+        if len(names) == 1:  # nm names the file only when given several
+            self.symbols[names[0]] = self.nm(names[0])
+        if len(names) < 2:
+            return
+        r = run.probe(["nm", "-D", *names], stdin=subprocess.DEVNULL)
+        wanted, current = set(names), ""
+        blocks: dict[str, list[str]] = {}
+        for line in r.stdout.splitlines():
+            if line.endswith(":") and line[:-1] in wanted:
+                current = line[:-1]
+                blocks[current] = []
+            elif current:
+                blocks[current].append(line)
+        self.symbols.update((n, "\n".join(b)) for n, b in blocks.items())
+
+    def forget(self, paths: list[Path]) -> None:
+        for p in paths:
+            self.symbols.pop(str(p), None)
+
+    def nm(self, path: Path | str) -> str:
+        """``nm -D`` of *path*; empty when it can't be read."""
+        primed = self.symbols.get(str(path))
+        if primed is not None:
+            return primed
+        r = run.probe(["nm", "-D", str(path)], stdin=subprocess.DEVNULL)
+        return r.stdout if r.returncode == 0 else ""
+
+
+def load_closure(path: Path, cache: AbiCache) -> list[str] | None:
+    """Every library *path* loads, or None when one it needs is missing."""
+    needed, dirs = _dynamic_deps(path)
+    so_class = _elf_class(path) or "ELF64"
+    libs = [_resolve_soname(n, so_class, dirs, cache.ldconfig_map, str(path.parent))
+            for n in needed]
+    found = [lib for lib in libs if lib is not None]
+    if len(found) < len(libs):
+        return None
+    return _dependency_closure(found, so_class, cache.ldconfig_map, cache.deps)
 
 
 def find_abi_issues(so_paths: list[Path], *,
-                    benign_sink: list[str] | None = None) -> list[AbiFinding]:
+                    benign_sink: list[str] | None = None,
+                    cache: AbiCache | None = None) -> list[AbiFinding]:
     """
-    Check ABI compatibility of a list of on-disk shared libraries.
+    Check ABI compatibility of a list of on-disk shared libraries, or programs.
 
     For each library:
     - Collects strong undefined versioned requirements (nm -D, ``U sym@VER``)
@@ -772,15 +835,14 @@ def find_abi_issues(so_paths: list[Path], *,
         return []
 
     issues: list[AbiFinding] = []
-    ldconfig_map = _build_ldconfig_map()
-    export_cache: dict[str, set[tuple[str, str]]] = {}
-    deps_cache: dict[str, list[str]] = {}
+    cache = cache if cache is not None else AbiCache()
+    ldconfig_map, export_cache, deps_cache = cache.ldconfig_map, cache.exports, cache.deps
 
     for so_path in so_paths:
         if _is_shim_lib(so_path):
             continue
 
-        undef = _undefined_versioned(so_path)
+        undef = _parse_nm_undefined(cache.nm(so_path))
         if not undef:
             continue
 
@@ -815,7 +877,9 @@ def find_abi_issues(so_paths: list[Path], *,
         lib_versions: dict[str, set[str]] = {}
         for lib_path in _dependency_closure(list(needed_paths.values()), so_class,
                                             ldconfig_map, deps_cache):
-            exp = _exported_versioned(lib_path, export_cache)
+            if lib_path not in export_cache:
+                export_cache[lib_path] = _parse_nm_exports(cache.nm(lib_path))
+            exp = export_cache[lib_path]
             union_exports |= exp
             lib_versions[lib_path] = {ver for _, ver in exp}
             union_versions |= lib_versions[lib_path]
@@ -825,14 +889,14 @@ def find_abi_issues(so_paths: list[Path], *,
         # loader (bound to no NEEDED lib) and (b) attribute a genuinely-absent
         # version to the specific missing NEEDED lib — not to restrict where a
         # symbol may be satisfied from.
+        unsatisfied = undef - union_exports
+        if not unsatisfied:
+            continue
         verneed = _verneed_map(so_path)
 
         hard: list[tuple[str, str]] = []
         needed_missing: set[str] = set()
-        for sym, ver in undef:
-            if (sym, ver) in union_exports:
-                continue  # satisfied by some NEEDED lib
-
+        for sym, ver in unsatisfied:
             if verneed:
                 bound = verneed.get(ver)
                 if not bound or not (bound & needed_set):
@@ -842,7 +906,12 @@ def find_abi_issues(so_paths: list[Path], *,
             else:
                 bound_missing = missing_libs
 
-            if ver in union_versions:
+            if verneed and bound_missing:
+                # The library that has it is missing. Another one defining the
+                # same version node says nothing: every Qt library has a
+                # Qt_5_PRIVATE_API.
+                needed_missing |= bound_missing
+            elif ver in union_versions:
                 # Version node exists but this symbol is absent from it.
                 if _is_optional_llvm_target_init(sym, ver):
                     _log.info(

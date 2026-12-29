@@ -1205,10 +1205,10 @@ def test_cmd_doctor_suggest_abi_drift_summary(tmp_path, monkeypatch, capsys):
         doctor, "suggest_for_soname",
         lambda entry, *, lib32=False, run_fn=None, installed_names=None: ["core/glibc"],
     )
-    # doctor uses file_root = Path("/"), so point _so_paths_for_pkg at our fake.
+    # doctor uses file_root = Path("/"), so point _shared_libs at our fake.
     monkeypatch.setattr(
-        doctor, "_so_paths_for_pkg",
-        lambda pkgname, file_root: [abs_so],
+        doctor, "_shared_libs",
+        lambda elfs: [abs_so],
     )
 
     rc = doctor.cmd_doctor_pkg(_make_args(packages=["driftpkg"], suggest=True))
@@ -1269,8 +1269,8 @@ def test_cmd_doctor_suggest_abi_drift_foreign_stays_actionable(
         lambda entry, *, lib32=False, run_fn=None, installed_names=None: ["libfoo-git"],
     )
     monkeypatch.setattr(
-        doctor, "_so_paths_for_pkg",
-        lambda pkgname, file_root: [abs_so],
+        doctor, "_shared_libs",
+        lambda elfs: [abs_so],
     )
 
     rc = doctor.cmd_doctor_pkg(_make_args(packages=["driftpkg"], suggest=True))
@@ -1562,8 +1562,8 @@ def _apply_doctor_setup(tmp_path, monkeypatch, *, foreign=True):
         ],
     )
     monkeypatch.setattr(
-        doctor, "_so_paths_for_pkg",
-        lambda pkgname, file_root: [abs_so],
+        doctor, "_shared_libs",
+        lambda elfs: [abs_so],
     )
     return target_pkg
 
@@ -2238,7 +2238,7 @@ def test_check_one_reports_a_library_s_missing_needed_once(tmp_path, monkeypatch
     msg = abi_check.missing_needed_message(lib.name, "libgone.so.2")
     monkeypatch.setattr(doctor.pacman, "get_package_depends", lambda name: [])
     monkeypatch.setattr(doctor.pacman, "get_package_files", lambda name: ["usr/lib/libx.so.1"])
-    monkeypatch.setattr(doctor, "check_so_files", lambda paths, benign_sink=None: [msg])
+    monkeypatch.setattr(doctor, "check_so_files", lambda paths, **_kw: [msg])
     monkeypatch.setattr(abi_check, "_build_ldconfig_map", lambda: {})
     _, abi_issues, _, _ = doctor._check_one("x", set(), {"x": "1"}, tmp_path)
     assert abi_issues == [msg]
@@ -2339,7 +2339,7 @@ def test_a_library_the_package_bundles_is_not_missing(tmp_path, monkeypatch):
     lib = write_elf(tmp_path / "opt/app/plug.so", needed=["libbundled.so.1"], executable=False)
     monkeypatch.setattr(doctor.pacman, "get_package_depends", lambda name: [])
     monkeypatch.setattr(doctor.pacman, "get_package_files", lambda name: ["opt/app/plug.so"])
-    monkeypatch.setattr(doctor, "check_so_files", lambda paths, benign_sink=None: [
+    monkeypatch.setattr(doctor, "check_so_files", lambda paths, **_kw: [
         f"{lib.name}: NEEDED lib 'libbundled.so.1' not found in ldconfig cache; "
         "may not be installed or ldconfig not yet run"])
     issues = doctor._check_one("app", set(), {"app": "1"}, tmp_path,
@@ -2360,3 +2360,41 @@ def test_apply_repairs_a_package_whose_library_is_gone(tmp_path, monkeypatch):
     _stub_repair(monkeypatch, called)
     assert doctor.cmd_doctor_pkg(_make_args(packages=["driftpkg"], apply=True, yes=True)) == 0
     assert called == [["driftpkg"]]
+
+
+def test_a_walk_looks_things_up_once_for_all_its_packages(tmp_path, monkeypatch):
+    """4.2.0-B18: 2,313 packages took over ten minutes, because each one read the
+    whole local DB, the library map and the libraries it shares again."""
+    from collections import Counter
+    from tests.elf_fixture import write_elf
+    from sysforge.primitives import abi_check, run
+    db = tmp_path / "local"
+    db.mkdir()
+    names = [f"pkg{i}" for i in range(12)]
+    for n in names:
+        lib = write_elf(tmp_path / f"{n}/lib{n}.so.1", needed=[], executable=False)
+        lib.with_name(f"lib{n}.so").symlink_to(lib.name)
+        _mk_pkg(db, n, "1.0-1", depends=["glibc", "gone>=2"],
+                files=[str(p).lstrip("/") for p in (lib, lib.with_name(f"lib{n}.so"))])
+    monkeypatch.setattr(pacman_mod, "_LOCAL_DB_ROOT", db)
+    monkeypatch.setattr(pacman_mod, "get_all_installed_packages",
+                        lambda: dict.fromkeys(names, "1.0-1"))
+    monkeypatch.setattr(pacman_mod, "get_foreign_packages", lambda: {})
+    monkeypatch.setattr(pacman_mod, "get_local_db_entry",
+                        lambda *a, **k: pytest.fail("looked one package up by itself"))
+    monkeypatch.setattr(doctor, "_default_ldconfig_fn", lambda: "")
+    calls = Counter()
+
+    def fake_probe(cmd, **_kw):
+        calls[cmd[0]] += 1
+        out = "gone>=2\n" if cmd[0] == "pacman" else ""
+        return argparse.Namespace(returncode=127 if out else 0, stdout=out, stderr="")
+    monkeypatch.setattr(run, "probe", fake_probe)
+    monkeypatch.setattr(abi_check, "_build_ldconfig_map",
+                        lambda: calls.update(["ldconfig map"]) or {})
+    walk = doctor.AbiWalk(_make_args(packages=names), {})
+    findings = walk.run()
+    assert [f.message for f in findings] == ["unsatisfied dep: gone>=2"] * len(names)
+    assert [r.pkgname for r in walk.results] == names
+    # One nm per package: the symlink is the same library.
+    assert calls == {"pacman": 1, "ldconfig map": 1, "nm": len(names)}

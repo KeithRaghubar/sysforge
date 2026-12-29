@@ -284,7 +284,7 @@ _sysforge_doctor() {
             ;;
         pkg)
             local pkg_flags="--abi --rust --integrity --all --repo --graphics \
-                --shallow --findings-only -s --suggest --apply --no-queue --yes --dry-run --json"
+                --shallow --deep --findings-only -s --suggest --apply --no-queue --yes --dry-run --json"
             if [[ $cur == -* ]]; then
                 COMPREPLY=( $(compgen -W "$pkg_flags" -- "$cur") )
             else

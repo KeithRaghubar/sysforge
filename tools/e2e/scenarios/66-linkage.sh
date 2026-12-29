@@ -79,6 +79,20 @@ install_lib 5 >/dev/null
 sysforge doctor pkg e2e-sfapp --shallow --apply --yes </dev/null
 [[ $(e2e-sfapp) == 42 ]] || fail "doctor --apply did not repair e2e-sfapp"
 
+step "a symbol dropped under the same soname takes the deep scan to find"
+lib=$(stage_pkg e2e-sflib)
+sed -i 's/^_so=.*/_so=5/; s/^pkgver=.*/pkgver=5.1/' "$lib/PKGBUILD"
+sed -i 's/sfe2e_answer/sfe2e_renamed/' "$lib/lib.c"
+(cd "$lib" && makepkg -f --noconfirm </dev/null)
+sudo pacman -U --noconfirm "$lib"/e2e-sflib-5.1-1-*.pkg.tar.* >/dev/null
+if e2e-sfapp; then fail "e2e-sfapp still runs without sfe2e_answer"; fi
+sysforge doctor pkg e2e-sfapp --abi --shallow --no-queue </dev/null
+out=$(sysforge doctor pkg e2e-sfapp --abi --shallow --no-queue --deep </dev/null 2>&1) \
+    && fail "the deep scan passed e2e-sfapp"
+echo "$out"
+grep -q 'provides the symbol sfe2e_answer' <<<"$out" || fail "the deep scan did not name the symbol"
+install_lib 5 >/dev/null
+
 step "build says when it compiles nothing"
 output_has 'nothing compiled' sysforge build ~/e2e/e2e-sfapp </dev/null \
     || fail "build reused the earlier package file without saying so"

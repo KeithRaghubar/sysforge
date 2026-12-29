@@ -777,6 +777,11 @@ Target the installed graphics stack: every package with a graphics role (composi
 Do not recurse into transitive dependencies of each target.\&
 .PP
 .RE
+\fB\-\-deep\fR
+.RS 4
+Also check programs for symbols their libraries dropped, and packages for a missing interpreter, a Python, Perl or kernel version that is gone, and a CPU level this machine lacks.\& With \-\-all it takes a minute or more.\&
+.PP
+.RE
 \fB\-\-findings\-only\fR
 .RS 4
 Suppress clean lines; print only packages with issues.\&

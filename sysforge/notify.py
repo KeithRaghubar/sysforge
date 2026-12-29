@@ -35,8 +35,8 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from sysforge.primitives import (
-    build_lock, config, install_reconcile, linkage, pacman, paths, prepared_repairs, repair_queue,
-    run, stage_sentinel,
+    build_lock, config, deep_scan, install_reconcile, linkage, pacman, paths, prepared_repairs,
+    repair_queue, run, stage_sentinel,
 )
 
 NOTIFY_ON = "on"
@@ -90,8 +90,7 @@ def send(summary: str, body: str, *, tries: int = 1) -> bool:
 def still_broken(names: Iterable[str]) -> set[str]:
     """Which of *names* are installed and still need a missing library or symbol."""
     files = pacman.get_all_package_files()
-    return set(linkage.broken_packages(set(names) & files.keys(), files_by_pkg=files,
-                                       symbols=True))
+    return set(deep_scan.broken_packages(set(names) & files.keys(), files_by_pkg=files))
 
 
 def _wait_for_installs(state_dir: Path) -> None:

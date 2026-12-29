@@ -36,6 +36,15 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
+- **`4.2.0-F1` — `doctor pkg --deep` also checks programs, and what the quick scan leaves out.** **Before:** `doctor pkg` checked
+  only shared libraries for dropped symbols, so a program that needed one went unreported until it was started.
+  **Now:** `--deep` checks programs too, and finds interpreters that are gone, modules installed for a Python, Perl
+  or kernel version that is no longer there, and binaries that need a CPU level this machine lacks. A whole system
+  takes a minute or more; the default check is unchanged. `sysforge repair` looks for the same things in the
+  packages it can rebuild.
+
+---
+
 - **`4.2.0-F2` — `doctor` queues the broken packages it finds, and the next `update` rebuilds them.** **Before:** `doctor pkg`
   named a broken package and nothing remembered it. **Now:** `doctor pkg` and `graphics check` queue each broken
   package `sysforge` can rebuild and say so. `update` checks the queue again, lists the ones still broken in its
@@ -116,6 +125,12 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.2.0-DEV3` — a test fails when a lower level of use depends on a higher one.** **Before:** the rule was written down, and nothing checked it. **Now:** `tests/test_use_levels.py` gives each command its level and follows the imports of the repair and diagnose commands, those inside functions included. One that reaches `update` or a pipeline stage fails, as does a command with no level. The modules the linkage hook loads are a fixed list. The violations that existed are on a list that may only shrink.
+
+---
+
+- **`4.2.0-DEV4` — `make typecheck` runs on a system with only the development dependencies.** **Before:** the Node that
+  pyright downloads for itself began to need `libatomic`, which nothing installed, so the gate failed in CI on every
+  branch. **Now:** `make dev-deps-core` installs it.
 
 ---
 
@@ -203,3 +218,16 @@ https://keepachangelog.com/en/1.1.0/
   that needs one from its package's private directory was reported as missing it, since only the loader's own
   path was searched. **Now:** it is reported only when no installed package ships the library, the rule that
   already applied to programs.
+
+---
+
+- **`4.2.0-B18` — `doctor pkg --all` checks a whole system in a minute or two.** **Before:** it read the list of installed
+  packages, the library map and the libraries that packages share again for each package. With about 2,300
+  packages it took over ten minutes. **Now:** it reads each of them once and checks several packages at a time.
+  `--deep` shares the same lookups, so it adds little to that. The findings are the same.
+
+---
+
+- **`4.2.0-B19` — `doctor` finds a library whose name has no version.** **Before:** a dependency written the way `makepkg`
+  records such a library, `librtosc.so=librtosc.so-64`, was reported as missing although it was installed. Of the
+  repo packages, `gimp` and `zynaddsubfx` have one. **Now:** it is looked up by that name.

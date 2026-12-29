@@ -205,3 +205,10 @@ def test_files_db_present_ignores_non_files_entries(tmp_path, monkeypatch):
     (tmp_path / "core.db.sig").write_bytes(b"")
     monkeypatch.setattr(pl, "_FILES_DB_DIR", tmp_path)
     assert pl.files_db_present() is False
+
+
+def test_a_library_without_a_version_is_searched_by_its_own_name():
+    """4.2.0-B19: makepkg writes the dependency as `libfoo.so=libfoo.so-64`."""
+    from sysforge.primitives.provides_lookup import _soname_query_path
+    entry = "libgegl-npd-0.4.so=libgegl-npd-0.4.so-64"
+    assert _soname_query_path(entry, lib32=False) == "usr/lib/libgegl-npd-0.4.so"
