@@ -1,4 +1,8 @@
-<!-- What changes, and why. Link the ROADMAP ID or issue. -->
+<!-- What changes, and why. Link the ROADMAP ID or issue. One bullet per change: -->
+
+- <the behaviour after the change>
+  - **Before:** <what it did>
+  - **Now:** <what it does>
 
 ## Checklist
 
