@@ -128,6 +128,12 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
+- **`4.2.0-DEV4` — `make typecheck` runs on a system with only the development dependencies.** **Before:** the Node that
+  pyright downloads for itself began to need `libatomic`, which nothing installed, so the gate failed in CI on every
+  branch. **Now:** `make dev-deps-core` installs it.
+
+---
+
 - **`4.2.0-DOC1` — the README and drift guide show `doctor` finding a dropped symbol.** **Before:** no recording or diagram covered a library that loses a symbol while its version and soname stay the same, and the drift guide said the symbol check covers programs. **Now:** a recording shows a program failing after such a rebuild, `sysforge doctor pkg` naming the symbol, and a rebuild fixing it. A diagram in the drift guide and the shared libraries page shows why it happens. The guide says what is checked: the versioned symbols a package's shared libraries need. A program's own file is checked for missing libraries only. The guide also gives `sysforge build --rebuild` as the way to rebuild one package, since a plain `build` can reinstall the earlier package file.
 
 ## Fixed
