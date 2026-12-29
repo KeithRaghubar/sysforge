@@ -28,7 +28,7 @@ Two steps, the same flag-injection seam the toolchain PGO uses
     ``<pkgbase>.profdata``; the rebuild consumes it via :func:`use_flags` and earns
     the ``-sysforge`` rename (``build_mode = "pgo"``).
 
-Store resolution defers to :func:`makepkg_pgo.resolve_method_store` (method
+Store resolution defers to :func:`profile_store.resolve_method_store` (method
 ``"pgo"``, target ``<pkgbase>``) so the shared profile-store root / provisioning / purge path
 covers it. The profraw merge shells out to ``llvm-profdata`` (LLVM only — this
 whole feature is gated on the LLVM toolchain upstream); everything else is pure.
@@ -41,7 +41,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from sysforge import log
-from sysforge.primitives.makepkg_pgo import resolve_method_store
+from sysforge.primitives.profile_store import resolve_method_store
 from sysforge.primitives.paths import TOOLCHAIN_PATH
 from sysforge.primitives.version import vercmp
 from sysforge.primitives import run
@@ -104,7 +104,7 @@ def legacy_store_moves(tcfg: dict | None = None) -> list[tuple[Path, Path]]:
     to ``pgo/mesa``. An entry whose destination already exists is skipped
     rather than overwritten.
     """
-    from sysforge.primitives.makepkg_pgo import resolve_profile_store_root
+    from sysforge.primitives.profile_store import resolve_profile_store_root
     tc = tcfg if tcfg is not None else _load_tcfg()
     old = resolve_profile_store_root(tc) / _LEGACY_MESA_STORE
     if not old.is_dir():

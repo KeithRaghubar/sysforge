@@ -9,14 +9,14 @@ sysforge writes into a handful of FHS-rooted directories that the
 unprivileged build user does not own out of the box:
 
     /var/lib/sysforge          — state (build_state.toml, logs, sentinels)
-    /var/cache/sysforge        — regenerable PGO profdata store
+    /var/cache/sysforge        — collected optimization profiles
 
 Historically three independent code paths provisioned these and disagreed on
 ownership (a world-writable ``0777`` tmpfiles hack, a ``root:sysforge 02775``
 bootstrap path, and a runtime ``sudo mkdir`` fallback that chowned only the
 leaf to the invoking user's *login* group). The mismatch left dirs that the
-user could populate but not remove — e.g. ``rmtree`` of ``/var/cache/sysforge/
-llvm-pgo`` failing with ``EACCES`` on the final ``rmdir`` because the parent was
+user could populate but not remove — e.g. ``rmtree`` of a store under
+``/var/cache/sysforge`` failing with ``EACCES`` on the final ``rmdir`` because the parent was
 ``root:root``.
 
 This primitive is the single home for that logic. :func:`ensure_writable_dir`
@@ -47,7 +47,7 @@ from sysforge.primitives.resource_guard import lift_for_child
 _log = log.get_logger("FSPROV")
 
 # The group that owns sysforge's writable runtime directories. Members can
-# read/write state and the PGO cache across runs (and across users on a shared
+# read/write state and the profile stores across runs (and across users on a shared
 # host). Created by the shipped sysusers.d at install time, or on demand here.
 SYSFORGE_GROUP = "sysforge"
 
@@ -303,7 +303,7 @@ def empty_dir_contents(path: Path | str, *, dry_run: bool = False) -> None:
     permission on the **parent**, which fails when the parent is root-owned even
     though every child is user-written. Emptying the contents needs no parent
     write and no sudo, and a subsequent :func:`ensure_writable_dir` re-verifies
-    the node. Used for the PGO ``pgo_store`` "start fresh" purge.
+    the node.
     """
     path = Path(path)
     if dry_run or not path.exists():

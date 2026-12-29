@@ -387,8 +387,8 @@ class KernelStage(Stage):
         # a future toolchain-stage disable that clears [stages.toolchain.result]).
         if compiler is None and variant == "pgo_llvm":
             _log.warn(
-                "Active toolchain variant: pgo_llvm; kernel will inherit PGO "
-                "clang from the last `run toolchain`. Set `compiler = \"llvm\"` "
+                "Active toolchain variant: pgo_llvm; kernel will inherit the "
+                "clang of the last `run toolchain`. Set `compiler = \"llvm\"` "
                 "in kernel.toml (or pass --toolchain llvm) to make this explicit "
                 "and survive future toolchain-stage disable."
             )
@@ -403,8 +403,8 @@ class KernelStage(Stage):
         # reflects what the toolchain *stage* registered in pipeline state; this
         # reflects on-disk reality via collect_llvm_state (provenance, not a
         # health probe). It fires even when the toolchain stage never populated
-        # pipeline state — e.g. toolchain.toml configures PGO LLVM but a stock
-        # repo llvm is installed, so the kernel won't be built with the PGO
+        # pipeline state — e.g. toolchain.toml asks for an LLVM built here but a
+        # stock repo llvm is installed, so the kernel won't be built with the
         # toolchain the user thinks is active. Surfaced standalone via
         # `sysforge doctor system --toolchain`.
         from sysforge.primitives.llvm_state import detect_toolchain_config_mismatch
@@ -552,13 +552,13 @@ class KernelStage(Stage):
         # the first's .config). Scoped to state_dir (not /var/tmp) so test runs
         # with a tmp state dir are isolated. Skipped in dry-run — nothing is
         # built, and the lock file would be a side effect. Shared primitive with
-        # the toolchain stage's PGO lock (see primitives/build_lock.py).
+        # the toolchain stage's lock (see primitives/build_lock.py).
         _lock = (
             contextlib.nullcontext()
             if options.dry_run
             else build_lock(state_dir / "kernel-build.lock", label="kernel", noun="build")
         )
-        # B5: the kernel build runs as long as the toolchain's PGO sequence and
+        # B5: the kernel build runs as long as a toolchain build and
         # installs the same way (install_built_packages → sudo pacman -U from
         # this process), so credentials authenticated here would be long expired
         # by the time the install runs and the prompt would go stale. Warm them

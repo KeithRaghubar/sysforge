@@ -74,6 +74,17 @@ def test_a_name_gone_entirely_must_be_retired(base, head, name):
     assert s.judge(base, head, notes, {name}) == []
 
 
+def test_a_retired_table_covers_the_keys_that_were_in_it():
+    """Their names can be ordinary words, so they are not retired one by one."""
+    s = _surface()
+    base = _snap()
+    base["config"]["toolchain.toml"] = {"top_level": [], "sections": {"bolt": ["libllvm"]}}
+    problems = s.judge(base, _snap(), "`bolt` and `libllvm` are gone", set())
+    assert any("`libllvm` is gone entirely" in p for p in problems)
+    retired = {"bolt", "config: toolchain.toml [bolt]"}
+    assert s.judge(base, _snap(), "`bolt` and `libllvm` are gone", retired) == []
+
+
 def test_a_flag_still_on_another_command_is_not_retired():
     """Dropping --json from one command is a release-note matter only."""
     s = _surface()

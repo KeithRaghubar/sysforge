@@ -255,7 +255,7 @@ def test_execute_names_a_profile_store_the_revert_leaves_behind(
         tmp_path, monkeypatch, capsys):
     """3.2.0-F11: the store is kept (a bisect must not cost the workload) but
     no longer silently orphaned — keyed on the pre-rename pkgbase."""
-    from sysforge.primitives import makepkg_pgo
+    from sysforge.primitives import profile_store
 
     verb = revert_cmd.RevertToStockVerb()
     monkeypatch.setattr(revert_cmd, "resolve_state_dir", lambda *a, **k: (tmp_path, "test"))
@@ -264,7 +264,7 @@ def test_execute_names_a_profile_store_the_revert_leaves_behind(
                                  "origin_pkgbase": "mesa"}
     bs.save()
     seen = []
-    monkeypatch.setattr(makepkg_pgo, "orphaned_profile_lines",
+    monkeypatch.setattr(profile_store, "orphaned_profile_lines",
                         lambda names: seen.append(set(names)) or ["profile store kept: /s"])
     with patch.object(revert_cmd.pacman, "reinstall_repo_pkgs"), \
          patch.object(revert_cmd.pacman, "remove_pkgs"), \

@@ -29,10 +29,6 @@ LDFLAGS = "-Wl,-O1,--sort-common,--as-needed,-z,relro,-z,now,--icf=all"
 extends = "standard"
 toolchain = "gcc"            # for the commented lib32-* rule example
 
-[profiles.pgo_llvm_toolchain]
-extends = "optimized"
-build_mode = "pgo_llvm_toolchain"
-
 [profiles.patched]
 extends = "optimized"
 build_mode = "source_built"   # the old token "patched_pkgbuild" raises since 4.0.0
@@ -48,24 +44,20 @@ makepkg_flags = ["-f", "-c"]
 
 `build_mode` is set in two layers and `profile.py` carries the single documented
 enumeration of every token (next to `_OPTIMIZED_BUILD_MODES`). The profile layer
-(`profiles.toml`, user-set) uses `source_built` | `pgo_llvm_toolchain` (deprecated, `4.0.1-F7`) | `kernel`
+(`profiles.toml`, user-set) uses `source_built` | `kernel`
 (omit for a standard build); the build_state layer (`build_state.toml`, stamped at
 build time) uses `source_built` | `pacman` | `kernel` plus the optimization modes
-(`pgo`/`autofdo_kernel`/`propeller_kernel`/`bolt_llvm`). The two layers
+(`pgo`/`autofdo_kernel`/`propeller_kernel`). The two layers
 share one value space: `source_built` means "a plain from-source build" in both —
 the profile layer extracts the PKGBUILD's embedded profile, build_state stamps it
-as the rebuild-on-update marker. `bolt_llvm` is the exception among the
-optimization modes: it is never passed to makepkg (so it earns no `-sysforge`
-rename) but stamped by `toolchain/bolt._record_bolted` after the BOLT repackage,
-on the members whose package holds a rewritten library (`clang` for
-`libclang-cpp`, `llvm-libs` for `libLLVM`), found by listing the packages
-(`bsdtar`). It is the same build as `source_built` plus a post-link pass under
-the stock name, so `build_state.is_source_build_mode` is true for both and is the
-one predicate for "plain source build" (flag drift's `drift_candidate`,
-`update_split`, `reconcile_external_installs` demotion, `revert-to-stock`'s
-`reinstall` classification). A later Pass-4a repackage without BOLT re-records
-`source_built`, so the stamp always describes the packages last built
-(`3.5.0-B31`).
+as the rebuild-on-update marker. `bolt_llvm` and `pgo_llvm_toolchain` are read, never written: they
+record the toolchain build 5.0.0 removed (`4.0.1-F8`). `bolt_llvm` packages kept
+the stock name, so `build_state.is_source_build_mode` is true for it as for
+`source_built`, and is the one predicate for "plain source build" (flag drift's
+`drift_candidate`, `update_split`, `reconcile_external_installs` demotion,
+`revert-to-stock`'s `reinstall` classification). A *profile* that still sets
+`pgo_llvm_toolchain` is refused by `normalize_build_mode`, naming `sysforge
+config clean`, which rewrites it to `source_built`.
 
 The profile layer's legacy token `patched_pkgbuild` (read as `source_built`,
 deprecated since 2.0.0) was **removed in 4.0.0** (`3.5.0-F16`). The
@@ -107,8 +99,8 @@ that also take `gcc`/`llvm`:
   `[defaults] toolchain` to match it (via `config.set_default_toolchain`), so the
   package default tracks the registered compiler. See pipeline-layer → toolchain
   stage.
-- `toolchain_variant` — which toolchain the stage *built* (`stock_llvm`/`pgo_llvm`/
-  `gcc`), recorded in `build_state.toml` for drift detection. Not derived from
+- `toolchain_variant` — which toolchain the stage *built* (`stock_llvm`/`gcc`;
+  `pgo_llvm` in a record from before 5.0.0), recorded in `build_state.toml` for drift detection. Not derived from
   this field.
 
 ### `extends` semantics
@@ -288,14 +280,13 @@ Two **run-scoped overrides** short-circuit that resolution, set once at CLI star
 
 Delivery channels, by mechanism. The first is the process itself; the per-tool ones below carry only what it does not:
 
-- **The sysforge process** (`nice`/`ionice`/`cpu_quota`, `4.0.1-F1`) — a verb with `Verb.throttle_process` (`build`, `update`, `run packages`/`toolchain`/`kernel`) has the runner call `build_throttle.apply_to_process` once, after `pre_check` and before `execute` (never under `--dry-run`), with the run's global throttle (`resolve_throttle(None)`, so `--no-throttle`/`--turbo` decide as everywhere else). `nice` is `os.setpriority` on every thread in `/proc/self/task` and `ionice` is `ionice -p` on all of them, since both are per thread on Linux and a child inherits the values of the thread that forks it. `cpu_quota` moves the running process into a transient `--user` scope: a `busctl --user call … StartTransientUnit` with `PIDs=<sysforge's pid>` and `CPUQuotaPerSecUSec`, the call `systemd-run --scope` makes for its own PID before it execs, so nothing is re-exec'd and the argv, terminal and parsed state stay put (a user manager that may not move a process out of an SSH or VT session's scope asks the system manager, as for `systemd-run`). Every child then inherits all three: makepkg, the BOLT cycle, `llvm-profdata merge`, `sudo pacman` installs (slower under load, harmless) and an editor or prompt (the niceness is invisible). `jobs` stays per build because a `-j` is not inherited, and so does `mem_limit`, which process-wide would also cap `sudo pacman` and DKMS (the `3.4.0-B11` failure). A piece that cannot be applied (no `busctl`, a refused move, `--turbo`'s negative niceness without privilege, euid 0) is left out of `process_throttle()`, so the per-tool channels keep carrying it as before: the process channel can only add throttling. `bench` stays off, since a ceiling would sit inside the absolute times it reports, and `run pipeline` does too, since it spans the root-run bootstrap; its build stages keep the per-build channels. `build_throttle.child_throttle(throttle)` is what a per-tool channel adds on top: `nice` as the increment over the process's (`nice -n` is relative; a profile's lower niceness cannot be reached and runs at the process's), and an `ionice`/`cpu_quota` equal to the process's dropped.
+- **The sysforge process** (`nice`/`ionice`/`cpu_quota`, `4.0.1-F1`) — a verb with `Verb.throttle_process` (`build`, `update`, `run packages`/`toolchain`/`kernel`) has the runner call `build_throttle.apply_to_process` once, after `pre_check` and before `execute` (never under `--dry-run`), with the run's global throttle (`resolve_throttle(None)`, so `--no-throttle`/`--turbo` decide as everywhere else). `nice` is `os.setpriority` on every thread in `/proc/self/task` and `ionice` is `ionice -p` on all of them, since both are per thread on Linux and a child inherits the values of the thread that forks it. `cpu_quota` moves the running process into a transient `--user` scope: a `busctl --user call … StartTransientUnit` with `PIDs=<sysforge's pid>` and `CPUQuotaPerSecUSec`, the call `systemd-run --scope` makes for its own PID before it execs, so nothing is re-exec'd and the argv, terminal and parsed state stay put (a user manager that may not move a process out of an SSH or VT session's scope asks the system manager, as for `systemd-run`). Every child then inherits all three: makepkg, `llvm-profdata merge`, `sudo pacman` installs (slower under load, harmless) and an editor or prompt (the niceness is invisible). `jobs` stays per build because a `-j` is not inherited, and so does `mem_limit`, which process-wide would also cap `sudo pacman` and DKMS (the `3.4.0-B11` failure). A piece that cannot be applied (no `busctl`, a refused move, `--turbo`'s negative niceness without privilege, euid 0) is left out of `process_throttle()`, so the per-tool channels keep carrying it as before: the process channel can only add throttling. `bench` stays off, since a ceiling would sit inside the absolute times it reports, and `run pipeline` does too, since it spans the root-run bootstrap; its build stages keep the per-build channels. `build_throttle.child_throttle(throttle)` is what a per-tool channel adds on top: `nice` as the increment over the process's (`nice -n` is relative; a profile's lower niceness cannot be reached and runs at the process's), and an `ionice`/`cpu_quota` equal to the process's dropped.
 - **Invocation wrapper** (`nice`/`ionice`/`cpu_quota`/`mem_limit`) — `wrapper_argv(throttle)` builds an argv prefix, from `child_throttle(throttle)`, prepended to the `makepkg` command at the single subprocess chokepoint (`makepkg_invoke.invoke_makepkg`, where `cmd` is assembled). A transient `systemd-run --scope --user` is opened whenever **either** a `cpu_quota` or a `mem_limit` is set (2.3.0-F9), carrying `-p CPUQuota=N%` and/or `-p MemoryMax=<bytes>` as configured, with `nice`/`ionice` folded in front. The scope is the primary tier for both ceilings because a cgroup `CPUQuota`/`MemoryMax` is kernel-enforced hierarchically over makepkg's whole fork tree, whereas an `RLIMIT_AS` preexec leaks across the fork tree and is escapable. The scope keeps the controlling TTY, so the interactive path still gets prompts. Each tool is guarded by `shutil.which` — a missing `systemd-run` drops the hard cap (a `cpu_quota` downgrades to soft nice/ionice with a warning; a `mem_limit` falls to the `RLIMIT_AS` preexec below). Throttling is best-effort and **must never fail a build**. A scope still opened under a throttled process (a `mem_limit`, or a profile's own `cpu_quota`) carries **every** ceiling, `CPUQuota` included: it is a sibling of the process's scope under `app.slice`, not a child, so a build in it would otherwise leave the CPU ceiling.
 - **MAKEFLAGS** (`jobs`) — `apply_jobs_to_makeflags` rewrites the `-jN` token in the `MAKEFLAGS` value at conf emit (`emit_makepkg_conf(jobs=…)`, threaded from `_run_build`), normalising to short `-jN`; appends when absent (make honours the last `-j`, so a `-j$(nproc)` baseline is still capped).
 - **Child preexec / cgroup** (`mem_limit`) — a per-build memory ceiling with a **dual mechanism** so the cap is enforced by exactly one path. `_coerce_mem_limit` parses a byte count or binary-suffixed size (`"24G"`) to bytes. `_scope_owns_mem_cap(throttle)` decides which mechanism applies — true iff `mem_limit` is set **and** `systemd-run` is available, the exact condition under which `wrapper_argv` emits a `MemoryMax` scope. When the scope owns the cap, `resolve_child_mem_cap` returns `None` (an `RLIMIT_AS` set in the systemd-run *client*'s preexec would never reach the scoped payload — a child of PID 1 — so applying it would be silently ineffective *and* risk double-counting). Otherwise — the non-systemd host — `resolve_child_mem_cap(throttle)` returns those bytes and `resource_guard.make_child_preexec(cap)` (the shared `preexec_fn`, replacing the three raw `lift_for_child` sites) clamps `RLIMIT_AS` in the makepkg child. Keying on scope emission rather than on `cpu_quota` (2.3.0-F9) also closes a prior gap: a `cpu_quota` set on a host **without** `systemd-run` no longer silently drops the memory cap. The clamp is best-effort (never above the current hard limit, never raising into the child).
 - **Sandboxed builds: the devtools slice** (`cpu_quota`/`mem_limit`, `3.5.0-B131`) — neither tier above reaches a sandboxed build. `arch-nspawn` runs the container with `--slice=devtools-<user>` and no `--keep-unit`, so systemd allocates it a scope of its own under that slice, outside the `systemd-run --user` scope around `makechrootpkg`; an `RLIMIT_AS` would cap only `makechrootpkg`. `invoke_makepkg` therefore calls `wrapper_argv(throttle, scope=False)` (nice/ionice only) and skips the rlimit (`build_sandbox.mem_cap_applies`), and `build_sandbox.slice_limits` holds `cgroup_properties(throttle)` on the slice for the build's duration: `sudo systemctl set-property --runtime devtools-<user>.slice CPUQuota=… MemoryMax=…`, reset to `CGROUP_PROPERTY_DEFAULTS` on every exit path. `cgroup_properties` is the one rendering of the ceilings for both the scope and the slice. Details in §Build sandbox.
-- **The BOLT cycle** (all five, `4.0.1-B4`) — `run toolchain`'s BOLT step runs `llvm-bolt`, `merge-fdata` and up to 400 training compiles itself, outside makepkg, so none of the channels above reached them and they ran at full priority, one compile per CPU. `toolchain/bolt.py::_throttled` resolves the same `[build]` throttle; since `4.0.1-F1` the cycle inherits what the process carries, and the rest applies as follows: `wrapper_argv(scope=False)` prefixes every command, `jobs` sizes the training pool, and the hard ceilings, when `child_throttle` leaves one the process lacks, go on one transient `--user` slice (`systemctl --user set-property --runtime`, then each command in a `systemd-run --scope --slice=` under it), the user-manager form of the sandbox's slice, so `cpu_quota` bounds the cycle as a whole rather than each compile. A ceiling that cannot be set warns and leaves nice/ionice.
 
-**What the channels do not reach.** Under a throttled process, nothing a build verb runs: the toolchain's `llvm-profdata merge` of the Pass-3 profiles (`profdata.py`) and `mesa_pgo`'s merge, which no per-tool channel ever reached, inherit it. Outside one (`run pipeline`, or a piece the process could not take), a heavy child sysforge runs outside makepkg is unthrottled unless it goes through a per-tool channel.
+**What the channels do not reach.** Under a throttled process, nothing a build verb runs: `mesa_pgo`'s `llvm-profdata merge`, which no per-tool channel ever reached, inherits it. Outside one (`run pipeline`, or a piece the process could not take), a heavy child sysforge runs outside makepkg is unthrottled unless it goes through a per-tool channel.
 
 Don't add a parallel `nice`/`systemd-run`/`-j`/`RLIMIT_AS` path elsewhere.
 
@@ -401,7 +392,7 @@ anywhere else.
 
 6. **lib32 march scrub** — when `invoke_makepkg` detects a `lib32-*` build (`pkgbuild_path.parent.name.startswith("lib32-")`), `emit_makepkg_conf` strips host-CPU-specific or 64-bit-only `-march=` tokens from CFLAGS and CXXFLAGS in both profile overrides and system-conf passthrough. Stripped values: `-march=native` (resolves to the host's amd64 microarch — `znver3` on Zen 3), `-march=x86-64`, `-march=x86-64-v2`, `-march=x86-64-v3`, `-march=x86-64-v4` (microarch levels defined only for 64-bit code). Other `-march=` values (e.g. `-march=i686`) and all non-`-march` flags are preserved. Without this guard a `[profiles.bare]` lib32-* build inherits the system conf's `-march=native` unchanged, and multilib GCC then refuses the compile with a confusing "unrecognized target arch" error rather than a clear "host flag stripped for lib32" log line.
 
-7. **lib32 PGO scrub** — for a `lib32-*` build, `emit_makepkg_conf` strips PGO profile flags (`-fprofile-use`/`-fprofile-instr-use`/`-fprofile-generate`/`-fprofile-instr-generate`, via `makepkg_flags._strip_pgo_flags`) from CFLAGS/CXXFLAGS/LDFLAGS. This runs *after* the `compiler_flags_extra` injection, so it catches the toolchain stage's injected `-fprofile-use=<store>/clang.profdata` too. The profile is trained on the x86_64 clang self-build and is discarded by an i686 (`-m32`) build (clang emits `-Wbackend-plugin "count discarded"`), so it adds nothing and must not reach the lib32 build. See pipeline-layer → *lib32 is not toolchain-managed* for why lib32 isn't built by the toolchain stage at all by default.
+7. **lib32 PGO scrub** — for a `lib32-*` build, `emit_makepkg_conf` strips PGO profile flags (`-fprofile-use`/`-fprofile-instr-use`/`-fprofile-generate`/`-fprofile-instr-generate`, via `makepkg_flags._strip_pgo_flags`) from CFLAGS/CXXFLAGS/LDFLAGS. This runs *after* the `compiler_flags_extra` injection, so it catches a `build --pgo` profile too. The profile is collected from x86_64 code and is discarded by an i686 (`-m32`) build (clang emits `-Wbackend-plugin "count discarded"`), so it adds nothing and must not reach the lib32 build. See pipeline-layer → *lib32 is not toolchain-managed* for why lib32 isn't built by the toolchain stage at all by default.
 
 8. **PKGBUILD `options=()` opt-outs** — `emit_makepkg_conf` honors the parsed `globals["options"]` array (via `pkgbuild_meta.options_list_disabled`, which applies makepkg's later-wins override semantics so `options=('!lto' 'lto')` leaves `lto` enabled). Two toggles matter to the flag layer (F9):
    - **`!lto`** — the author declared LTO breaks this package (the cosmic-edit/onig mold-failure class). makepkg's own `!lto` only suppresses *its* LTOFLAGS injection; profile-baked `-flto` in CFLAGS/CXXFLAGS/LDFLAGS still reaches the compiler. So `emit_makepkg_conf` strips **every** `-flto` variant — including clang-PGO-friendly `-flto=thin` — via `makepkg_flags._strip_all_lto` (distinct from `_strip_full_lto`, which preserves thin for the PGO passes) and clears LTOFLAGS.

@@ -401,14 +401,13 @@ def invoke_makepkg(pkgbuild_path, conf_path, resolved_profile,
                 f"Stripped from shell env (superseded by profile): {k}={env.pop(k)!r}"
             )
 
-    # LLVM_PROFILE_FILE is only meaningful during PGO pass 2, where the
-    # toolchain stage injects it via extra_env.  If inherited from the shell
-    # (e.g. user .zprofile), it causes every clang invocation to emit profraw
-    # files into an unrelated directory.
+    # LLVM_PROFILE_FILE inherited from the shell (e.g. user .zprofile) redirects
+    # what an instrumented program writes. A build that wants it set passes it
+    # via extra_env.
     _llvm_pf = env.pop("LLVM_PROFILE_FILE", None)
     if _llvm_pf:
         _makepkg_log.info(
-            f"Stripped inherited LLVM_PROFILE_FILE={_llvm_pf!r} (only set during PGO pass 2)"
+            f"Stripped inherited LLVM_PROFILE_FILE={_llvm_pf!r}"
         )
 
     env["MAKEPKG_CONF"] = str(conf_path)

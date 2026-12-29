@@ -375,17 +375,15 @@ def test_summary_marks_install_failure_and_optional_sections(capsys):
         built_pkgs=["foo"],
         failed_pkgs=[],
         review_skipped=["bar"],
-        pgo_skipped_pkgs=["baz"],
         install_failed=True,
     )
     _print_build_summary(outcome)
     out = capsys.readouterr().err
     assert (
-        "Build complete: 1 built, 0 failed, 1 skipped at review, "
-        "1 pgo-skipped (install FAILED)." in out
+        "Build complete: 1 built, 0 failed, 1 skipped at review "
+        "(install FAILED)." in out
     )
     assert "Skipped:     bar (PKGBUILD review)" in out
-    assert "PGO-skipped: baz" in out
 
 
 def test_summary_all_failed(capsys):

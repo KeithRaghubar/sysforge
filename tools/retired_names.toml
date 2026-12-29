@@ -142,3 +142,156 @@ use = "graphics_stack.graphics_stack_names"
 name = "GRAPHICS_BY_VENDOR"
 id = "4.1.0-F2"
 use = "graphics_stack.graphics_stack_names"
+
+# --- 4.0.1-F8: the PGO and BOLT toolchain build is gone ------------------------
+
+[[retired]]
+name = "--rebuild-profdata"
+id = "4.0.1-F8"
+use = "nothing: the PGO toolchain build was removed"
+
+[[retired]]
+name = "--reuse-built"
+id = "4.0.1-F8"
+use = "nothing: the PGO toolchain build was removed"
+
+[[retired]]
+name = "--no-reuse-built"
+id = "4.0.1-F8"
+use = "nothing: the PGO toolchain build was removed"
+
+[[retired]]
+name = "--bolt-only"
+id = "4.0.1-F8"
+use = "nothing: the PGO toolchain build was removed"
+
+[[retired]]
+name = "--bolt"
+id = "4.0.1-F8"
+use = "nothing: the PGO toolchain build was removed"
+
+[[retired]]
+name = "--no-bolt"
+id = "4.0.1-F8"
+use = "nothing: the PGO toolchain build was removed"
+
+[[retired]]
+name = "SYSFORGE_PGO_STORE"
+id = "4.0.1-F8"
+use = "profile_store in toolchain.toml, for `build --pgo`"
+
+[[retired]]
+name = "PGOBuildSkipped"
+id = "4.0.1-F8"
+use = "nothing: the PGO toolchain build was removed"
+
+[[retired]]
+name = "pgo_skipped_pkgs"
+id = "4.0.1-F8"
+use = "nothing: the PGO toolchain build was removed"
+
+[[retired]]
+name = "makepkg_pgo"
+id = "4.0.1-F8"
+use = "profile_store"
+
+[[retired]]
+name = "patch_llvm_pgo"
+id = "4.0.1-F8"
+use = "nothing: the PGO toolchain build was removed"
+
+[[retired]]
+name = "patch_llvm_dir"
+id = "4.0.1-F8"
+use = "nothing: the PGO toolchain build was removed"
+
+[[retired]]
+name = "patch_llvm_skip"
+id = "4.0.1-F8"
+use = "nothing: the PGO toolchain build was removed"
+
+[[retired]]
+name = "resolve_pgo_store"
+id = "4.0.1-F8"
+use = "profile_store.resolve_method_store"
+
+[[retired]]
+name = "pgo_managed"
+id = "4.0.1-F8"
+use = "nothing: the PGO toolchain build was removed"
+
+[[retired]]
+name = "pgo_reuse"
+id = "4.0.1-F8"
+use = "nothing: the PGO toolchain build was removed"
+
+[[retired]]
+name = "training_corpus"
+id = "4.0.1-F8"
+use = "nothing: the PGO toolchain build was removed"
+allow = [
+    "sysforge/primitives/config_schema.py",
+    "tests/test_config_schema.py",
+    "tests/test_toolchain_config.py",
+    "tools/e2e/scenarios/97-toolchain-from-source.sh",
+]
+
+[[retired]]
+name = "reuse_unchanged"
+id = "4.0.1-F8"
+use = "nothing: the PGO toolchain build was removed"
+allow = [
+    "sysforge/primitives/config_schema.py",
+    "tests/test_config_schema.py",
+    "tests/test_toolchain_config.py",
+    "tools/e2e/scenarios/97-toolchain-from-source.sh",
+]
+
+[[retired]]
+name = "reuse_dep_match"
+id = "4.0.1-F8"
+use = "nothing: the PGO toolchain build was removed"
+allow = [
+    "sysforge/primitives/config_schema.py",
+    "tests/test_config_schema.py",
+    "tests/test_toolchain_config.py",
+    "tools/e2e/scenarios/97-toolchain-from-source.sh",
+]
+
+[[retired]]
+name = "pgo_staging1"
+id = "4.0.1-F8"
+use = "nothing: the PGO toolchain build was removed"
+allow = [
+    "sysforge/primitives/config_schema.py",
+    "tests/test_config_schema.py",
+    "tests/test_toolchain_config.py",
+    "tools/e2e/scenarios/97-toolchain-from-source.sh",
+]
+
+[[retired]]
+name = "pgo_staging3"
+id = "4.0.1-F8"
+use = "nothing: the PGO toolchain build was removed"
+allow = [
+    "sysforge/primitives/config_schema.py",
+    "tests/test_config_schema.py",
+    "tests/test_toolchain_config.py",
+    "tools/e2e/scenarios/97-toolchain-from-source.sh",
+]
+
+[[retired]]
+name = "pgo_llvm_toolchain"
+id = "4.0.1-F8"
+use = "source_built"
+allow = [
+    "docs/design/07-pipeline-layer.md",
+    "docs/design/09-primitives-layer.md",
+    "docs/design/10-flag-profile-system.md",
+    "docs/guides/pgo.md",
+    "tools/e2e/scenarios/97-toolchain-from-source.sh",
+    "sysforge/primitives/config_schema.py",
+    "sysforge/primitives/profile.py",
+    "sysforge/primitives/build_state.py",
+    "sysforge/primitives/llvm_state.py",
+]

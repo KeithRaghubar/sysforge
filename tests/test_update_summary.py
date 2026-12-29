@@ -9,7 +9,7 @@ from sysforge.update_summary import ResultSummary, _print_result_summary
 def _empty(**over) -> ResultSummary:
     base = dict(
         built_pkgs=[], failed_pkgs=[], pacman_upgrade_pkgs=[],
-        installed_deps=[], pgo_skipped_pkgs=[], cleansrc_failures=[],
+        installed_deps=[], cleansrc_failures=[],
         install_only=False, pacman_upgrade_failed=False, skipped=0,
         versions={}, stage_owned_updates=[],
     )

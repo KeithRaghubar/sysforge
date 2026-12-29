@@ -24,10 +24,9 @@ Capabilities:
   - check_system_consumer_symbols  — built libLLVM drops a target an installed
                                      mesa/graphics consumer imports (pre-install)
   - check_installed_consumer_symbols— same, vs the now-installed libLLVM (post-install)
-  - detect_residual_instrumentation— stale -fprofile-generate LLVM libs (advisory)
   - check_pkgver_lockstep          — PKGBUILD pkgver skew across lockstep members
   - assess_libllvm_soname_impact   — impending libLLVM soname bump + broken consumers
-  - check_build_space              — staging/pgo_store/builddir filesystems have headroom
+  - check_build_space              — the build filesystems have headroom
   - check_multilib_enabled         — [multilib] present when a lib32-* is in scope
 
 Severity model: each ToolchainFinding carries ``is_brick`` — True means "the
@@ -57,12 +56,6 @@ SEV_INFO = "info"
 _USR_LIB = Path("/usr/lib")
 _USR_BIN_CLANG = Path("/usr/bin/clang")
 _PACMAN_CONF = Path("/etc/pacman.conf")
-_LIBLLVM_SUPPORT_A = Path("/usr/lib/libLLVMSupport.a")
-
-# A staging prefix appearing in an installed binary's ldd output is the
-# Pass-3-bad-RPATH hazard: the live toolchain about to load a libLLVM from
-# /var/tmp that is about to be wiped.
-_STAGING_PREFIX_MARKER = "/var/tmp/sysforge-llvm-stage"  # noqa: S108 — string marker matched against ldd output, not a temp-file path we create
 
 
 @dataclass(frozen=True)
@@ -183,13 +176,12 @@ def detect_suite_skew(
 def smoke_test_compilers() -> list[ToolchainFinding]:
     """Confirm clang compiles a trivial program and lld is on PATH.
 
-    Generalises the clang/lld checks formerly buried in the PGO-only
-    ``_validate_pgo_environment`` so the non-PGO path gets them too. ``clang
+    ``clang
     --version`` short-circuits before loading libclang-cpp.so, so it misses
     symbol-version skew from mixed aborted runs — a real compilation fully
     exercises the dynamic linker and surfaces "symbol lookup error:
     libclang-cpp.so: undefined symbol ..., version LLVM_X.Y". Brick-class on
-    failure (the system clang is the Pass-1 bootstrap compiler). Returns [] when
+    failure (the system clang is the bootstrap compiler). Returns [] when
     everything runs.
     """
     findings: list[ToolchainFinding] = []
@@ -198,7 +190,7 @@ def smoke_test_compilers() -> list[ToolchainFinding]:
     if not clang.exists():
         return [ToolchainFinding(
             SEV_ERROR, "smoke:clang_missing",
-            f"{clang} not found: required as the Pass-1 bootstrap compiler",
+            f"{clang} not found: required as the bootstrap compiler",
             "Install clang before running the LLVM toolchain build: "
             "sudo pacman -S clang",
             is_brick=True,
@@ -269,8 +261,8 @@ def scan_abi_hazards(pkg_files: list[Path]) -> list[ToolchainFinding]:
                             f"{pkg.name}: {so.name}: C++ stdlib symbol bound to "
                             f"LLVM version namespace: {sym}@{ver} "
                             "(should be GLIBCXX_*)",
-                            "Rebuild with --rebuild-profdata; do not install "
-                            "these packages: they would break the live clang.",
+                            "Do not install these packages: they would break "
+                            "the live clang.",
                             is_brick=True,
                         ))
     return findings
@@ -310,8 +302,8 @@ def scan_stray_profiles(pkg_files: list[Path]) -> list[ToolchainFinding]:
             findings.append(ToolchainFinding(
                 SEV_ERROR, "stray_profile",
                 f"{Path(pkg).name}: {', '.join(members)}",
-                "Rebuild: sysforge run toolchain (reusing the profdata rebuilds "
-                "Pass 4 only).",
+                "A tool the build ran is instrumented for profiling. Reinstall the "
+                "package it came from, then rebuild: sysforge run toolchain",
             ))
     return findings
 
@@ -531,7 +523,7 @@ def _diff_consumers_against_libllvm(
                 f"{name} links {new_soname} but the {source_label} "
                 f"libLLVM no longer re-exports {len(missing)} libstdc++ "
                 f"symbol(s) it imports from the LLVM version namespace: "
-                f"{shown}{more}. The PGO (-fprofile-use) libLLVM inlined away "
+                f"{shown}{more}. The rebuilt libLLVM inlined away "
                 "the weak std:: copies the stock build globbed into the "
                 "LLVM_<ver> node; rebuilding the consumer re-links them to "
                 f"libstdc++. Until then, {impact}",
@@ -709,55 +701,6 @@ def check_std_export_parity(built_pkg_files: list[Path]) -> StdParity:
 
 
 # ---------------------------------------------------------------------------
-# Residual instrumentation (advisory) — leftover -fprofile-generate libs
-# ---------------------------------------------------------------------------
-
-def _system_llvm_static_is_instrumented() -> bool:
-    """True if /usr/lib/libLLVMSupport.a carries PGO instrumentation symbols."""
-    if not _LIBLLVM_SUPPORT_A.exists():
-        return False
-    result = _run(["nm", "--defined-only", str(_LIBLLVM_SUPPORT_A)])
-    if result is None or result.returncode != 0:
-        return False
-    return "__llvm_profile_" in result.stdout
-
-
-def detect_residual_instrumentation() -> list[ToolchainFinding]:
-    """Advisory findings for residual instrumentation from an aborted Pass 1.
-
-    An instrumented ``libLLVM-*.so`` (``__llvm_prf_*`` ELF sections) or
-    ``libLLVMSupport.a`` (``__llvm_profile_*`` symbols) left on the system by a
-    prior aborted Pass 1 produces profraw noise / requires profile-runtime
-    LDFLAGS injection. Neither bricks the toolchain (the build compensates), so
-    these are warn-class — the stage surfaces them up front rather than letting
-    the user discover them an hour into the build. Returns [] when clean.
-    """
-    findings: list[ToolchainFinding] = []
-
-    llvm_sos = sorted(_USR_LIB.glob("libLLVM-*.so"))
-    if llvm_sos:
-        readelf = _run(["readelf", "-S", str(llvm_sos[0])])
-        if readelf is not None and readelf.returncode == 0 and "__llvm_prf_" in readelf.stdout:
-            findings.append(ToolchainFinding(
-                SEV_WARN, "residual:libLLVM_so",
-                f"{llvm_sos[0].name} is instrumented (has __llvm_prf_* "
-                "sections): from a prior aborted Pass 1 install",
-                "For a clean build: sudo pacman -S llvm llvm-libs",
-                is_brick=False,
-            ))
-
-    if _system_llvm_static_is_instrumented():
-        findings.append(ToolchainFinding(
-            SEV_WARN, "residual:libLLVMSupport_a",
-            "libLLVMSupport.a is instrumented: the profile runtime will be "
-            "injected into LDFLAGS for Pass 2 and Pass 3 automatically",
-            "For a clean build: sudo pacman -S llvm",
-            is_brick=False,
-        ))
-    return findings
-
-
-# ---------------------------------------------------------------------------
 # PKGBUILD pkgver lockstep — pre-build
 # ---------------------------------------------------------------------------
 
@@ -839,7 +782,7 @@ def assess_libllvm_soname_impact(
 
       - ``llvm-libs`` is not installed (nothing on the system to break),
       - the target pkgver has no major.minor (parse failure),
-      - the soname is unchanged (the common same-version PGO-refresh case), or
+      - the soname is unchanged (the common same-version rebuild), or
       - no installed consumer links the old soname after ``exclude`` is applied.
 
     Otherwise it walks every installed package's recorded ``%DEPENDS%`` for an
@@ -991,8 +934,8 @@ def libllvm_abi_consumers(*, exclude: set[str]) -> list[str]:
     """Installed pkgbases linking the *currently-installed* libLLVM soname.
 
     Same reverse-dep enumeration as :func:`assess_libllvm_soname_impact`, but NOT
-    gated on a soname change — used when a same-soname ABI regression (the PGO
-    ``-fprofile-use`` std:: re-export drift) strands consumers that must be
+    gated on a soname change — used when a same-soname ABI regression (std::
+    re-export drift) strands consumers that must be
     rebuilt against the freshly-installed libLLVM. Returns the deduped, sorted
     consumer list (minus ``exclude``), or ``[]`` when ``llvm-libs`` is absent or
     nothing links it.
@@ -1011,7 +954,7 @@ def libllvm_abi_consumers(*, exclude: set[str]) -> list[str]:
 def _device_of(path: Path) -> tuple[int, Path] | None:
     """Return ``(st_dev, existing_ancestor)`` for ``path``.
 
-    Walks up to the nearest existing ancestor so a not-yet-created staging dir
+    Walks up to the nearest existing ancestor so a not-yet-created build dir
     still resolves to the filesystem that will host it. None if nothing in the
     chain exists (degrades to "no finding").
     """
@@ -1033,9 +976,8 @@ def check_build_space(
     """Brick finding when a filesystem hosting a build path lacks headroom.
 
     Each distinct filesystem (deduped by ``st_dev``) backing any of ``paths``
-    (staging1 / staging2 / pgo_store / builddir parents) must have at least
-    ``min_free_gb`` free — staging dirs sharing one filesystem are counted once
-    against that single pool, not summed. Reports the most-constrained device.
+    must have at least ``min_free_gb`` free — paths sharing one filesystem are
+    counted once against that single pool, not summed. Reports the most-constrained device.
     Returns None when every device clears the bar (or none can be stat'd).
     """
     if min_free_gb <= 0:
@@ -1066,7 +1008,7 @@ def check_build_space(
         f"filesystem at {ancestor} has only {free_gb:.1f} GiB free "
         f"(need ≥ {min_free_gb:g} GiB): the LLVM build will likely fail "
         "partway with no space left",
-        "Free space on the staging/pgo_store/build filesystem, lower "
+        "Free space on the build filesystem, lower "
         "min_build_free_gb in toolchain.toml, or pass --allow-low-build-space.",
         is_brick=True,
     )

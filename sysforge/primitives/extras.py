@@ -465,7 +465,7 @@ def read_builds_llvm() -> bool | None:
         return None
     stage = (toolchain.get("enabled", False) and toolchain.get("compiler") == "llvm"
              and not toolchain.get("skip_build", False)
-             and (toolchain.get("pgo", True) or repo_mode == config.REPO_MODE_SOURCE))
+             and repo_mode == config.REPO_MODE_SOURCE)
     return bool(stage) or any(
         e.get("pkgbase") in ("llvm", "llvm-git") and e.get("build_mode") != "pacman"
         for e in tracked.values())

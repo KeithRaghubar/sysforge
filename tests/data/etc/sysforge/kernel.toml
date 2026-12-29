@@ -80,9 +80,8 @@ pkgname = "linux-sysforge"
 #   --toolchain CLI flag > this field > toolchain-stage pipeline state. When
 #   unset, the kernel inherits whatever the toolchain stage registered (or
 #   profile defaults when toolchain is disabled).
-#   NOTE: compiler = "llvm" builds the kernel WITH clang; it does NOT apply
-#   PGO profile data. The profdata trains the clang binary itself, not the
-#   linux kernel target — there is no kernel PGO here.
+#   NOTE: compiler = "llvm" builds the kernel WITH clang; it does not
+#   by itself make the kernel profile-guided.
 # compiler = "gcc"
 
 # pkgbuild_src_dir — optional per-kernel override of the global [paths]

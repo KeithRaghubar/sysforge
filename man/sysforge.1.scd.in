@@ -180,7 +180,7 @@ bench.toml (under the state directory)
 	The last *sysforge bench* result per target: the stock and installed
 	versions, the workload and its fingerprint, both medians and the
 	stock/sysforge ratio. Safe to delete.
-	Written by: *bench toolchain*. Read by: *state profiles* (GAIN column).
+	Written by: *bench toolchain*, *bench package*.
 
 # ENVIRONMENT
 

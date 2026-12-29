@@ -79,8 +79,8 @@ joins a file onto the state dir that this section does not name.
     prepared-repairs.toml            # repairs built in the background, not yet installed
     prepare.lock                     # held while one is being built
 /var/cache/sysforge/                 # regenerable profile stores ([profile_store] / SYSFORGE_PROFILE_STORE)
-    llvm-pgo/                        # LLVM instrumentation-PGO profraw/profdata (pgo_store / SYSFORGE_PGO_STORE)
-    pgo/ autofdo/ propeller/ bolt/   # per-method stores, <method>/<target>
+    pgo/ autofdo/ propeller/         # per-method stores, <method>/<target>
+    llvm-pgo/ bolt/                  # left by the toolchain PGO/BOLT build 5.0.0 removed (state profiles)
 /var/lib/sysforge/                   # the state dir (--state-dir / SYSFORGE_STATE_DIR override it)
     pipeline_state.toml              # pipeline checkpoint state
     build_state.toml                 # per-package build metadata (sysforge build/update)
@@ -97,6 +97,7 @@ joins a file onto the state dir that this section does not name.
     stage_in_progress.toml           # install sentinel record (+ stage_in_progress.lock, its liveness lock)
     stage_in_progress.lock
     kernel-build.lock                # one kernel build at a time
+    toolchain-build.lock             # one toolchain build at a time
     kernel_rust_minimums.json        # kernel stage Rust toolchain minimums
     kbuild_module_map.json           # module -> CONFIG_ map for driver coverage
     lsmod.snapshot                   # union-merged loaded-module list for localmodconfig

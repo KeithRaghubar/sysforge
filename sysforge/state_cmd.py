@@ -713,34 +713,6 @@ class StateRepairVerb(Verb):
         return ExecResult()
 
 
-def _bench_state_dir(args):
-    """``--state-dir``, else the usual resolution, never provisioning: a listing
-    must not ask for sudo to create /var/lib/sysforge (3.4.0-B20)."""
-    from sysforge.primitives.paths import resolve_state_dir
-    return resolve_state_dir(getattr(args, "state_dir", None), provision=False)[0]
-
-
-def _toolchain_gain(state_dir) -> str:
-    """The ``instr-pgo`` row's GAIN cell, from ``bench.toml`` (3.4.0-F6).
-
-    ``1.20x``, ``1.20x (stale)`` once clang (its version or, for a same-version
-    rebuild, its ``built_at``) or the bench workload has moved since the
-    measurement, or ``-`` with no result (or none with a ratio, as across a
-    major-version gap).
-    """
-    from sysforge import bench_core
-    from sysforge.primitives import bench_state
-
-    result = bench_state.load(state_dir, bench_core.TARGET)
-    if result is None or result.ratio is None:
-        return "-"
-    fp = bench_core.current_fingerprint(bench_core.load_tcfg(), result)
-    stale = fp is None or bench_state.is_stale(
-        result, bench_core.installed_version("clang"), fp,
-        bench_core.recorded_built_at(state_dir))
-    return f"{result.ratio:.2f}x" + (" (stale)" if stale else "")
-
-
 def cmd_state_profiles(args) -> int:
     """List the shared profile store, or reclaim one store (3.2.0-F11).
 
@@ -754,14 +726,14 @@ def cmd_state_profiles(args) -> int:
     """
     import time
 
-    from sysforge.primitives import fs_provision, makepkg_pgo, prompt
+    from sysforge.primitives import fs_provision, profile_store, prompt
     from sysforge.primitives.render import fmt_bytes
 
-    tcfg = makepkg_pgo.load_toolchain_cfg()
+    tcfg = profile_store.load_toolchain_cfg()
     spec = getattr(args, "delete", None)
     if spec:
         try:
-            target = makepkg_pgo.resolve_purge_target(tcfg, spec)
+            target = profile_store.resolve_purge_target(tcfg, spec)
         except ValueError as exc:
             _log.error(f"state profiles --delete: {exc}")
             return 2
@@ -792,38 +764,35 @@ def cmd_state_profiles(args) -> int:
         log.result(f"Deleted {target}.")
         return 0
 
-    rows = makepkg_pgo.list_profile_stores(tcfg)
+    rows = profile_store.list_profile_stores(tcfg)
     with _maybe_pager(not getattr(args, "no_pager", False)):
         if not rows:
             log.result("No collected profiles in the profile store.")
             return 0
         now = time.time()
 
-        def _is_toolchain(r) -> bool:
-            return r.method == "instr-pgo" and not r.target
-
-        gain = (_toolchain_gain(_bench_state_dir(args))
-                if any(_is_toolchain(r) for r in rows) else "-")
         table = [
             (
                 r.method + (f"/{r.target}" if r.target else ""),
                 fmt_bytes(r.size_bytes),
                 f"{int((now - r.mtime) // 86400)}d",
                 r.collected_version or "-",
-                gain if _is_toolchain(r) else "-",
                 str(r.path),
             )
             for r in rows
         ]
-        header = ("STORE", "SIZE", "AGE", "COLLECTED", "GAIN", "PATH")
-        widths = [max(len(header[i]), *(len(t[i]) for t in table)) for i in range(5)]
+        header = ("STORE", "SIZE", "AGE", "COLLECTED", "PATH")
+        widths = [max(len(header[i]), *(len(t[i]) for t in table)) for i in range(4)]
         fmt = "  ".join(f"{{:<{w}}}" for w in widths) + "  {}"
         log.result(log.bold(fmt.format(*header)))
         for t in table:
             log.result(fmt.format(*t))
-        if gain != "-":
-            log.result("\nGAIN: stock/sysforge compile-time ratio from "
-                       "`sysforge bench toolchain`.")
+        left = sorted({r.method for r in rows} & profile_store.LEFTOVER_METHODS)
+        if left:
+            log.result("\nLeft by the PGO toolchain build, which 5.0.0 removed; "
+                       "nothing reads them. Delete them with:")
+            for method in left:
+                log.result("  " + log.cyan(f"sysforge state profiles --delete {method}"))
         log.result("\nReclaim one with: " + log.cyan("sysforge state profiles --delete <STORE>"))
     return 0
 
@@ -837,8 +806,8 @@ class StateProfilesVerb(Verb):
     @classmethod
     def add_parser(cls, sub):
         p = sub.add_parser("profiles",
-            help="List the collected optimization profiles (PGO, AutoFDO, Propeller, "
-                 "BOLT) with size, age and collected version. Read-only unless --delete.")
+            help="List the collected optimization profiles (PGO, AutoFDO, Propeller) "
+                 "with size, age and collected version. Read-only unless --delete.")
         p.add_argument("--delete", metavar="STORE", dest="delete",
             help="Delete one profile store, METHOD or METHOD/TARGET as listed "
                  "(e.g. pgo/mesa, autofdo/linux-sysforge); asks for confirmation. "
@@ -849,7 +818,7 @@ class StateProfilesVerb(Verb):
         p.add_argument("--no-pager", action="store_true", dest="no_pager",
             help="Don't pipe output through $PAGER (default: paginate when stdout is a TTY).")
         p.add_argument("--state-dir", metavar="DIR", dest="state_dir",
-            help="Override state directory (where `bench toolchain` recorded the GAIN figure).")
+            help="Override state directory.")
         p.set_defaults(verb_cls=cls)
         return p
 

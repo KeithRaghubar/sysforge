@@ -42,7 +42,8 @@ def test_every_documented_top_level_key_is_known(name):
 
 def test_retired_replacements_are_current_names():
     for r in cs.RETIRED_KEYS:
-        assert r.replacement and r.replacement in (SHIPPED / r.file).read_text()
+        if r.replacement:       # None: retired with nothing in its place
+            assert r.replacement in (SHIPPED / r.file).read_text()
     for v in cs.RETIRED_VALUES:
         assert v.new in (SHIPPED / v.file).read_text()
 
@@ -76,7 +77,7 @@ def test_unknown_keys_in_fixed_sections_but_not_in_open_ones():
 
 
 def test_a_commented_example_counts_as_known():
-    assert _kinds("toolchain.toml", "reuse_unchanged = true\n") == []
+    assert _kinds("kernel.toml", "review_config = true\n") == []
 
 
 def test_unparsable_file_is_one_parse_error():
@@ -208,3 +209,51 @@ def test_doctor_config_axis_reports_retired_settings(tmp_path, monkeypatch):
     result = doctor._collect_config_findings()
     [finding] = result.findings
     assert finding.severity == "warn" and finding.remediation == "sysforge config clean"
+
+
+# --- 4.0.1-F8: the removed PGO toolchain build's settings ----------------------
+
+_OLD_TOOLCHAIN = """\
+enabled = true
+# mine
+pgo = true
+reuse_unchanged = true
+
+[bolt]
+enabled = true
+libllvm = true
+
+[packages]
+pgo = ["llvm"]
+training_corpus = ["llvm", "mesa"]
+"""
+
+
+def test_the_removed_builds_settings_are_retired_not_unknown():
+    kinds = set(_kinds("toolchain.toml", _OLD_TOOLCHAIN))
+    assert kinds == {("retired_key", "pgo"), ("retired_key", "reuse_unchanged"),
+                     ("retired_section", "[bolt]"),
+                     ("retired_key", "[packages] training_corpus")}
+    assert cs.retired_keys_in("toolchain.toml", tomllib.loads(_OLD_TOOLCHAIN)) == (
+        "pgo", "reuse_unchanged", "[bolt]", "[packages] training_corpus")
+
+
+def test_clean_drops_the_removed_builds_settings_and_nothing_else():
+    new, fixed = cs.clean_text("toolchain.toml", _OLD_TOOLCHAIN, unknown=False)
+    assert tomllib.loads(new) == {"enabled": True, "packages": {"pgo": ["llvm"]}}
+    assert len(fixed) == 4 and _kinds("toolchain.toml", new) == []
+
+
+def test_clean_turns_the_removed_build_mode_into_source_built():
+    new, _ = cs.clean_text("profiles.toml",
+                           '[profiles.llvm]\nbuild_mode = "pgo_llvm_toolchain"\n', unknown=False)
+    assert tomllib.loads(new)["profiles"]["llvm"]["build_mode"] == "source_built"
+
+
+def test_every_kind_of_finding_has_a_hint(tmp_path):
+    """`config check` and doctor name the command for a retired table too."""
+    from sysforge import config_cmd
+    for name, text in (("toolchain.toml", _OLD_TOOLCHAIN), ("sysforge.toml", "[ui\n"),
+                       ("profiles.toml", '[nope]\nx = 1\n')):
+        for issue in cs.inspect_text(name, text):
+            assert config_cmd._HINTS[issue.kind]

@@ -116,27 +116,9 @@ canonical ordering.
 | `4.2.0-F13` | adopted artifacts can be restored after a reinstall | med | medium | minor |
 | `4.2.0-F14` | artifact manages systemd drop-ins and files that share a name | med | medium | minor |
 | `4.2.0-B28` | an update leaves git file watchers running when the user's git config turns on core.fsmonitor | low | small | patch |
-| `4.0.1-F8` | the PGO and BOLT toolchain build is removed | low | large | major |
 <!-- END roadmap-table -->
 
 ### Features
-
-- **`4.0.1-F8` — the PGO and BOLT toolchain build is removed.** The second half of `4.0.1-F7`, once
-  a release has carried its warnings. The repos' `llvm` now has PGO and ThinLTO: on 2026-12-18 a
-  sysforge build at the same version (reused profile, BOLT) took about 4% longer than stock at
-  `-O2`, and training on that recipe is refused (`4.0.1-B24`). Delete the training passes,
-  profile reuse, staging and BOLT cycle (`toolchain/pgo.py`, `profdata.py`, `bolt.py`, `reuse.py`, `primitives/bolt.py`,
-  `primitives/makepkg_pgo.py`), after moving out whatever package PGO, the kernel stage or the
-  single-pass build shares; the deprecated keys, flags and registry records; and their completions,
-  man page, guide sections and tests (`tools/retired_names.toml` gets the names). `run toolchain`
-  installs the stock suite, or builds it once under `repo_mode = "build_from_source"`. Recorded
-  `pgo_llvm` and `bolt_llvm` labels must still read, as a build to replace, so an upgrade neither
-  errors on old state nor loses the way back to stock; `state profiles` offers to clear the old
-  stores. `sysforge.toml [safety]` stays, with both its keys: the source-tree pre-flight also
-  covers the single-pass build and `fetch`/`update`/`build`. Only its saved-profile check goes
-  (`llvm_state`'s `pgo_profdata_mismatch`), with the sentence about it in the shipped comment.
-  *Priority: low · Effort: large · Bump: major* — it removes config keys and flags, so it can only
-  ship in 5.0.0.
 
 - **`4.2.0-F9` — `doctor system --hardware` reports a Bluetooth adapter that has a driver but no controller.** After a
   resume the USB controller can reset the adapter, and `btusb` then fails to set it up (`Reading Intel version command

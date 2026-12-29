@@ -67,13 +67,13 @@ running `make e2e`.
 | `90-source-policy` | `[aur] enabled = false` and `freeze_sources` refuse before any checkout; `--frozen`, `--no-frozen` and `--thaw` for one run; `search` with the AUR off; a PKGBUILD directory of your own still builds with the AUR off |
 | `95-stage-dry-run` | `run toolchain`/`run kernel --dry-run` with non-default configs change nothing, and the kernel's shows its plan |
 | `96-toolchain-kernel-handoff` | the compiler `run toolchain` registers (`skip_build`, llvm then gcc) is the one `run kernel --dry-run` plans with |
-| `97-toolchain-bolt` | the BOLT sequence on a stand-in `llvm`: a full run, `--bolt-only` on the tree it left, a plain run that reuses the build, then `[bolt]` off |
+| `97-toolchain-from-source` | the settings, records and profile of the removed PGO toolchain build lead back to the stock LLVM; then `repo_mode = "build_from_source"` builds a stand-in `llvm` once, and `pacman` puts stock back |
 | `98-package-pgo` | the PGO guide's path on a stand-in program: `build --pgo=record`, a run, `--pgo=use`, a plain rebuild that keeps the profile, then the profile and package deleted |
 | `99-self-uninstall` | a repo package reverted, a local one kept, then the package, its data, group and `IgnoreGroup` entry gone; last, since nothing runs after it |
 
 Packages come from `pkgs/`, local PKGBUILDs with no network sources, so an outage can't flake the
 tier. Eight scenarios need the network, because it is the point: `10-quickstart` (the AUR, and
-pacman for build dependencies), `48-sandbox` (the chroot's packages and an AUR package), `60-revert-to-stock`, `65-external-install`, `97-toolchain-bolt`, `98-package-pgo` and
+pacman for build dependencies), `48-sandbox` (the chroot's packages and an AUR package), `60-revert-to-stock`, `65-external-install`, `97-toolchain-from-source`, `98-package-pgo` and
 `99-self-uninstall` (stock packages from the mirrors) and `90-source-policy` (the AUR lookup a frozen build makes before refusing the
 clone).
 `pkgs/tree` is a stand-in named after a repo package, which puts `build` on its repo opt-in path
@@ -82,9 +82,8 @@ repository its scenario creates, so `update --devel` runs `git ls-remote` and `p
 `pkgs/e2e-hello-alt` conflicts with `e2e-hello` without providing it, so installing either over
 the other raises pacman's conflict question. `pkgs/e2e-hello-dropin` conflicts with and provides `e2e-hello` (a drop-in)
 and also conflicts with `e2e-hello-alt`, so one install raises both kinds of question.
-`pkgs/llvm` stands in for the repos' `llvm`: it builds a three-file library shaped like the tree the
-BOLT step reads, for the repos' own `llvm-bolt` to rewrite, and repackages the installed clang so the
-compiler still works once the stage has installed it.
+`pkgs/llvm` stands in for the repos' `llvm`: it builds one small library and
+repackages the installed clang, so the compiler still works once the stage has installed it.
 
 A scenario can't catch a change in what the live repos contain, because `pkgs/` stands in for
 them. That is the live-mirror tier's job (`make test-live`, `tests/test_live_stock_toolchain.py`).

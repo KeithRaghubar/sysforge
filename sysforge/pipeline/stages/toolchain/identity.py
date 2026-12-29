@@ -16,6 +16,9 @@ from dataclasses import dataclass
 from dataclasses import field
 
 from sysforge.primitives import build_fingerprint
+from sysforge.primitives.build_state import BuildState, is_source_build_mode
+
+from sysforge.pipeline.stages.toolchain import constants
 
 from sysforge.primitives import config as prim_config
 from sysforge import log
@@ -35,13 +38,25 @@ def compiler_paths(compiler: str) -> tuple[str, str, str | None]:
     return "/usr/bin/clang", "/usr/bin/clang++", "lld"
 
 
+def installed_variant(state_dir) -> str:
+    """The variant of the clang that is installed, for ``skip_build = true``.
+
+    From clang's own build record: a clang a 4.x PGO build left installed is
+    still ``pgo_llvm`` (4.0.1-F8), anything else is ``stock_llvm``.
+    """
+    entry = BuildState(state_dir).get("clang") or {}
+    pgo = (is_source_build_mode(entry.get("build_mode"))
+           and entry.get("toolchain_variant") == "pgo_llvm")
+    return "pgo_llvm" if pgo else constants.VARIANT
+
+
 def propagate_default_toolchain(compiler: str, options) -> None:
     """Sync ``profiles.toml [defaults] toolchain`` to ``toolchain.toml compiler``.
 
     Called only on a successful register/build so the package-compiler default
     tracks the toolchain this stage just registered. ``compiler`` is the
     ``toolchain.toml`` value (``"gcc"``/``"llvm"``) — never the build variant
-    (stock_llvm/pgo_llvm), which is a different axis. No-op on dry runs;
+    (stock_llvm), which is a different axis. No-op on dry runs;
     tolerant of an unwritable config (warns, does not fail the stage).
     """
     if getattr(options, "dry_run", False):
@@ -106,8 +121,6 @@ def probe_toolchain_identity(state, options) -> ToolchainIdentity:
 
     flags: dict[str, str] = {}
     try:
-        from sysforge.primitives.build_state import BuildState
-
         for name, entry in BuildState(options.state_dir).all_packages().items():
             if entry.get("owner_stage") == "toolchain" and entry.get("flags_string"):
                 flags[name] = entry["flags_string"]

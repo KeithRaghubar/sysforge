@@ -919,8 +919,8 @@ def build_started() -> None:
     """Forget the ninja totals a previous build left (3.5.0-B91).
 
     Totals are otherwise cleared on tick, tracker entry/exit and step or phase
-    changes; a second build inside one step with none of those (the
-    ``--bolt-only`` repackage) was measured against the largest earlier total.
+    changes; a second build inside one step with none of those was measured
+    against the largest earlier total.
     ``makepkg_invoke`` calls this as each makepkg run starts.
     """
     with _lock:

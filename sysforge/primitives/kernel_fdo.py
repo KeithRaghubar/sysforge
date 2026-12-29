@@ -38,7 +38,7 @@ Propeller is wanted (round 1 AutoFDO, round 2 Propeller on the AutoFDO kernel):
      injects ``LLVM=1``). The optimized kernel earns the ``-fdo`` / ``-propeller``
      role name so it installs alongside the stock kernel for bootloader fallback.
 
-Store resolution defers to :func:`makepkg_pgo.resolve_method_store` (methods
+Store resolution defers to :func:`profile_store.resolve_method_store` (methods
 ``"autofdo"`` / ``"propeller"``, namespaced per kernel pkgname). LLVM-only — the
 whole feature is gated on the Clang toolchain by the kernel stage; Propeller and
 the kernel's Clang AutoFDO have no GCC equivalent. Pure except for the
@@ -58,7 +58,7 @@ from pathlib import Path
 
 from sysforge.primitives import atomic_write
 from sysforge.primitives.artifacts import toml_escape
-from sysforge.primitives.makepkg_pgo import (
+from sysforge.primitives.profile_store import (
     APPLIED_SIDECAR, ROUND_SIDECAR, resolve_method_store,
 )
 from sysforge.primitives.paths import TOOLCHAIN_PATH
@@ -275,7 +275,7 @@ def file_sha256(path: Path) -> str:
 
 # Applied-profile sidecar (R21): the fingerprint of the profile files the last
 # successful `use` install of this store's role consumed. The name is declared in
-# makepkg_pgo beside ROUND_SIDECAR (`state profiles` dates stores ignoring both);
+# profile_store beside ROUND_SIDECAR (`state profiles` dates stores ignoring both);
 # this module stays its one writer and reader.
 
 

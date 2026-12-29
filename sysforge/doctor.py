@@ -867,8 +867,9 @@ def _ran(findings, *check_ids) -> diag.AxisResult:
 
 
 def _collect_toolchain_findings(config) -> diag.AxisResult:
-    """Configured-vs-installed toolchain provenance (custom LLVM requested but
-    stock repo LLVM installed, or PGO profdata skew). Built on
+    """Configured-vs-installed toolchain provenance (an LLVM build requested
+    but stock repo LLVM installed, or LLVM left by the PGO build 5.0.0 removed).
+    Built on
     ``llvm_state.detect_toolchain_config_mismatch`` — provenance reporting, not
     a third toolchain health probe.
 
@@ -1047,7 +1048,7 @@ def _collect_config_findings() -> diag.AxisResult:
     from sysforge.primitives.paths import CONFIG_DIR
     out = []
     for i in config_schema.inspect(CONFIG_DIR):
-        retired = i.kind in ("retired_key", "retired_value")
+        retired = i.kind.startswith("retired_")
         out.append(diag.Finding(
             "config", diag.SEV_ERROR if i.kind == "parse_error" else diag.SEV_WARN,
             f"config:{i.file}:{i.line}",
@@ -1821,9 +1822,9 @@ def _add_system_axis_flags(p):
              "the identity.")
     p.add_argument("--toolchain", action="store_true",
         help="Check that the configured toolchain matches what's installed: when "
-             "toolchain.toml requests a custom LLVM toolchain (compiler = llvm, "
-             "optionally PGO) but stock repo LLVM is installed, or the PGO "
-             "profdata is version-skewed, report it. Also report installed "
+             "the configuration asks for an LLVM built from source but stock "
+             "repo LLVM is installed, or the installed LLVM was built by the PGO "
+             "toolchain build that 5.0.0 removed, report it. Also report installed "
              "programs that no longer load against the system libLLVM (e.g. "
              "after building it with fewer LLVM targets).")
     p.add_argument("--rust", action="store_true",

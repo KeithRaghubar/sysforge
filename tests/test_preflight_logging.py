@@ -25,7 +25,6 @@ def _state() -> LlvmPackageState:
         dirty_reason="uncommitted changes", divergence="up_to_date",
         head_short=None, upstream_short=None, install_origin="foreign",
         installed_ver="20.1.0", pkgbuild_ver="20.1.0", build_mode="source_built",
-        pgo_profdata_mismatch=False,
     )
 
 
@@ -34,7 +33,6 @@ def _report(*states) -> LlvmPreflightReport:
         states=tuple(states), blockers=(),
         has_dirty=any(s.is_dirty for s in states),
         has_diverged=any(s.divergence == "diverged" for s in states),
-        has_pgo_profdata_mismatch=any(s.pgo_profdata_mismatch for s in states),
     )
 
 

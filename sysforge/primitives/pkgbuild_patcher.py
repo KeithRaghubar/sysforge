@@ -1568,7 +1568,7 @@ _LLVM_TARGETS_RE = re.compile(
 # `[ \t]+` (not `\s+`) is load-bearing: `\s` spans newlines, so the old bare
 # `^([ \t]*)cmake\b` form matched a lone `cmake` element inside a *multi-line*
 # `makedepends=(...)` array (e.g. spirv-llvm-translator) — the injector then
-# spliced `-DLLVM_DIR=…` into the dependency array (makepkg exit 12). Requiring a
+# spliced a `-D…` argument into the dependency array (makepkg exit 12). Requiring a
 # same-line argument means a bare dep-array `cmake` token is correctly skipped,
 # while real invocations (`cmake ..`, `cmake -S … -B build`) still match.
 # (`cmake_options=(` was already safe — `\b` / the required space both stop at `_`.)
@@ -1587,23 +1587,6 @@ _CMAKE_BUILD_RE = re.compile(r"""(?<!\S)-B[ \t]*(?:"([^"]*)"|'([^']*)'|(\S+))"""
 # environment (``CFLAGS="-O2 -pipe" cmake …``).
 _ENV_ASSIGNMENTS_RE = re.compile(
     r"""(?:[A-Za-z_]\w*=(?:"(?:[^"\\]|\\.)*"|'[^']*'|[^\s"';&|])*[ \t]+)*""")
-
-# Matches `-DLLVM_DIR=...` (optional :PATH/:STRING type tag and optional
-# surrounding quotes). Anchored on the full `LLVM_DIR=` token so it never
-# matches `-DLLVM_DISTRIBUTION_COMPONENTS=` and friends.
-_LLVM_DIR_RE = re.compile(
-    r'-DLLVM_DIR(?::[A-Z]+)?=(?:"[^"]*"|\'[^\']*\'|\S+)'
-)
-
-# Matches a *truthy* `-DCMAKE_SKIP_RPATH=…` in either the `-DKEY` or the spaced
-# `-D KEY` form (spirv-llvm-translator), with an optional type tag. Group 1 keeps
-# the `-D`/`-D ` prefix and group 2 the tag + value, so a rename preserves the
-# PKGBUILD's own spelling. `(?!\w)` stops `=ON` from matching `=ONLY…`.
-_SKIP_RPATH_RE = re.compile(
-    r'(-D[ \t]?)CMAKE_SKIP_RPATH'
-    r'((?::[A-Za-z]+)?=["\']?(?:ON|TRUE|YES|Y|1)["\']?)(?!\w)',
-    re.IGNORECASE,
-)
 
 # --- mesa meson driver options ----------------------------------------------
 #
@@ -1836,61 +1819,6 @@ def patch_llvm_targets(patched_path, targets: list[str]) -> bool:
     return True
 
 
-def patch_llvm_dir(patched_path, llvm_dir: str) -> bool:
-    """Inject or replace ``-DLLVM_DIR="<dir>"`` in the cmake invocation of an
-    already-written PKGBUILD.sysforge.
-
-    Used by the toolchain stage's staged PGO passes (1b/3b/3c) to force
-    ``find_package(LLVM CONFIG)`` at the staged libLLVM prefix
-    (``<staging>/usr/lib/cmake/llvm``) instead of the live ``/usr`` one.
-    ``LLVM_DIR`` is the highest-precedence config-mode override — checked before
-    any ``CMAKE_PREFIX_PATH`` / system search — so it bypasses the env-var search
-    that otherwise silently resolves /usr and makes clang/lld link the wrong
-    libLLVM (the Gate-3 ``_ZNSt*@LLVM_*`` brick). As a cmake **cache** variable
-    it persists in CMakeCache.txt across the PKGBUILD's repeated ``cmake ..``
-    configure calls, so injecting after the first invocation is sufficient
-    (mirrors :func:`patch_llvm_targets`).
-
-    Idempotent: re-running with the same dir is a no-op. On a no-cmake-found
-    PKGBUILD, logs a warning and returns False. Returns True when modified.
-    """
-    if not llvm_dir:
-        return False
-    replacement = f'-DLLVM_DIR="{llvm_dir}"'
-
-    patched_path = Path(patched_path)
-    text = patched_path.read_text()
-
-    # (1) Already present? — replace if value differs, no-op if same.
-    existing = _search_shipped(_LLVM_DIR_RE, text)
-    if existing:
-        if existing.group(0) == replacement:
-            return False
-        new_text = text[:existing.start()] + replacement + text[existing.end():]
-        patched_path.write_text(new_text)
-        _log.info(f"Replaced LLVM_DIR: {existing.group(0)!r} → {replacement!r}")
-        return True
-
-    # (2) Insert after the cmake *configure* invocation line (continuation form).
-    cmake_match = _find_cmake_configure_anchor(text)
-    if not cmake_match:
-        _log.warn("LLVM_DIR steering requested but no cmake invocation found "
-                  "in PKGBUILD: leaving unmodified")
-        return False
-
-    indent = cmake_match.group(1)
-    # Append at the *true* end of the (possibly already \-continued) cmake
-    # statement — not the first newline — so a second injection composes with the
-    # first instead of splitting its continuation and orphaning an arg. Scan from
-    # the start of the cmake line so a trailing \ on that line is itself seen.
-    line_end = _cmake_statement_end(text, cmake_match.start())
-    insertion = f" \\\n{indent}    {replacement}"
-    new_text = text[:line_end] + insertion + text[line_end:]
-    patched_path.write_text(new_text)
-    _log.info(f"Injected {replacement} after cmake invocation")
-    return True
-
-
 def patch_llvm_std_exports(patched_path) -> bool:
     """Append the libLLVM ``std::`` export parity block to ``prepare()`` (3.5.0-F4).
 
@@ -1914,234 +1842,6 @@ def patch_llvm_std_exports(patched_path) -> bool:
         head += "\n"
     patched_path.write_text(head + llvm_std_exports.render_prepare_block() + text[span[1]:])
     _log.info("Added libLLVM std:: export parity thunks to prepare()")
-    return True
-
-
-# The cmake cache keys :func:`patch_llvm_pgo` manages, per mode. Generate's
-# path is LLVM_PROFILE_DATA_DIR (the profraw directory), use's is the merged
-# profdata file.
-_LLVM_PGO_KEYS = ("LLVM_BUILD_INSTRUMENTED", "LLVM_PROFILE_DATA_DIR", "LLVM_PROFDATA_FILE")
-
-# Generate mode's link fix for offload's host tools (4.0.0-B15). The runtimes
-# sub-build builds them, and they link the main tree's instrumented static LLVM
-# libraries, but LLVM_BUILD_INSTRUMENTED never reaches that sub-build, so
-# nothing supplies __llvm_profile_*. The runtime is the instrumenting (host)
-# compiler's: the just-built clang has not built its own yet. It is attached to
-# these targets only, never as a link flag for the whole sub-build: that
-# sub-build also links compiler-rt's i386 probes and libraries, and lld fails an
-# x86_64 archive on an i386 link even when nothing references it, which
-# silently drops every i386 runtime. set_property, not target_link_libraries:
-# LLVM links these with either signature depending on config, and CMake
-# rejects mixing the two on one target. A new host tool of the same kind fails
-# its link the same loud way, and is added here.
-LLVM_PGO_HOST_TOOLS = ("offload-tblgen", "llvm-omp-kernel-replay")
-_PGO_RT_SENTINEL = "# sysforge: PGO host-tool profile runtime (4.0.0-B15)"
-_PGO_RT_END = "# sysforge: end PGO host-tool profile runtime"
-_PGO_RT_BLOCK_RE = re.compile(
-    rf"(?m)^[ \t]*{re.escape(_PGO_RT_SENTINEL)}\n.*?^[ \t]*{re.escape(_PGO_RT_END)}\n",
-    re.DOTALL)
-
-
-def render_llvm_pgo_runtime_block() -> str:
-    """The bash generate mode appends to ``prepare()`` (4.0.0-B15).
-
-    Resolves the host compiler's ``libclang_rt.profile.a`` (failing ``prepare()``
-    when it has none) and appends a CMake hook to ``offload/CMakeLists.txt``
-    that adds it to each of :data:`LLVM_PGO_HOST_TOOLS`. The heredoc is unquoted
-    so bash substitutes the archive path; the CMake text has no other ``$``.
-    """
-    cmake = [_PGO_RT_SENTINEL]
-    for tool in LLVM_PGO_HOST_TOOLS:
-        cmake += [f"if(TARGET {tool})",
-                  f'  set_property(TARGET {tool} APPEND PROPERTY LINK_LIBRARIES "$_sf_prt")',
-                  "endif()"]
-    lines = [
-        f"  {_PGO_RT_SENTINEL}",
-        "  local _sf_offload _sf_prt",
-        "  _sf_prt=$(${CC:-clang} -print-file-name=libclang_rt.profile.a)",
-        "  [[ $_sf_prt == /* ]] || { echo \"sysforge: ${CC:-clang} has no "
-        "libclang_rt.profile.a; install compiler-rt\" >&2; return 1; }",
-        '  for _sf_offload in "$srcdir"/llvm-project*/offload; do',
-        "    [[ -f $_sf_offload/CMakeLists.txt ]] || continue",
-        f"    grep -qF '{_PGO_RT_SENTINEL}' \"$_sf_offload/CMakeLists.txt\" ||",
-        '      cat >> "$_sf_offload/CMakeLists.txt" <<SYSFORGE_PGO_CMAKE',
-        *cmake,
-        "SYSFORGE_PGO_CMAKE",
-        "  done",
-        f"  {_PGO_RT_END}",
-    ]
-    return "\n".join(lines) + "\n"
-
-
-def _set_llvm_pgo_runtime_block(text: str, wanted: bool) -> str:
-    """Add (once) or remove the :func:`render_llvm_pgo_runtime_block` in ``prepare()``."""
-    text = _PGO_RT_BLOCK_RE.sub("", text)
-    if not wanted:
-        return text
-    span = _find_func_body_span(text, "prepare")
-    if span is None:
-        _log.warn("LLVM PGO (generate): the PKGBUILD has no prepare(), so offload's "
-                  "host tools get no profile runtime and Pass 1 may fail to link them")
-        return text
-    head = text[:span[1]]
-    if not head.endswith("\n"):
-        head += "\n"
-    return head + render_llvm_pgo_runtime_block() + text[span[1]:]
-
-
-def _replace_cmake_defines(text: str, wanted: dict[str, str]) -> tuple[str, list[str]]:
-    """Rewrite each ``-D<key>=…`` already in *text* to ``wanted[key]``.
-
-    The first occurrence outside a bootstrap stage only: as a cache variable the
-    first configure sets it.
-    Returns ``(text, missing)``, the args whose key *text* does not set, for a
-    caller that appends them (:func:`patch_llvm_pgo`) or has nothing to add
-    (:func:`patch_llvm_skip`).
-    """
-    missing = []
-    for key, arg in wanted.items():
-        existing = _search_shipped(_cmake_define_re(key, with_lead=False), text)
-        if existing:
-            text = text[:existing.start()] + arg + text[existing.end():]
-        else:
-            missing.append(arg)
-    return text, missing
-
-
-# What :func:`patch_llvm_skip` turns off, per part of the llvm build (4.0.0-F3).
-# Docs are the Sphinx man pages (LLVM_ENABLE_SPHINX with SPHINX_OUTPUT_MAN);
-# tests are the unittest binaries `ninja` builds by default. LLVM_INCLUDE_TESTS
-# stays on: LLVM_INSTALL_GTEST needs it, and check() can still build the tests
-# on demand. LLVM defaults all three keys to OFF, so a PKGBUILD that does not
-# set one already builds without it.
-LLVM_SKIP_KEYS: dict[str, tuple[str, ...]] = {
-    "docs": ("LLVM_BUILD_DOCS", "LLVM_ENABLE_SPHINX"),
-    "tests": ("LLVM_BUILD_TESTS",),
-}
-
-
-def patch_llvm_skip(patched_path, skip) -> bool:
-    """Turn off the parts of the llvm build named in *skip* (4.0.0-F3).
-
-    *skip* holds :data:`LLVM_SKIP_KEYS` names (``"docs"``, ``"tests"``). Each
-    key the PKGBUILD's cmake configure sets is rewritten to ``OFF``, through the
-    same define rewrite :func:`patch_llvm_pgo` uses. A key it does not set is
-    left alone, since LLVM's default is already off: which is also what keeps
-    this to the llvm PKGBUILD, leaving a separate cmake pkgbase or a meson
-    corpus target untouched. Idempotent; returns True when the file changed.
-    """
-    unknown = set(skip) - set(LLVM_SKIP_KEYS)
-    if unknown:
-        raise ValueError(f"unknown llvm build part(s) to skip: {sorted(unknown)}")
-    wanted = {key: f"-D{key}=OFF"
-              for part in sorted(skip) for key in LLVM_SKIP_KEYS[part]}
-    if not wanted:
-        return False
-    patched_path = Path(patched_path)
-    original = patched_path.read_text()
-    text, missing = _replace_cmake_defines(original, wanted)
-    if text == original:
-        return False
-    patched_path.write_text(text)
-    applied = [a for a in wanted.values() if a not in missing]
-    _log.info(f"Skipping {', '.join(sorted(skip))} in the llvm build: {' '.join(applied)}")
-    return True
-
-
-def llvm_pgo_args(mode: str, path: str) -> dict[str, str]:
-    if mode == "generate":
-        return {"LLVM_BUILD_INSTRUMENTED": "-DLLVM_BUILD_INSTRUMENTED=IR",
-                "LLVM_PROFILE_DATA_DIR": f'-DLLVM_PROFILE_DATA_DIR="{path}"'}
-    if mode == "use":
-        return {"LLVM_PROFDATA_FILE": f'-DLLVM_PROFDATA_FILE="{path}"'}
-    raise ValueError(f"unknown LLVM PGO mode {mode!r} (expected 'generate' or 'use')")
-
-
-def _cmake_define_re(key: str, *, with_lead: bool) -> re.Pattern:
-    """``-D<key>=<value>``, optionally with the whitespace (and ``\\``
-    continuation) before it, so a removal leaves no empty continuation."""
-    lead = r"(?:[ \t]*\\\n)?[ \t]*" if with_lead else ""
-    return re.compile(lead + rf"-D{key}(?::[A-Z]+)?=(?:\"[^\"]*\"|'[^']*'|\S+)")
-
-
-def patch_llvm_pgo(patched_path, mode: str, path: str) -> bool:
-    """Inject LLVM's own PGO cache options into the cmake configure (4.0.0-B12).
-
-    ``generate`` → ``-DLLVM_BUILD_INSTRUMENTED=IR -DLLVM_PROFILE_DATA_DIR="<path>"``;
-    ``use`` → ``-DLLVM_PROFDATA_FILE="<path>"``. The other mode's keys are
-    removed. ``HandleLLVMOptions`` applies these to the LLVM projects only: the
-    merged llvm PKGBUILD's runtimes sub-build (compiler-rt, openmp, libc++),
-    compiled by the just-built clang, does not inherit them, where an exported
-    CFLAGS ``-fprofile-generate`` makes that clang link a profile runtime that
-    does not exist yet. ``generate`` also appends
-    :func:`render_llvm_pgo_runtime_block` to ``prepare()`` (``use`` removes
-    it), which hands offload's host tools in that sub-build the host profile
-    runtime: they link the instrumented static LLVM libraries (4.0.0-B15). As
-    cache variables the options persist across the PKGBUILD's repeated configure
-    calls, so the first configure is the anchor (mirrors :func:`patch_llvm_dir`).
-
-    Idempotent; replaces a differing value. On a PKGBUILD with no cmake
-    configure, warns and returns False. Returns True when the file changed.
-    """
-    wanted = llvm_pgo_args(mode, path)
-    patched_path = Path(patched_path)
-    original = text = patched_path.read_text()
-
-    for key in _LLVM_PGO_KEYS:
-        if key not in wanted:
-            text = _cmake_define_re(key, with_lead=True).sub("", text)
-
-    text, missing = _replace_cmake_defines(text, wanted)
-
-    for arg in missing:
-        cmake_match = _find_cmake_configure_anchor(text)
-        if not cmake_match:
-            _log.warn(f"LLVM PGO ({mode}) requested but no cmake invocation "
-                      "found in PKGBUILD: leaving unmodified")
-            return False
-        indent = cmake_match.group(1)
-        line_end = _cmake_statement_end(text, cmake_match.start())
-        text = text[:line_end] + f" \\\n{indent}    {arg}" + text[line_end:]
-
-    if _find_cmake_configure_anchor(text) is None:
-        _log.warn(f"LLVM PGO ({mode}) requested but no cmake invocation "
-                  "found in PKGBUILD: leaving unmodified")
-        return False
-    text = _set_llvm_pgo_runtime_block(text, wanted=(mode == "generate"))
-
-    if text == original:
-        return False
-    patched_path.write_text(text)
-    _log.info(f"Injected LLVM PGO ({mode}) cmake options: {' '.join(wanted.values())}")
-    return True
-
-
-def patch_staged_build_rpath(patched_path) -> bool:
-    """Narrow ``CMAKE_SKIP_RPATH=ON`` to ``CMAKE_SKIP_INSTALL_RPATH=ON`` in an
-    already-written PKGBUILD.sysforge (3.3.0-B5).
-
-    Companion to :func:`patch_llvm_dir` on the staged toolchain passes. A
-    standalone clang build *runs* tools it just linked against the staged libLLVM
-    (``clang-tidy-confusable-chars-gen``); ``llvm_setup_rpath`` gives them a build
-    RPATH of ``${LLVM_LIBRARY_DIR}`` — the staged ``usr/lib`` — but
-    ``CMAKE_SKIP_RPATH`` strips it, so the loader only searches ``/usr/lib``. That
-    works by accident while the staged and live sonames match and fails exit 127
-    on a major bump (``libLLVM.so.23.1`` vs the live ``.so.22.1``).
-    ``CMAKE_SKIP_INSTALL_RPATH`` keeps the build-tree RPATH and still ships
-    RPATH-free binaries, and unlike ``LD_LIBRARY_PATH`` it never steers the host
-    compiler at the staged libLLVM.
-
-    A no-op when the PKGBUILD never sets it (or sets it falsy) — the build RPATH
-    is already on. Idempotent. Returns True when modified.
-    """
-    patched_path = Path(patched_path)
-    text = patched_path.read_text()
-    new_text, count = _SKIP_RPATH_RE.subn(r"\1CMAKE_SKIP_INSTALL_RPATH\2", text)
-    if not count:
-        return False
-    patched_path.write_text(new_text)
-    _log.info("Narrowed CMAKE_SKIP_RPATH → CMAKE_SKIP_INSTALL_RPATH so build-tree "
-              "tools resolve the staged libLLVM")
     return True
 
 
@@ -2318,7 +2018,7 @@ def _rewrite_mesa_rusticl(text, gallium):
 # ---------------------------------------------------------------------------
 # Post-patch validation gate
 #
-# Both recent multi-hour PGO bricks were *patched-PKGBUILD* defects that only
+# Two multi-hour LLVM builds were lost to *patched-PKGBUILD* defects that only
 # surfaced deep into a makepkg build: a `-D…` arg spliced into a `makedepends=()`
 # array (spirv-llvm-translator, makepkg exit 12) and a `-D…` arg orphaned as its
 # own command (clang composition, build() exit 4). validate_patched_pkgbuild runs
@@ -2341,7 +2041,7 @@ _INVARIANT_GLOBALS = (
 # cmake-arg tokens sysforge injects. Each must end up attached to a cmake
 # command; checking only these (never injected into arrays) means legitimate
 # `-D …` *array elements* like `cmake_options=(-D FOO=ON)` are not flagged.
-_MANAGED_CMAKE_TOKENS = ("-DLLVM_TARGETS_TO_BUILD=", "-DLLVM_DIR=")
+_MANAGED_CMAKE_TOKENS = ("-DLLVM_TARGETS_TO_BUILD=",)
 
 # Identity globals that a ``-sysforge`` rename is *allowed* to mutate (and which
 # ``_validate_rename`` then checks). Every other ``_INVARIANT_GLOBALS`` key stays

@@ -10,12 +10,12 @@
 #   3. `update --dry-run --json` reports no toolchain drift for the kernel;
 #   4. the drift leg: with the stock LLVM suite put in place of the sysforge
 #      one, `update --dry-run --json` reports the kernel as drifted; the
-#      sysforge suite is then reinstalled from its cached archives
-#      (`run toolchain --install-only`), on success or failure. Skipped when
-#      the stage installed the repos' LLVM: there is no sysforge suite to swap.
+#      sysforge suite is then reinstalled from its archives in PKGDEST, on
+#      success or failure; without all of them the leg refuses before it swaps
+#      anything. Skipped when the stage installed the repos' LLVM: there is no
+#      sysforge suite to swap.
 #
-# LLVM toolchains only. Up to hours long (a PGO toolchain build alone is about
-# three), so it is a step in docs/RELEASE-CHECKLIST.md for minor and major
+# LLVM toolchains only. Up to hours long when LLVM is built from source, so it is a step in docs/RELEASE-CHECKLIST.md for minor and major
 # releases, not CI or the VM tier. Run it as your own user from a shell that
 # can sudo.
 #
@@ -36,7 +36,7 @@ for a in "$@"; do
     case $a in
         --skip-build) BUILD=0 ;;
         --no-drift-leg) DRIFT_LEG=0 ;;
-        -h|--help) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,/^set -/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown argument: $a" >&2; exit 2 ;;
     esac
 done
@@ -181,19 +181,29 @@ step "drift leg: the stock LLVM suite in place of the sysforge one"
 # The stock name of each sysforge toolchain package (a -sysforge rename
 # replaces its stock name).
 stock=()
+archives=()
+# shellcheck disable=SC1090,SC1091,SC2153  # the host's makepkg configuration
+pkgdest=${PKGDEST:-$(set +eu; . /etc/makepkg.conf; [[ -r ~/.makepkg.conf ]] && . ~/.makepkg.conf; echo "$PKGDEST")}
 for row in "${toolchain_rows[@]}"; do
     name=${row%%$'\t'*}
     pacman -Qq "$name" >/dev/null 2>&1 || continue
     s=${name%-sysforge}
-    pacman -Si "$s" >/dev/null 2>&1 && stock+=("$s")
+    pacman -Si "$s" >/dev/null 2>&1 || continue
+    stock+=("$s")
+    # What puts it back. PKGDEST only: pacman's own cache can hold the repos'
+    # build under the same file name.
+    file=$(find "${pkgdest:-/nonexistent}" -maxdepth 1 -name "$(pacman -Q "$name" | tr ' ' '-')-*.pkg.tar*" \
+        ! -name '*.sig' 2>/dev/null | head -n1)
+    [[ -n $file ]] || die "no archive of the installed $name in PKGDEST (${pkgdest:-unset}) to put it back from; use --no-drift-leg"
+    archives+=("$file")
 done
 (( ${#stock[@]} )) || die "no repo carries any of the installed toolchain packages"
 
 # shellcheck disable=SC2329  # invoked by the EXIT trap
 restore() {
-    step "restore: the sysforge toolchain from its cached archives"
-    "$SYSFORGE" run toolchain --install-only </dev/null \
-        || echo "error: restoring failed; run \`sysforge run toolchain --install-only\` by hand" >&2
+    step "restore: the sysforge toolchain from its archives"
+    sudo pacman -U --noconfirm --ask=4 "${archives[@]}" \
+        || echo "error: restoring failed; run by hand: sudo pacman -U ${archives[*]}" >&2
 }
 trap 'rm -f "${tmp:-}"; restore' EXIT
 

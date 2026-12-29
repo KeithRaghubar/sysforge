@@ -320,6 +320,7 @@ def test_sysforge_config_source_uses_defaults_profile(tmp_path, monkeypatch):
     import importlib
     import sysforge.primitives.paths as _paths_mod
     import sysforge.primitives.config as _config_mod
+    saved = [(m, dict(vars(m))) for m in (_paths_mod, _config_mod)]
     try:
         importlib.reload(_paths_mod)
         importlib.reload(_config_mod)
@@ -330,12 +331,13 @@ def test_sysforge_config_source_uses_defaults_profile(tmp_path, monkeypatch):
         assert kv["CXX"] == "g++"
         assert kv["CFLAGS"] == "-O2"
     finally:
-        # Rebind the module-level path constants to the real environment;
-        # otherwise PACKAGES_PATH etc. keep pointing at this test's tmp dir
-        # for the rest of the session.
+        # The modules as they were, not a second reload: that would leave
+        # PACKAGES_PATH etc. right but ConfigError a different class from the
+        # one every other module imported.
         monkeypatch.undo()
-        importlib.reload(_paths_mod)
-        importlib.reload(_config_mod)
+        for mod, names in saved:
+            vars(mod).clear()
+            vars(mod).update(names)
 
 
 def test_divergence_reports_unset_runtime_vs_source(monkeypatch):

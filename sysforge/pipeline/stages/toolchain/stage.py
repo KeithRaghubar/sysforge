@@ -17,27 +17,29 @@ from pathlib import Path
 import contextlib
 
 from sysforge.pipeline.stages.base import Stage
-from sysforge.primitives import build_fingerprint
 from sysforge.primitives import build_sandbox
 from sysforge.primitives import sudo_session
 from sysforge.primitives import toolchain_safety
-from sysforge.primitives.makepkg_pgo import resolve_pgo_store
 from sysforge.primitives.stage_sentinel import Recovery, sentinel_scope
 
 from sysforge.pipeline.stages.toolchain import (
-    bolt,
+    build,
     config,
+    constants,
     gates,
     identity,
+    install,
     measure,
-    pgo,
     pkgbuilds,
-    profdata,
     verify,
 )
 
+from sysforge.pipeline.state import resolve_state_dir
 from sysforge.primitives import pacman
+from sysforge.primitives.build_state import BuildState, toolchain_members
+from sysforge.primitives.llvm_targets import resolve_or_detect_llvm_targets
 from sysforge.primitives import config as prim_config
+from sysforge.primitives import prompt
 from sysforge.primitives import stage_timings
 from sysforge.ui import progress
 from sysforge import log
@@ -86,13 +88,9 @@ class ToolchainStage(Stage):
             )
             if lines:
                 blocks.append(ExtraBlock(label="Toolchain:", lines=lines))
-        # Whether BOLT applied, at the end where it is read (4.0.1-B9).
-        if (bolt_outcome := bolt.outcome()) is not None:
-            blocks.append(ExtraBlock(label="BOLT:", lines=[bolt_outcome]))
         return blocks
 
     def run(self, sysforge_config, state, options):
-        bolt.reset_outcome()
         self._identity_before = identity.probe_toolchain_identity(state, options)
         # Parsed once, here, into a frozen dataclass (3.2.0-F6): defaults
         # applied in one place, so no downstream read can invent its own.
@@ -116,20 +114,8 @@ class ToolchainStage(Stage):
                     )
             return
 
-        config.warn_deprecated_flags(options)
         compiler = tcfg.compiler
-        pgo_enabled = tcfg.pgo_enabled
-        # resolve_pgo_store owns its own precedence and takes the whole table.
-        pgo_store = resolve_pgo_store(tcfg.raw)
-
-        # --bolt-only / --install-only act on what a PGO LLVM run left; refuse
-        # any other configuration before a register-only path returns quietly.
-        no_build = gates.no_build_mode(options)
-        if no_build and not (compiler == "llvm" and pgo_enabled and not tcfg.skip_build):
-            raise RuntimeError(
-                f"[TOOLCHAIN] {no_build} needs the PGO LLVM toolchain "
-                '(toolchain.toml compiler = "llvm", [pgo] enabled, no skip_build): '
-                "it uses what a PGO run left")
+        config.warn_retired_keys(tcfg)
 
         # GCC path: never build from source. Register system gcc paths so
         # downstream stages (packages, kernel) pick them up; stock gcc-libs
@@ -155,13 +141,12 @@ class ToolchainStage(Stage):
             return
 
         # skip_build (LLVM only): register clang paths without building.
-        # Variant reflects on-disk clang provenance (pgo_llvm if a profdata
-        # + version sidecar pair is present, else stock_llvm) so downstream
-        # conditionals see the actual installed compiler, not just the
+        # The variant is the installed clang's own, from its build record, so
+        # downstream conditionals see the actual compiler, not just the
         # stage's current action.
         if tcfg.skip_build:
             cc, cxx, ld = identity.compiler_paths(compiler)
-            variant = profdata.resolve_skip_build_variant(pgo_store)
+            variant = identity.installed_variant(resolve_state_dir(options.state_dir)[0])
             _log.ui(
                 f"skip_build=true; skipping build, registering {compiler} "
                 f"(variant={variant}): cc={cc}  cxx={cxx}",
@@ -179,29 +164,22 @@ class ToolchainStage(Stage):
             identity.propagate_default_toolchain(compiler, options)
             return
 
-        # Repo-install path (LLVM, PGO off): when packages.toml [build]
-        # repo_mode is "pacman", honor the user's package-sourcing preference
-        # and pull the stock LLVM suite from the repos instead of compiling it.
-        # PGO is deliberately excluded — a profiled toolchain is the point of
-        # enabling PGO and has no repo artifact, so PGO always builds from
-        # source regardless of repo_mode.
-        if not pgo_enabled and (
-            config.resolve_packages_repo_mode(sysforge_config) == prim_config.REPO_MODE_PACMAN
-        ):
+        # Repo-install path: when packages.toml [build] repo_mode is "pacman",
+        # honor the user's package-sourcing preference and pull the stock LLVM
+        # suite from the repos instead of compiling it.
+        if config.resolve_packages_repo_mode(sysforge_config) == prim_config.REPO_MODE_PACMAN:
             self._install_stock(state, options, tcfg)
             return
 
         # From source. The stage counts its own steps on the bar (3.5.0-F6):
         # a predicted plan, refined once the PKGBUILDs resolve and corrected
         # by each step() as the run goes, with an ETA from recorded durations.
-        from sysforge.pipeline.state import resolve_state_dir
-
         timings_dir = resolve_state_dir(options.state_dir)[0]
-        with progress.steps("toolchain", planned_steps(tcfg, options, no_build),
+        with progress.steps("toolchain", planned_steps(tcfg, options),
                             expected=stage_timings.expected(timings_dir, "toolchain"),
                             on_done=step_recorder(timings_dir, options)):
             progress.step("preflight")
-            self._build_from_source(sysforge_config, state, options, tcfg, no_build)
+            self._build_from_source(sysforge_config, state, options, tcfg)
 
     def _install_stock(self, state, options, tcfg):
         """Install the stock LLVM suite from the repos and register it.
@@ -210,10 +188,7 @@ class ToolchainStage(Stage):
         too, with every other member the stage built: leaving clang-libs behind
         would pair a sysforge libclang-cpp with the stock libLLVM (4.0.1-F7).
         """
-        from sysforge.pipeline.state import resolve_state_dir
-        from sysforge.primitives.build_state import BuildState, toolchain_members
-
-        suite = [*tcfg.pgo_pkgs, *tcfg.non_pgo_pkgs, *tcfg.lib32_pkgs]
+        suite = list(tcfg.packages)
         state_dir = resolve_state_dir(options.state_dir)[0]
         tracked = toolchain_members(BuildState(state_dir).all_packages(), suite)
         installed = set(pacman.get_all_installed_packages()) if tracked else set()
@@ -221,7 +196,7 @@ class ToolchainStage(Stage):
         names = list(dict.fromkeys([*suite, *replaced]))
         cc, cxx, ld = identity.compiler_paths(tcfg.compiler)
         _log.ui(
-            f"repo_mode=pacman, PGO off; installing {len(names)} LLVM "
+            f"repo_mode=pacman; installing {len(names)} LLVM "
             f"package(s) from repo (no build): {' '.join(names)}",
         )
         if replaced:
@@ -245,7 +220,6 @@ class ToolchainStage(Stage):
                 recovery=Recovery.pacman_sync(names),
                 retry_cmd="sysforge run toolchain",
                 compiler=tcfg.compiler,
-                pgo=False,
             ):
                 pacman.install_repo_pkgs(names, needed=not replaced)
                 # Records of builds that are gone, installed or not: pacman
@@ -255,7 +229,7 @@ class ToolchainStage(Stage):
                     for name in tracked:
                         bs.delete(name)
                     bs.save()
-        result = {"cc": cc, "cxx": cxx, "variant": "stock_llvm"}
+        result = {"cc": cc, "cxx": cxx, "variant": constants.VARIANT}
         if ld is not None:
             result["ld"] = ld
         state.set_stage_result("toolchain", result)
@@ -267,26 +241,12 @@ class ToolchainStage(Stage):
             )
         identity.propagate_default_toolchain(tcfg.compiler, options)
 
-    def _build_from_source(self, sysforge_config, state, options, tcfg, no_build):
+    def _build_from_source(self, sysforge_config, state, options, tcfg):
         """Resolve, gate, build, audit, install and verify the LLVM suite."""
         compiler = tcfg.compiler
-        pgo_enabled = tcfg.pgo_enabled
-        staging1, staging, staging3 = tcfg.staging1, tcfg.staging, tcfg.staging3
-        pgo_store = resolve_pgo_store(tcfg.raw)
-        bolt_only = no_build == "--bolt-only"
-
-        pgo_pkgs, non_pgo_pkgs, lib32_pkgs = (
-            list(tcfg.pgo_pkgs), list(tcfg.non_pgo_pkgs), list(tcfg.lib32_pkgs)
-        )
-
-        all_names = pgo_pkgs + non_pgo_pkgs + lib32_pkgs
-        # The pgo/non-pgo split is only known after PKGBUILD resolution folds
-        # split packages into their pkgbase; the build plan prints it then
-        # (3.5.0-B28), so the header states only the configured total.
-        _log.ui(
-            f"Compiler: {compiler}  |  PGO: {'on' if pgo_enabled else 'off'}  |  "
-            f"Packages: {len(all_names)}",
-        )
+        all_names = list(tcfg.packages)
+        cc, cxx, ld = identity.compiler_paths(compiler)
+        _log.ui(f"Compiler: {compiler}  |  Packages: {len(all_names)}")
 
         # Resolve PKGBUILDs for all packages. Sync through SourceSyncScheduler
         # unless --no-update was passed; --cleansrc[/-force] forces the sync
@@ -305,112 +265,38 @@ class ToolchainStage(Stage):
                     "stops here, since the rest of the plan reads their PKGBUILDs")
             return
 
-        # An unset `pgo` with nothing to reuse and a recipe that can't be
-        # trained on (4.0.1-B24) means "not PGO", not an error (4.0.1-F7).
-        # Decided here, before the tree checks, because the recipe is only
-        # known now and the stock packages need no clean checkout.
-        if pgo_enabled and not tcfg.asks_for_pgo(options) and pgo.cannot_train(
-                {n: pkgbuild_map[n] for n in pgo_pkgs}, pgo_store):
-            from dataclasses import replace
-
-            tcfg = replace(tcfg, pgo=False)
-            pgo_enabled = False
-            _log.ui("PGO: off (`pgo` is not set, there is no saved profile to reuse, and "
-                    "this llvm PKGBUILD cannot be trained on)")
-            if (config.resolve_packages_repo_mode(sysforge_config)
-                    == prim_config.REPO_MODE_PACMAN):
-                progress.plan_steps([])
-                self._install_stock(state, options, tcfg)
-                return
-        if pgo_enabled:
-            config.warn_deprecated_keys(tcfg)
-
         # LLVM safety pre-flight: refuse-by-default on dirty/diverged trees.
         # Strict mode is rule-driven from sysforge.toml [safety]; the CLI
-        # --allow-dirty-llvm flag bypasses dirty/diverged blockers (a stale
-        # PGO profdata mismatch is never suppressible).
+        # --allow-dirty-llvm flag bypasses it.
         pkgbuilds.run_llvm_preflight(all_names, sysforge_config, options)
 
-        pgo_map = {n: pkgbuild_map[n] for n in pgo_pkgs}
-        non_pgo_map = {n: pkgbuild_map[n] for n in non_pgo_pkgs}
-        lib32_map = {n: pkgbuild_map[n] for n in lib32_pkgs}
-        # 3.5.0-F2: a name the pgo PKGBUILD builds (clang, lld, … since upstream
-        # merged them into llvm) is built in the pgo passes, never a second time
-        # in Pass 2/4b. A no-op for the old per-package layout.
-        pgo_map, non_pgo_map, lib32_map = pkgbuilds.partition_by_pkgbuild(
-            pgo_map, non_pgo_map, lib32_map,
-        )
-        pgo_pkgs, non_pgo_pkgs, lib32_pkgs = (
-            list(pgo_map), list(non_pgo_map), list(lib32_map)
-        )
         # What the install step puts on the system, and so what the snapshot
         # must be able to roll back: the configured names plus every installed
         # member of the PKGBUILDs being built (lldb, libclc, … from llvm).
-        install_set = pkgbuilds.install_names({**pgo_map, **non_pgo_map, **lib32_map})
+        install_set = pkgbuilds.install_names(pkgbuild_map)
 
-        # Training-corpus extras (e.g. mesa): compiled by the instrumented
-        # stage1 clang in Pass 3 purely to enrich clang.profdata with non-LLVM
-        # (graphics/C-heavy) codegen; never installed. Resolved through the same
-        # scheduler-synced PKGBUILD path as the toolchain packages. Best-effort
-        # — a resolution miss degrades to an LLVM-only corpus with a warning,
-        # never blocks the toolchain build. PGO path only (a non-PGO single-pass
-        # build generates no profraw, so the corpus is meaningless there).
-        corpus_map: dict[str, Path] = {}
-        corpus_extras = list(tcfg.training_corpus) if pgo_enabled else []
-        if corpus_extras:
-            try:
-                corpus_resolved = pkgbuilds.resolve_all_pkgbuilds(
-                    corpus_extras, sysforge_config,
-                    update=not options.no_update,
-                    cleansrc=getattr(options, "cleansrc", False),
-                    cleansrc_force=getattr(options, "cleansrc_force", False),
-                )
-                corpus_map = {n: corpus_resolved[n] for n in corpus_extras}
-                _log.ui(
-                    f"[PGO] Training-corpus extras: {', '.join(corpus_extras)} "
-                    "(compiled in Pass 3 for profile enrichment; not installed)",
-                )
-            except RuntimeError as e:
-                _log.warn(
-                    f"[PGO] Could not resolve training-corpus extras "
-                    f"{corpus_extras}: {e}; proceeding with LLVM-only corpus",
-                )
-
-        role_map = (
-            (
-                {n: "pgo" for n in pgo_pkgs}
-                | {n: "non-pgo" for n in non_pgo_pkgs}
-                | {n: "lib32" for n in lib32_pkgs}
-            )
-            if pgo_enabled
-            else {n: "lib32" for n in lib32_pkgs}
-        )
-        pkgbuilds.show_resolution_table(pkgbuild_map, role_map=role_map or None)
+        pkgbuilds.show_resolution_table(pkgbuild_map)
         pkgbuilds.show_version_changes(pkgbuild_map)
 
         # Capture the prior-good install set BEFORE any mutation so it can be
         # restored offline if Gate 3 (post-install verify) fails. Cheap pacman
         # cache lookup; safe in dry-run (read-only).
         snapshot = gates.snapshot_suite(
-            {**pgo_map, **non_pgo_map, **lib32_map}, extra_names=install_set,
+            pkgbuild_map, extra_names=install_set,
         )
 
         # B1: consolidated resolution summary — one labelled block plus the
         # readable core of a --dry-run preview (kernel parity).
-        variant = "pgo_llvm" if pgo_enabled else "stock_llvm"
         gates.log_toolchain_resolution_summary(
-            compiler=compiler, pgo=pgo_enabled, variant=variant,
-            pgo_pkgs=pgo_pkgs, non_pgo_pkgs=non_pgo_pkgs, lib32_pkgs=lib32_pkgs,
-            staging1=staging1, staging=staging, staging3=staging3, pgo_store=pgo_store,
+            compiler=compiler, variant=constants.VARIANT, pkgbuild_map=pkgbuild_map,
             tcfg=tcfg, options=options, snapshot=snapshot,
         )
 
         # Gate 1 — cheap pre-build preflight. Hard-fails (overridable) on
         # definite-failure conditions BEFORE any build time is spent; dry-run
-        # downgrades bricks to warnings. Runs for both PGO and non-PGO.
+        # downgrades bricks to warnings.
         gates.gate1_preflight(
-            lib32_pkgs, staging1, staging, pgo_store,
-            pkgbuild_map, options, tcfg, snapshot=snapshot,
+            tcfg.lib32_pkgs, pkgbuild_map, options, tcfg, snapshot=snapshot,
         )
 
         # Pre-build soname gate: if the about-to-be-built libLLVM bumps the
@@ -422,118 +308,60 @@ class ToolchainStage(Stage):
             pkgbuild_map, all_names, options, tcfg,
         )
         progress.plan_steps(planned_steps(
-            tcfg, options, no_build, bootstrap=bool(non_pgo_map),
-            reuse_profdata=_predict_profdata_reuse(pgo_store, pgo_map, options),
-            consumers=bool(soname_consumers))[1:])
+            tcfg, options, consumers=bool(soname_consumers))[1:])
 
-        # Prompt for confirmation (interactive only)
-        try:
-            from sysforge.primitives import prompt as _prompt
-
-            if _prompt.is_interactive() and not options.dry_run:
-                pkgbuilds.confirm_or_abort(
-                    options.state_dir, mode=no_build,
-                    standalone=bool(getattr(options, "standalone", False)))
-        except RuntimeError:
-            raise
+        # Prompt for confirmation (interactive only; --yes answers it)
+        if prompt.is_interactive() and not (options.dry_run or options.yes):
+            pkgbuilds.confirm_or_abort(
+                options.state_dir, standalone=bool(getattr(options, "standalone", False)))
 
         # Advisory lock around the whole build → audit → snapshot → install
-        # window, mirroring the kernel stage's kernel-build.lock. Guards the
-        # PGO /var/tmp staging dirs + pgo_store cache (and the non-PGO build area) so
-        # two concurrent `sysforge run toolchain` runs can't clobber each
-        # other. Skipped in dry-run (the lock file would be a side effect).
-        _lock = (
-            contextlib.nullcontext()
-            if options.dry_run
-            else pgo.pgo_lock(pgo.pgo_lock_path(staging1))
-        )
+        # window, mirroring the kernel stage's kernel-build.lock, so two
+        # concurrent `sysforge run toolchain` runs can't clobber each other's
+        # build trees. Skipped in dry-run (the lock file would be a side effect).
+        state_dir = resolve_state_dir(options.state_dir)[0]
+        _lock = contextlib.nullcontext() if options.dry_run else build.suite_lock(state_dir)
         with _lock:
-            # Build WITHOUT installing (both paths). The build mutates nothing,
-            # so it runs OUTSIDE the sentinel; a build-pass failure leaves no
-            # sentinel behind (matches kernel).
-            # Stage exemption from the build sandbox, held across every pass
-            # (4.0.0-B10). Passes 1-3 carry no owner_stage (it marks only the
-            # install-bearing builds in build_state), so the wrapper's per-build
-            # check missed them and pass 1 was refused as a profile-generate
-            # build. Scoped to the build alone: the soname-consumer rebuild
-            # after Gate 3 builds ordinary packages and keeps sandbox_builds.
+            # Build WITHOUT installing. The build mutates nothing, so it runs
+            # OUTSIDE the sentinel; a failure leaves no sentinel behind
+            # (matches kernel). Exempt from the build sandbox (4.0.0-B10), but
+            # only here: the soname-consumer rebuild after Gate 3 builds
+            # ordinary packages and keeps sandbox_builds.
+            progress.step("build")
             with build_sandbox.suppressed():
-                if pgo_enabled:
-                    # Opt-in input-fingerprint reuse (Pass 4): CLI --reuse-built /
-                    # --no-reuse-built > toolchain.toml reuse_unchanged > off.
-                    # config_digest folds the flag-relevant config (profiles/rules)
-                    # + the toolchain settings (e.g. [llvm] targets, which drive the
-                    # LLVM_TARGETS_TO_BUILD cmake patch the upstream-PKGBUILD hash
-                    # can't see) so a config edit between runs invalidates the cache.
-                    reuse_built = prim_config.resolve_tristate_flag(
-                        getattr(options, "reuse_built", None), tcfg.reuse_unchanged)
-                    config_digest = build_fingerprint.hash_obj({
-                        "profiles": sysforge_config.get("profiles"),
-                        "rules": sysforge_config.get("rules"),
-                        "toolchain": tcfg.reuse_digest_raw,
-                    })
-                    if bolt_only:
-                        # 3.5.0-F7: BOLT the last Pass-4a tree, repackage llvm,
-                        # build nothing; Gate 2 / install / Gate 3 below as usual.
-                        built_map, cc, cxx, ld, variant = pgo.bolt_only(
-                            pgo_map, non_pgo_map, lib32_map, pgo_store, options, tcfg=tcfg,
-                        )
-                    elif no_build == "--install-only":
-                        # 3.5.0-F8: install the last run's packages as built.
-                        built_map, cc, cxx, ld, variant = pgo.install_only(
-                            pgo_map, non_pgo_map, lib32_map, options,
-                        )
-                    else:
-                        built_map, cc, cxx, ld, variant = pgo.build_llvm_pgo_inner(
-                            pgo_map, non_pgo_map, lib32_map,
-                            staging1, staging, staging3, pgo_store, options,
-                            config_digest=config_digest,
-                            reuse_built=reuse_built,
-                            corpus_map=corpus_map,
-                            # [bolt] (opt-in) links 4a/4b with -Wl,--emit-relocs and
-                            # BOLTs the 4a build tree before install (3.5.0-F3).
-                            tcfg=tcfg,
-                        )
-                else:
-                    built_map, cc, cxx, ld, variant = pgo.build_llvm_single(
-                        pgo_map, non_pgo_map, lib32_map, options
-                    )
+                build.build_suite(pkgbuild_map, options)
 
-            # Gate 2 — pre-install ABI-hazard audit (both paths), OUTSIDE the
+            # Gate 2 — pre-install ABI-hazard audit, OUTSIDE the
             # sentinel: an unhealable brick aborts here leaving nothing installed
             # and no sentinel, keeping the live toolchain intact. A healable
             # std:: re-export drift returns the libLLVM consumers to rebuild
             # after Gate 3 (same machinery as a soname bump).
             progress.step("audit")
             abi_consumers = gates.gate2_audit(
-                built_map, all_names, options, tcfg, dry_run=options.dry_run,
+                pkgbuild_map, all_names, options, tcfg, dry_run=options.dry_run,
             )
 
             # Members this install adds (clang-libs, the first run after clang
             # 23.1.3-4): rollback removes them first, and the stored recovery
             # cannot, so it reinstalls from the repos (3.5.0-B146).
-            added = () if options.dry_run else gates.install_adds(built_map, install_set)
+            added = () if options.dry_run else gates.install_adds(pkgbuild_map, install_set)
 
             # sudo must be usable before the sentinel goes down: an unanswered
             # prompt means nothing ran, and a sentinel left for it would offer
             # a recovery that replaces the live toolchain (3.5.0-B30).
-            # A PGO build is kept for --install-only (3.5.0-F8); a single-pass
-            # build has no such recovery, so it reruns.
             progress.step("install")
-            retry = ("sysforge run toolchain --install-only" if pgo_enabled
-                     else "sysforge run toolchain")
+            retry = "sysforge run toolchain"
             if not options.dry_run and not sudo_session.authenticate():
                 raise RuntimeError(
-                    "[TOOLCHAIN] sudo was not authorized, so nothing was installed "
-                    f"and the built packages are kept; install them with: {retry}")
+                    "[TOOLCHAIN] sudo was not authorized, so nothing was "
+                    f"installed; rerun: {retry}")
 
             # Install + post-install verify are the mutation window — wrap them
             # in the sentinel so an interrupted/failed install blocks the next
             # run with a recovery command. CleanExitRequested → RuntimeError
             # translation (with retry_cmd + the recovery) happens inside
             # sentinel_scope. See primitives/stage_sentinel.py.
-            # A dry run takes no lock and writes no sentinel (3.5.0-B74), as
-            # the PGO lock above.
+            # A dry run writes no sentinel (3.5.0-B74), as it takes no lock.
             install_scope = (
                 contextlib.nullcontext()
                 if options.dry_run
@@ -543,26 +371,14 @@ class ToolchainStage(Stage):
                     recovery=gates.snapshot_recovery(snapshot, added=added),
                     retry_cmd=retry,
                     compiler=compiler,
-                    pgo=pgo_enabled,
                 )
             )
             with install_scope as sentinel:
                 if options.dry_run:
                     _log.ui("[dry-run] would install built toolchain and verify")
                 else:
-                    label = "PGO optimize" if pgo_enabled else "LLVM build (single pass, no PGO)"
                     progress.phase(f"installing {len(install_set)} packages")
-                    try:
-                        profdata.pgo_install(
-                            label, built_map, options.dry_run, members=install_set,
-                        )
-                    except RuntimeError as e:
-                        if not pgo_enabled:
-                            raise
-                        raise RuntimeError(
-                            f"{e}; the built packages are kept: once the system is "
-                            f"consistent, install them without rebuilding: {retry}"
-                        ) from e
+                    install.install_suite(pkgbuild_map, install_set)
 
                 # Gate 3 — post-install verify (H). On failure, auto-restore the
                 # prior-good toolchain from the snapshot (offline pacman -U):
@@ -575,18 +391,8 @@ class ToolchainStage(Stage):
                 # targets. On an autodetect host that key is unset, so the old
                 # `tcfg[...]` form resolved to None and skipped check #3 entirely —
                 # the gap that let a target-reduced libLLVM install unverified.
-                from sysforge.pipeline.state import resolve_state_dir
-                from sysforge.primitives.llvm_targets import (
-                    resolve_or_detect_llvm_targets,
-                )
-                # Resolve the state dir the same way the build's patcher did
-                # (makepkg_wrapper._maybe_patch_llvm_targets → resolve_state_dir),
-                # so Gate 3 reads the same hardware_profile.toml. options.state_dir
-                # may be None (env/default fallback); resolve_state_dir handles it.
-                _gate3_state_dir, _ = resolve_state_dir(options.state_dir)
-                hw_profile = _gate3_state_dir / "hardware_profile.toml"
                 expected_targets = resolve_or_detect_llvm_targets(
-                    config.TOOLCHAIN_PATH, hw_profile,
+                    config.TOOLCHAIN_PATH, state_dir / "hardware_profile.toml",
                 )
                 progress.step("verify")
                 if not options.dry_run:
@@ -607,7 +413,7 @@ class ToolchainStage(Stage):
                     # The batch's own members (lldb, libclc, ...) were just
                     # replaced: they are not stale consumers (3.5.0-B20).
                     shipped = toolchain_safety.shipped_pkgnames(
-                        profdata.collect_pgo_packages(built_map)
+                        install.collect_packages(pkgbuild_map)
                     )
                     for f in toolchain_safety.check_installed_consumer_symbols(
                         exclude=shipped,
@@ -619,16 +425,9 @@ class ToolchainStage(Stage):
                         else:
                             issues.append(f.message)
                     if issues:
-                        evidence_path = (
-                            verify.dump_stage_dynsym_evidence(staging3, state.path.parent)
-                            if pgo_enabled
-                            else None
-                        )
                         _log.warn("Gate 3: post-install LLVM verification failed:")
                         for issue in issues:
                             _log.warn(f"  - {issue}")
-                        if evidence_path is not None:
-                            _log.warn(f"Diagnostic evidence written to: {evidence_path}")
                         _log.warn("Attempting automatic rollback to the prior-good toolchain…")
                         progress.phase("rolling back to the prior toolchain")
                         if gates.rollback_to_snapshot(snapshot, added=added):
@@ -649,20 +448,6 @@ class ToolchainStage(Stage):
                             "be inconsistent. Stage sentinel left in place; restore with: "
                             f"{gates.snapshot_recovery_cmd(snapshot, added=added)}"
                         )
-                    # Verify passed — safe to wipe the stage3 prefix (PGO only):
-                    # it held the optimized libLLVM that the non-pgo sub-pass
-                    # linked against and is no longer needed. stage2 is the
-                    # Pass-4a tree's compiler: CMake recorded its clang and
-                    # every object depends on its builtin headers, so without
-                    # it `makepkg --repackage` rebuilds the whole tree with a
-                    # compiler that is gone. With [bolt] enabled it is kept
-                    # until the next 4-pass run purges it, so `--bolt-only` and
-                    # a reused Pass 4a can still BOLT the tree (4.0.1-B5).
-                    if pgo_enabled:
-                        if not tcfg.bolt.enabled:
-                            profdata.remove_staging(staging, options.dry_run)
-                        profdata.remove_staging(staging3, options.dry_run)
-
         # Toolchain is installed and Gate-3-verified. Rebuild the libLLVM
         # consumers so the live system is left coherent: the pre-build soname
         # gate's set (re-link the new soname) merged with Gate 2's same-soname
@@ -677,7 +462,7 @@ class ToolchainStage(Stage):
         # Write compiler paths + variant to pipeline state for downstream
         # stages. ``variant`` is the canonical signal consumers read via
         # ``state.get_toolchain_variant`` — do not derive it from the cc path.
-        result = {"cc": cc, "cxx": cxx, "variant": variant, "ld": ld}
+        result = {"cc": cc, "cxx": cxx, "variant": constants.VARIANT, "ld": ld}
         state.set_stage_result("toolchain", result)
         try:
             state.save()
@@ -713,38 +498,16 @@ def step_recorder(timings_dir: Path, options):
     return stage_timings.recorder(timings_dir, "toolchain", dry_run=options.dry_run)
 
 
-def planned_steps(tcfg, options, no_build: str | None, *, bootstrap: bool = True,
-                  reuse_profdata: bool = False, consumers: bool = False) -> list[str]:
+def planned_steps(tcfg, options, *, consumers: bool = False) -> list[str]:
     """The steps a from-source run is expected to take, in order (3.5.0-F6).
 
     A prediction for the bar's count and ETA: ``progress.step`` drops a planned
     step the run skips and inserts one it did not foresee, so a wrong guess
     costs a moment of a wrong total, never a wrong step name.
     """
-    if no_build == "--install-only":
-        build: list[str] = []
-    elif no_build == "--bolt-only":
-        build = ["bolt"]
-    elif not tcfg.pgo_enabled:
-        build = ["build"]
-    elif reuse_profdata:
-        build = ["optimize"]
-    else:
-        build = ["instrument", *(["bootstrap"] if bootstrap else []), "train", "optimize"]
-    tail = ["audit", "install", "verify"]
+    steps = ["preflight", "build", "audit", "install", "verify"]
     if consumers:
-        tail.append("consumers")
+        steps.append("consumers")
     if tcfg.bench_after_build and not options.dry_run:
-        tail.append("bench")
-    return ["preflight", *build, *tail]
-
-
-def _predict_profdata_reuse(pgo_store: Path, pgo_map: dict, options) -> bool:
-    """Whether Pass 4 will reuse the stored profile (the default answer to
-    ``build_llvm_pgo_inner``'s reuse prompt). Read-only; never raises."""
-    if getattr(options, "rebuild_profdata", False) or options.dry_run:
-        return False
-    try:
-        return profdata.check_existing_profdata(pgo_store, pgo_map)[0] == "ready"
-    except Exception:  # noqa: BLE001 — a plan is only a prediction
-        return False
+        steps.append("bench")
+    return steps

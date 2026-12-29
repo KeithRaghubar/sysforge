@@ -53,7 +53,7 @@ What is *not* lost is the optimization of the host's own packages: a dependent b
 
 Preflight refuses rather than downgrades — missing `devtools`, a missing `<chroot>/root`, or a `.sysforge-upstream-PKGBUILD` left behind by an interrupted run all raise `SandboxUnavailable` with the command that fixes it. A security opt-in that silently falls back to the host hands the user exactly the exposure they opted out of; the stash case refuses because completing the swap over it would replace the user's upstream PKGBUILD with a patched one for good. The filename itself is *not* a refusal (`3.2.0-B1`) — it never can be, since the canonical name is the one name the pipeline never produces.
 
-`run toolchain` and `run kernel` are exempt via `build_sandbox.suppressed(...)`. The toolchain stage holds it across its whole build dispatch in `ToolchainStage.run` (every PGO pass, `--bolt-only`, the single pass) but not the soname-consumer rebuild after install, which builds ordinary packages; `owner_stage` alone could not carry it, since it marks only the install-bearing passes and PGO passes 1-3 ran sandboxed (`4.0.0-B10`). The kernel's comes from the `_run_build` call site in `makepkg_wrapper.run`, keyed on `kernel_build` or `owner_stage`. Both stages build against, and install into, the host they are upgrading — a staged LLVM built in a container links against that container's libraries, and a kernel built there cannot see the host's DKMS modules or run its boot audit.
+`run toolchain` and `run kernel` are exempt via `build_sandbox.suppressed(...)`. The toolchain stage holds it across its whole build dispatch in `ToolchainStage.run` but not the soname-consumer rebuild after install, which builds ordinary packages (`4.0.0-B10`). The kernel's comes from the `_run_build` call site in `makepkg_wrapper.run`, keyed on `kernel_build` or `owner_stage`. Both stages build against, and install into, the host they are upgrading — an LLVM built in a container links against that container's libraries, and a kernel built there cannot see the host's DKMS modules or run its boot audit.
 
 ### Failure handling
 
@@ -95,7 +95,7 @@ existing files on the exception (`exc.artifacts`, from `makepkg --packagelist`).
 them (`BuildState.describes`: the package was uninstalled or forgotten since, or another tool built the file),
 `run` says so and builds once more with `-f`, so a package it hands on always has a record; `run` is the seam
 `build`, `update`, AUR dependencies and the packages stage all cross. The kernel and toolchain stages
-(`owner_stage`, `pgo_managed`) and builds with `adopt=False` are left to the rules below, as is a file makepkg
+(`owner_stage`) and builds with `adopt=False` are left to the rules below, as is a file makepkg
 could not name.
 
 Interpretation is centralized (2.5.1-F2): every catch site routes its decision
@@ -113,8 +113,6 @@ proceed. The kernel caller passes its one resolved `config_review`
 `--no-review-config`, `--unattended` and TTY), so the seam re-derives nothing. `makepkg_wrapper`'s own `except AlreadyBuilt`
 (manifest capture for renamed builds) is a side-effect that fires regardless of
 policy, then re-raises.
-
-`PGOBuildSkipped` is the third wrapper-specific exception: raised from `_run_build` when a `pgo_llvm_toolchain` build needs profdata that's absent/incompatible and the user (or non-interactive default) chose to skip.
 
 To make the pattern scan work for every build mode, `invoke_makepkg` uses a `Popen`-with-tee capture path for non-interactive builds: each line is matched against the patterns, then forwarded to stdout (or to `[DEBUG][MAKEPKG]` when verbosity ≥ 3). stdin remains inherited so sudo prompts still work. The capture path is **skipped entirely when `interactive=True`** (see §Interactive mode) — in that branch the child inherits stdout/stderr directly, so the toolchain-mismatch auto-retry is unavailable. Batch flows (`update`, pipeline stages other than `kernel`) leave `interactive=False`, so they retain the retry.
 
@@ -191,11 +189,9 @@ failed `[c]` swap it reports the swapped `cc`/`cxx`/`ld`, and `[r]`/`[e]` (which
 re-run the original conf and env) report the original again.
 
 **The toolchain stage never offers the menu** (`4.0.0-B11`): its stage
-default in `build_core._STAGE_BUILD_DEFAULTS` sets `force_batch`, so every
-pass (instrument, bootstrap, train, final, BOLT) runs in batch mode and a
-failed pass aborts the stage. The passes must all be built from one PKGBUILD
-with one compiler, so editing the recipe or swapping the compiler mid-run
-would leave the profile and the shipped binaries built from different inputs.
+default in `build_core._STAGE_BUILD_DEFAULTS` sets `force_batch`, so a failed
+build aborts the stage. The suite is installed as one set, so editing the recipe
+or swapping the compiler for one member would leave it built from different inputs.
 The fix belongs in config or the PKGBUILD checkout, followed by a fresh
 `run toolchain`. The kernel and packages stages keep the menu.
 

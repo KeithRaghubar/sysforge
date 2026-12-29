@@ -151,8 +151,8 @@ https://keepachangelog.com/en/1.1.0/
 - **`4.2.0-F15` — output is coloured the same way everywhere.**
   - **Before:** on a log line only the tag and some levels had colour, and most reports had none.
   - **Now:** the log prefix is styled as a whole, commands you can run are cyan, and a status such as `ok`,
-    `drifted` or `failed` has the same colour in every report. Table headers and diffs are coloured too.
-    `color = "never"` under `[ui]` in `sysforge.toml`, `--color=never` or `NO_COLOR` turns it all off, as before.
+    `drifted` or `failed` has the same colour in every report. Table headers and diffs are coloured too. `color
+    = "never"` under `[ui]` in `sysforge.toml`, `--color=never` or `NO_COLOR` turns it all off, as before.
 
 ---
 
@@ -272,8 +272,8 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.2.0-DEV7` — a hung download no longer holds up the e2e job.**
-  - **Before:** the job had no time limit, and a scenario cut short left a record that made the later ones
-    fail or wait for an answer.
+  - **Before:** the job had no time limit, and a scenario cut short left a record that made the later ones fail
+    or wait for an answer.
   - **Now:** the job stops after 45 minutes and a prompted command after 15, and the record is removed after a
     failed scenario.
 
@@ -338,6 +338,33 @@ https://keepachangelog.com/en/1.1.0/
 - **`4.2.0-DOC6` — the README says where the guides are.**
   - **Before:** it linked single guides within the text, and never the folder that holds them all.
   - **Now:** a short Documentation section near the end links it, and names the two guides to start with.
+
+## Removed
+
+- **`4.0.1-F8` — the PGO and BOLT toolchain build is gone: `run toolchain` installs the repos' LLVM, or builds
+  it once.** **Breaking:** the build deprecated by `4.0.1-F7` no longer exists.
+  - **Before:** `run toolchain` could train a profile and build LLVM with it over four passes, then run BOLT on
+    it.
+  - **Now:** with `compiler = "llvm"` it installs the repos' suite, which Arch already builds with PGO and
+    ThinLTO, or builds it once with `repo_mode = "build_from_source"` in `packages.toml`. To move an existing
+    setup over:
+
+    1. `sysforge state profiles --delete instr-pgo` deletes the old training profile, and `--delete bolt/<name>` a BOLT one. Do this
+       first: a custom `pgo_store` path is one of the settings the next step drops.
+    2. `sysforge config clean` drops the settings that do nothing now. In `toolchain.toml` these are `toolchain.pgo`,
+       `toolchain.pgo_store`, `toolchain.pgo_staging` (`pgo_staging1` and `pgo_staging3`), `toolchain.reuse_unchanged`,
+       `toolchain.reuse_dep_match`, `toolchain.build_docs`, `toolchain.training_corpus` and `toolchain.bolt`
+       (the `[bolt]` table, with `enabled`, `libllvm` and `training_workload`). In
+       `profiles.toml` it turns `profiles.build_mode=pgo_llvm_toolchain` into `source_built`. A profile that still has the old
+       mode stops the builds that use it, with a message naming the command; the other settings are only ignored.
+    3. `sysforge run toolchain` replaces the old build with the repos' packages. If you no longer use that stage,
+       `sysforge revert-to-stock llvm` does it instead. `sysforge doctor system --toolchain` names whatever is left.
+
+    Removed `run toolchain` flags: `--rebuild-profdata`, `--reuse-built`, `--no-reuse-built`, `--bolt`, `--no-bolt`,
+    `--bolt-only`, `--install-only`, `--docs` and `--no-docs`. `run toolchain --yes` now answers the question before a source
+    build. A build that was not installed is no longer picked up later: run the stage again. The `SYSFORGE_PGO_STORE` variable is
+    gone, and `state profiles` has no GAIN column; `sysforge bench toolchain` still prints its result. The
+    `[packages] pgo` and `non_pgo` lists keep their names and together list the suite.
 
 ## Fixed
 
@@ -565,8 +592,8 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.2.0-B26` — output sent to a pipe has no colour codes in it.**
-  - **Before:** `sysforge state list | grep …` run from a terminal passed the codes along, because only
-    stderr was checked for being a terminal.
+  - **Before:** `sysforge state list | grep …` run from a terminal passed the codes along, because only stderr
+    was checked for being a terminal.
   - **Now:** stdout is checked for what is printed there. `--color=always` still keeps them.
 
 ---

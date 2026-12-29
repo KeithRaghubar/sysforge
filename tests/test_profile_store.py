@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from sysforge.primitives import makepkg_pgo as mp
+from sysforge.primitives import profile_store as mp
 
 
 def _tcfg(tmp_path):
@@ -246,97 +246,42 @@ def test_orphaned_profile_notice_names_the_path(tmp_path, monkeypatch):
     assert mp.orphaned_profile_lines(["ripgrep"]) == []
 
 
-# ---------------------------------------------------------------------------
-# GAIN column: the measured `bench toolchain` ratio (3.4.0-F6)
-# ---------------------------------------------------------------------------
+# --- 4.0.1-F8: what the removed toolchain PGO and BOLT build left behind ------
 
-_BUILT_AT = "2026-10-10T08:00:00Z"
-
-
-def _bench(tmp_path, monkeypatch, *, installed="23.1.1-1", fp=None, ratio=1.2,
-           built_at=_BUILT_AT):
-    from sysforge import bench_core, state_cmd
-    from sysforge.primitives import bench_state, bench_workload
-
-    tc = _tcfg(tmp_path)
-    _file(tmp_path / "root" / "llvm-pgo" / "clang.profdata", 2048)
-    _file(tmp_path / "root" / "pgo" / "htop" / "htop.profdata", 2048)
-    monkeypatch.setattr(mp, "load_toolchain_cfg", lambda: tc)
-    monkeypatch.setenv("SYSFORGE_STATE_DIR", str(tmp_path))
-    monkeypatch.setattr(bench_core, "installed_version", lambda name: installed)
-    monkeypatch.setattr(bench_core, "load_tcfg", lambda: None)
-    from sysforge.primitives.build_state import BuildState
-    bst = BuildState(tmp_path)
-    bst.record("clang", "23.1.1", "1", "0", "llvm", tmp_path, build_mode="source_built",
-               built_at=built_at, owner_stage="toolchain")
-    bst.save()
-    bench_state.save(tmp_path, "toolchain", bench_state.BenchResult(
-        installed_version="23.1.1-1", stock_version="23.1.1-1", corpus="c",
-        fingerprint=fp or bench_workload.default_fingerprint(), runs=5,
-        stock_median_s=4.2, installed_median_s=3.5, ratio=ratio,
-        measured_at="2026-10-11T00:00:00Z", built_at=_BUILT_AT))
-    return state_cmd
+def _leftover_world(tmp_path, monkeypatch):
+    root = tmp_path / "root"
+    _file(root / "llvm-pgo" / "clang.profdata", 2048)
+    _file(root / "bolt" / "llvm" / "merged.fdata", 2048)
+    _file(root / "pgo" / "htop" / "htop.profdata", 2048)
+    monkeypatch.setattr(mp, "load_toolchain_cfg", lambda: _tcfg(tmp_path))
+    return root
 
 
-def _gain(out, store):
-    lines = out.splitlines()
-    col = lines[0].index("GAIN")
-    row = next(line for line in lines if line.startswith(store + " "))
-    cell = row[col:].split()[0]
-    return cell + (" (stale)" if "(stale)" in row else "")
-
-
-def test_state_profiles_shows_gain_on_the_toolchain_row_only(tmp_path, monkeypatch, capsys):
-    state_cmd = _bench(tmp_path, monkeypatch)
+def test_state_profiles_offers_to_clear_the_removed_builds_stores(tmp_path, monkeypatch, capsys):
+    from sysforge import state_cmd
+    root = _leftover_world(tmp_path, monkeypatch)
     assert state_cmd.cmd_state_profiles(_args()) == 0
     out = capsys.readouterr().out
-    assert _gain(out, "instr-pgo") == "1.20x"
-    assert _gain(out, "pgo/htop") == "-"
-
-
-def test_state_profiles_gain_stale_on_version_bump(tmp_path, monkeypatch, capsys):
-    state_cmd = _bench(tmp_path, monkeypatch, installed="23.1.2-1")
-    state_cmd.cmd_state_profiles(_args())
-    assert _gain(capsys.readouterr().out, "instr-pgo") == "1.20x (stale)"
-
-
-def test_state_profiles_gain_stale_after_same_version_rebuild(tmp_path, monkeypatch, capsys):
-    """3.4.0-B18: `run toolchain --rebuild-profdata` keeps the version but not the build."""
-    state_cmd = _bench(tmp_path, monkeypatch, built_at="2026-10-12T09:00:00Z")
-    state_cmd.cmd_state_profiles(_args())
-    assert _gain(capsys.readouterr().out, "instr-pgo") == "1.20x (stale)"
-
-
-def test_state_profiles_gain_stale_on_workload_change(tmp_path, monkeypatch, capsys):
-    state_cmd = _bench(tmp_path, monkeypatch, fp="0" * 64)
-    state_cmd.cmd_state_profiles(_args())
-    assert _gain(capsys.readouterr().out, "instr-pgo") == "1.20x (stale)"
-
-
-def test_state_profiles_gain_dash_without_ratio(tmp_path, monkeypatch, capsys):
-    state_cmd = _bench(tmp_path, monkeypatch, ratio=None)
-    state_cmd.cmd_state_profiles(_args())
-    assert _gain(capsys.readouterr().out, "instr-pgo") == "-"
-
-
-def test_state_profiles_gain_honours_state_dir(tmp_path, monkeypatch, capsys):
-    """3.4.0-B20: a result saved with `bench toolchain --state-dir X` shows
-    under `state profiles --state-dir X`, not only in the default state dir."""
-    state_cmd = _bench(tmp_path, monkeypatch)
-    monkeypatch.setenv("SYSFORGE_STATE_DIR", str(tmp_path / "elsewhere"))
-    state_cmd.cmd_state_profiles(_args())
-    assert _gain(capsys.readouterr().out, "instr-pgo") == "-"
-    state_cmd.cmd_state_profiles(_args(state_dir=str(tmp_path)))
-    assert _gain(capsys.readouterr().out, "instr-pgo") == "1.20x"
+    assert "which 5.0.0 removed" in out
+    assert "state profiles --delete instr-pgo\n" in out
+    assert "state profiles --delete bolt\n" in out
+    for spec in ("instr-pgo", "bolt"):
+        assert state_cmd.cmd_state_profiles(_args(delete=spec, yes=True)) == 0
+    assert not (root / "llvm-pgo").exists() and not (root / "bolt").exists()
+    capsys.readouterr()
+    assert state_cmd.cmd_state_profiles(_args()) == 0
+    out = capsys.readouterr().out
+    assert "pgo/htop" in out and "5.0.0" not in out
 
 
 def test_state_profiles_never_provisions_the_state_dir(tmp_path, monkeypatch, capsys):
     """3.4.0-B20: a read-only listing must not reach the sudo-capable
     provisioning path when /var/lib/sysforge is not writable."""
+    from sysforge import state_cmd
     from sysforge.primitives import fs_provision
     from sysforge.primitives import paths
 
-    state_cmd = _bench(tmp_path, monkeypatch)
+    _leftover_world(tmp_path, monkeypatch)
     monkeypatch.delenv("SYSFORGE_STATE_DIR")
     monkeypatch.setattr(paths, "_state_dir_is_writable", lambda p: False)
 
@@ -345,49 +290,6 @@ def test_state_profiles_never_provisions_the_state_dir(tmp_path, monkeypatch, ca
 
     monkeypatch.setattr(fs_provision, "ensure_writable_dir", _provision)
     assert state_cmd.cmd_state_profiles(_args()) == 0
-
-
-def _corpus_bench(tmp_path, monkeypatch):
-    """A configured [bench] corpus, measured once and recorded."""
-    from sysforge import bench_core
-    from sysforge.primitives import bench_state, bench_workload
-    from sysforge.pipeline.stages.toolchain.config import ToolchainConfig
-
-    corpus = tmp_path / "corpus"
-    corpus.mkdir()
-    (corpus / "a.c").write_text("int a(void) { return 1; }\n")
-    state_cmd = _bench(tmp_path, monkeypatch)
-    tcfg = ToolchainConfig.from_toml({"bench": {"corpus": [str(corpus)]}})
-    monkeypatch.setattr(bench_core, "load_tcfg", lambda: tcfg)
-    wl = bench_workload.configured_workload([str(corpus)])
-    bench_state.save(tmp_path, "toolchain", bench_state.BenchResult(
-        installed_version="23.1.1-1", stock_version="23.1.1-1", corpus=wl.label,
-        fingerprint=wl.fingerprint, runs=5, stock_median_s=4.2,
-        installed_median_s=3.5, ratio=1.2, measured_at="2026-10-11T00:00:00Z",
-        built_at=_BUILT_AT, corpus_key=wl.stat_key))
-    return state_cmd, corpus
-
-
-def test_state_profiles_does_not_rehash_an_unchanged_corpus(tmp_path, monkeypatch, capsys):
-    """3.4.0-B20: paths, sizes and mtimes match the measurement, so the listing
-    trusts the recorded fingerprint instead of reading every source."""
-    from sysforge.primitives import bench_workload
-
-    state_cmd, _ = _corpus_bench(tmp_path, monkeypatch)
-
-    def _no_hash(files):
-        raise AssertionError("re-hashed an unchanged corpus")
-
-    monkeypatch.setattr(bench_workload, "fingerprint", _no_hash)
-    state_cmd.cmd_state_profiles(_args())
-    assert _gain(capsys.readouterr().out, "instr-pgo") == "1.20x"
-
-
-def test_state_profiles_rehashes_a_changed_corpus(tmp_path, monkeypatch, capsys):
-    state_cmd, corpus = _corpus_bench(tmp_path, monkeypatch)
-    (corpus / "a.c").write_text("int a(void) { return 2 + 2; }\n")
-    state_cmd.cmd_state_profiles(_args())
-    assert _gain(capsys.readouterr().out, "instr-pgo") == "1.20x (stale)"
 
 
 # --- 3.5.0-DEV2: loose store files, purge-target refusals, the profdata gate ---
@@ -416,48 +318,3 @@ def test_try_load_toml_answers_none_on_bad_input(tmp_path):
     bad.write_text("not [toml")
     assert mp._try_load_toml(bad) is None
     assert mp._try_load_toml(tmp_path / "missing.toml") is None
-
-
-@pytest.fixture
-def pgo_world(tmp_path, monkeypatch):
-    """A toolchain.toml naming a pgo_store, and an LLVM 22 PKGBUILD."""
-    store = tmp_path / "store"
-    store.mkdir()
-    tc = tmp_path / "toolchain.toml"
-    tc.write_text(f'pgo_store = "{store}"\n')
-    monkeypatch.setattr(mp, "TOOLCHAIN_PATH", tc)
-    pb = tmp_path / "PKGBUILD"
-    pb.write_text("pkgname=llvm\npkgver=22.1.0\n")
-    return SimpleNamespace(store=store, toolchain=tc, pkgbuild=pb)
-
-
-def test_pgo_state_ready_when_profdata_matches(pgo_world):
-    (pgo_world.store / "clang.profdata").write_bytes(b"p")
-    (pgo_world.store / "clang.profdata.version").write_text("22\n")
-    assert mp._resolve_pgo_state(pgo_world.pkgbuild) == (
-        "ready", str(pgo_world.store / "clang.profdata"))
-
-
-def test_pgo_state_mismatch_names_both_majors(pgo_world):
-    (pgo_world.store / "clang.profdata").write_bytes(b"p")
-    (pgo_world.store / "clang.profdata.version").write_text("21")
-    assert mp._resolve_pgo_state(pgo_world.pkgbuild) == (
-        "mismatch", "profdata is from LLVM 21, building LLVM 22")
-
-
-@pytest.mark.parametrize("setup, reason", [
-    (lambda w: w.toolchain.unlink(), "toolchain.toml not found"),
-    (lambda w: w.toolchain.write_text("not [toml"), "cannot read toolchain.toml"),
-    (lambda w: None, "no profdata at"),
-    (lambda w: (w.store / "clang.profdata").write_bytes(b"p"), "version sidecar missing"),
-    (lambda w: ((w.store / "clang.profdata").write_bytes(b"p"),
-                (w.store / "clang.profdata.version").write_text("22"),
-                w.pkgbuild.write_text("pkgname=llvm\n")), "cannot determine pkgver"),
-    (lambda w: ((w.store / "clang.profdata").write_bytes(b"p"),
-                (w.store / "clang.profdata.version").write_text("22"),
-                w.pkgbuild.unlink()), "cannot read PKGBUILD"),
-])
-def test_pgo_state_absent_says_why(pgo_world, setup, reason):
-    setup(pgo_world)
-    state, why = mp._resolve_pgo_state(pgo_world.pkgbuild)
-    assert state == "absent" and reason in why

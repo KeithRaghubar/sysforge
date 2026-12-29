@@ -122,8 +122,6 @@ def emit_makepkg_conf(resolved_profile, active_consumes=None,
                       cc_override=None, cxx_override=None, ld_override=None,
                       kernel_build: bool = False,
                       compiler_flags_extra: str | None = None,
-                      linker_flags_extra: str | None = None,
-                      strip_full_lto: bool = False,
                       pkgbuild_has_hardcoded_gcc: bool = False,
                       reactive_gcc_fallback: bool = False,
                       is_lib32: bool = False,
@@ -175,13 +173,8 @@ def emit_makepkg_conf(resolved_profile, active_consumes=None,
     compiler_flags_extra: when set, appended verbatim to CFLAGS and LDFLAGS in
     the emitted conf after all other processing (including the linker guard).
     CXXFLAGS is skipped when it references $CFLAGS (flags are inherited via shell
-    expansion; injecting separately would cause duplication). Intended for PGO
-    generate/use flags injected by the toolchain stage.
-
-    strip_full_lto: when True, strips -flto/-flto=full from CFLAGS/CXXFLAGS/LDFLAGS
-    and clears LTOFLAGS so makepkg's lto option cannot re-inject ThinLTO flags at
-    build time. Disables LTO entirely for PGO passes — ThinLTO link-time codegen
-    combined with IR PGO causes non-PIC vtable relocations in shared library builds.
+    expansion; injecting separately would cause duplication). Intended for
+    the PGO generate/use flags of `build --pgo`.
 
     pkgbuild_has_hardcoded_gcc: proactive signal that the PKGBUILD's build()
     or package() function invokes gcc/g++ directly (rather than honoring $CC/
@@ -304,7 +297,7 @@ def emit_makepkg_conf(resolved_profile, active_consumes=None,
         and toolchain_variant in ("stock_llvm", "pgo_llvm")
         # The variant is the host's LLVM toolchain, not this build's compiler:
         # a gcc build keeps gcc's default linker (4.0.1-B15). By basename, since
-        # the PGO passes hand in absolute paths. No CC anywhere means gcc.
+        # a stage hands in absolute paths. No CC anywhere means gcc.
         and is_llvm_toolchain(
             cc_override or resolved_profile.get("CC") or os.environ.get("CC"))
     ):
@@ -395,9 +388,8 @@ def emit_makepkg_conf(resolved_profile, active_consumes=None,
     #   - If the effective linker is lld, disable LTO entirely — lld cannot
     #     process GCC LTO bitcode objects (undefined symbol errors at link time)
     effective_cc = cc_override or resolved_profile.get("CC")
-    # Classify by basename: the toolchain passes hand in absolute paths
-    # (/usr/bin/clang, stage1's clang), which a bare startswith("clang") read
-    # as GCC — disabling LTO on every PGO-pass LLVM build.
+    # Classify by basename: the toolchain stage hands in an absolute path
+    # (/usr/bin/clang), which a bare startswith("clang") read as GCC.
     _profile_is_gcc = effective_cc and not is_llvm_toolchain(effective_cc)
     _is_gcc = (
         _profile_is_gcc
@@ -460,28 +452,6 @@ def emit_makepkg_conf(resolved_profile, active_consumes=None,
             f"{_gcc_reason} with linker '{effective_linker}': "
             f"disabling LTO (GCC LTO bitcode is incompatible with lld)")
 
-    # Full LTO stripping for PGO passes. -flto/-flto=full are incompatible with
-    # clang IR PGO. -flto=thin is nominally compatible but triggers non-PIC
-    # ThinLTO codegen for shared libraries (R_X86_64_PC32 vtable relocations in
-    # lld's ThinLTO backend when PGO profile data is applied). Disable entirely.
-    if strip_full_lto:
-        for key in ("CFLAGS", "CXXFLAGS", "LDFLAGS"):
-            # The effective value: a system-conf -flto reaches the PGO pass
-            # too when the profile sets no flags (3.5.0-B89).
-            if key in profile_overrides or key in system_assignments:
-                cleaned, stripped_toks = _strip_full_lto(
-                    _effective_flag_value(key, profile_overrides, system_assignments))
-                if stripped_toks:
-                    _conf_log.warn(
-                              f"Stripped full-LTO flag(s) from {key} (incompatible with IR PGO): "
-                              f"{' '.join(stripped_toks)}")
-                    profile_overrides[key] = cleaned
-        # Clear LTOFLAGS so makepkg's lto option doesn't re-inject -flto=thin at
-        # build time (LTOFLAGS is appended to CFLAGS/CXXFLAGS/LDFLAGS by makepkg
-        # when OPTIONS contains lto, bypassing the stripping above).
-        profile_overrides["LTOFLAGS"] = ""
-        _conf_log.info("Cleared LTOFLAGS for PGO pass (LTO disabled)")
-
     # PKGBUILD options=('!lto') scrub. The author declared LTO breaks this
     # package (the cosmic-edit/onig mold-failure class). makepkg's own !lto only
     # suppresses *its* LTOFLAGS injection — profile-baked -flto in CFLAGS/
@@ -529,21 +499,6 @@ def emit_makepkg_conf(resolved_profile, active_consumes=None,
             profile_overrides[key] = (base + " " + compiler_flags_extra).strip()
         _conf_log.info(f"Injecting into CFLAGS/CXXFLAGS/LDFLAGS: {compiler_flags_extra!r}")
 
-    # Linker-only flag injection (e.g. profile runtime library for PGO Pass 2).
-    # Unlike compiler_flags_extra, these flags only go to LDFLAGS — adding -l/-L
-    # flags to CFLAGS/CXXFLAGS is harmless but noisy.
-    if linker_flags_extra:
-        key = "LDFLAGS"
-        if key in profile_overrides:
-            base = profile_overrides[key]
-        elif key in system_assignments:
-            raw = system_assignments[key].strip()
-            base = raw[1:-1] if (len(raw) >= 2 and raw[0] == raw[-1] == '"') else raw
-        else:
-            base = ""
-        profile_overrides[key] = (base + " " + linker_flags_extra).strip()
-        _conf_log.info(f"Injecting into LDFLAGS: {linker_flags_extra!r}")
-
     # lib32 guards (profile overrides): strip 64-bit-only -march tokens from
     # CFLAGS/CXXFLAGS, and lld --icf=* tokens from LDFLAGS. The icf scrub is
     # unconditional on the linker — 32-bit ICF (identical-code-folding) breaks
@@ -569,11 +524,9 @@ def emit_makepkg_conf(resolved_profile, active_consumes=None,
                     f"LDFLAGS: {stripped_tokens}"
                 )
                 profile_overrides["LDFLAGS"] = cleaned
-        # Strip PGO profile flags: the toolchain stage injects
-        # -fprofile-use=<store>/clang.profdata into CFLAGS/CXXFLAGS/LDFLAGS via
-        # compiler_flags_extra (above), but the profile is trained on the x86_64
-        # clang self-build and is meaningless for an i686 (-m32) build — clang
-        # discards it (-Wbackend-plugin "count discarded"). This runs after the
+        # Strip PGO profile flags: a profile collected from a 64-bit build is
+        # meaningless for an i686 (-m32) one — clang discards it
+        # (-Wbackend-plugin "count discarded"). This runs after the
         # injection so it catches the injected flag regardless of source.
         for key in ("CFLAGS", "CXXFLAGS", "LDFLAGS"):
             if key in profile_overrides:

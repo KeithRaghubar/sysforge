@@ -917,25 +917,6 @@ def test_build_and_install_records_failure(tmp_path):
     assert recorded["pkgbase"] == "foo"
 
 
-def test_build_and_install_pgo_skip(tmp_path):
-    from sysforge.build.makepkg_wrapper import PGOBuildSkipped
-    target = _make_target(tmp_path)
-
-    def fake_run(pkgbuild_path, options=None):
-        raise PGOBuildSkipped("no profdata")
-
-    with _ctx(_patch_build_env(
-        run_side_effect=fake_run,
-        snapshot_return=frozenset(),
-        install_capture=lambda paths, **_kw: True,
-    )):
-        outcome = build_core.build_and_install(
-            [target], config={}, sync_source=False,
-        )
-    assert outcome.pgo_skipped_pkgs == ["foo"]
-    assert outcome.failed_pkgs == []
-
-
 def test_build_and_install_emits_cache_report_when_requested(tmp_path):
     target = _make_target(tmp_path)
     artifact = target.pkgbuild_path.parent / "foo-1-1-x86_64.pkg.tar.zst"
@@ -1539,7 +1520,7 @@ def test_make_build_options_kernel_parity():
         cc_override="/usr/bin/clang",
         cxx_override="/usr/bin/clang++",
         source="local",
-        toolchain_variant="pgo_llvm",
+        toolchain_variant="stock_llvm",
     )
     # Common mapping
     assert bo.pkg_log is False          # not no_pkg_log (True)
@@ -1554,7 +1535,7 @@ def test_make_build_options_kernel_parity():
     assert bo.interactive is True
     assert bo.cc_override == "/usr/bin/clang"
     assert bo.source == "local"
-    assert bo.toolchain_variant == "pgo_llvm"
+    assert bo.toolchain_variant == "stock_llvm"
     assert bo.log_dir == Path("/tmp/sf-logs")
     assert bo.profile_conf == "prof.toml"
 
@@ -1564,24 +1545,19 @@ def test_make_build_options_toolchain_parity():
     bo = make_build_options(
         "toolchain", opts,
         extra_flags=["-x"],
-        compiler_flags_extra="-O3",
-        linker_flags_extra="-fuse-ld=lld",
         cc_override="cc",
         cxx_override="cxx",
         init_session=False,
         update=True,
-        strip_full_lto=True,
         extra_env={"K": "V"},
         strip_flags=frozenset({"-i"}),
-        toolchain_variant="pgo_llvm",
+        toolchain_variant="stock_llvm",
         owner_stage="toolchain",
     )
     assert bo.pkg_log is False
     assert bo.persist_log is True
     assert bo.state_dir == Path("/tmp/sf-state-parity")
     assert bo.abi_check is True
-    # Toolchain stage constant
-    assert bo.pgo_managed is True
     # Toolchain does NOT set log_dir / profile_conf / source / no_install —
     # they must keep their BuildOptions defaults.
     assert bo.log_dir is None
@@ -1590,8 +1566,6 @@ def test_make_build_options_toolchain_parity():
     assert bo.no_install is False
     # owner_stage override wins
     assert bo.owner_stage == "toolchain"
-    assert bo.pgo_managed is True
-    assert bo.strip_full_lto is True
     assert bo.extra_env == {"K": "V"}
 
 
@@ -1615,7 +1589,6 @@ def test_make_build_options_packages_parity():
     # packages has no stage constants — these stay default
     assert bo.owner_stage is None
     assert bo.no_install is False
-    assert bo.pgo_managed is False
     assert bo.init_session is True      # not set → default
     assert bo.ld_override == "ld"
     assert bo.source == "aur"
@@ -1624,7 +1597,7 @@ def test_make_build_options_packages_parity():
 def test_make_build_options_toolchain_never_offers_recovery_menu():
     """A failed toolchain pass aborts the stage: no retry / edit-PKGBUILD /
     swap-compiler menu. A hand-patched PKGBUILD or swapped compiler mid-run
-    would leave the PGO passes built from different inputs. Other stages keep
+    would leave the suite built from different inputs. Other stages keep
     the interactive menu."""
     opts = _run_options()
     assert make_build_options("toolchain", opts).force_batch is True

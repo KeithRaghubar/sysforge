@@ -94,8 +94,8 @@ package() {
 
     # State directory (pipeline state, build state, logs) + sentinel subdir
     # consumed by `sysforge update` from the libalpm hooks below.
-    # /var/cache/sysforge holds the regenerable PGO profdata store, written by
-    # the unprivileged toolchain build. All owned root:sysforge with setgid
+    # /var/cache/sysforge holds the regenerable profile stores, written by
+    # unprivileged builds. All owned root:sysforge with setgid
     # (2775) so group members can write and new subdirs inherit the group —
     # the single ownership model shared with primitives/fs_provision.py.
     install -Dm644 /dev/null "$pkgdir/usr/lib/tmpfiles.d/sysforge.conf"
@@ -103,7 +103,6 @@ package() {
         printf 'd /var/lib/sysforge 2775 root sysforge -\n'
         printf 'd /var/lib/sysforge/sentinels 2775 root sysforge -\n'
         printf 'd /var/cache/sysforge 2775 root sysforge -\n'
-        printf 'd /var/cache/sysforge/llvm-pgo 2775 root sysforge -\n'
     } > "$pkgdir/usr/lib/tmpfiles.d/sysforge.conf"
 
     # Pacman PostTransaction hooks: kernel/toolchain reminders +

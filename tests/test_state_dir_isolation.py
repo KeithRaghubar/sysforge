@@ -62,55 +62,15 @@ def test_recording_a_build_cannot_touch_the_live_state_file(tmp_path):
         assert BuildState(live).get("linux-isolation-probe") is None
 
 
-def test_pgo_stores_are_isolated_without_opting_in():
-    """3.3.0-B7: `makepkg_wrapper.run()` ends with a check that globs the
-    toolchain PGO store and deletes `.profraw` it judges orphaned. Left at the
-    FHS default, every test reaching `run()` read and pruned the live
-    `/var/cache/sysforge/llvm-pgo`: it failed whenever a real `run toolchain`
-    Pass 3 was writing training data, and deleted that data when it wasn't."""
-    from sysforge.primitives.makepkg_pgo import (
-        resolve_pgo_store,
-        resolve_profile_store_root,
-    )
+def test_profile_stores_are_isolated_without_opting_in():
+    """3.3.0-B7: a test must never read or delete the machine's own profiles,
+    those of the removed toolchain PGO build included."""
+    from sysforge.primitives import profile_store
 
-    for resolved in (resolve_pgo_store(None), resolve_profile_store_root(None)):
+    for resolved in (profile_store.resolve_profile_store_root(None),
+                     profile_store.resolve_method_store(None, "instr-pgo")):
         assert not resolved.is_relative_to("/var/cache"), (
-            f"{resolved} is a live system store; the autouse PGO-store "
-            "isolation fixture is missing or broken")
-
-
-def test_pgo_lock_path_is_isolated_without_opting_in():
-    """3.3.0-B8: `run()` probes the toolchain's PGO build lock; at the default
-    `/var/tmp/sysforge-pgo.lock` a live `run toolchain` would change test
-    outcomes again."""
-    from sysforge.primitives.makepkg_pgo import resolve_pgo_lock_path
-
-    assert not resolve_pgo_lock_path(None).is_relative_to("/var/tmp")
-
-
-def test_toolchain_stage_lock_path_is_the_primitive_one():
-    """One home: the stage acquires the lock at the path `run()` probes."""
-    from sysforge.pipeline.stages.toolchain import pgo
-    from sysforge.primitives import makepkg_pgo
-
-    staging1 = Path("/x/sysforge-llvm-stage1")
-    assert pgo.pgo_lock_path(staging1) == makepkg_pgo.pgo_lock_path(staging1) \
-        == Path("/x/sysforge-pgo.lock")
-    assert makepkg_pgo.resolve_pgo_lock_path({"pgo_staging1": str(staging1)}) \
-        == Path("/x/sysforge-pgo.lock")
-
-
-def test_toolchain_staging_prefixes_are_isolated_without_opting_in():
-    """3.3.0-B9: a toolchain.toml that leaves `pgo_staging{1,,3}` unset resolves
-    the live `/var/tmp/sysforge-llvm-stage*` prefixes. The PGO dry-run stage
-    tests did, and a `make test` beside a real `run toolchain` deleted the
-    stage3 that Pass 4b's clang was compiling against mid-build."""
-    from sysforge.pipeline.stages.toolchain.config import ToolchainConfig
-
-    cfg = ToolchainConfig.from_toml({})
-    for prefix in (cfg.staging1, cfg.staging, cfg.staging3):
-        assert not prefix.is_relative_to("/var/tmp"), (
-            f"{prefix} is a live staging prefix; the autouse staging "
+            f"{resolved} is a live system store; the autouse profile-store "
             "isolation fixture is missing or broken")
 
 

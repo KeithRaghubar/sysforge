@@ -20,13 +20,7 @@ from sysforge.primitives.pkgbuild_patcher import (
     PkgbuildPatchError,
     _find_cmake_configure_anchor,
     is_llvm_pkgbase,
-    patch_llvm_dir,
-    LLVM_PGO_HOST_TOOLS,
-    _PGO_RT_SENTINEL,
-    patch_llvm_pgo,
-    render_llvm_pgo_runtime_block,
     patch_llvm_targets,
-    patch_staged_build_rpath,
     validate_patched_pkgbuild,
 )
 
@@ -311,173 +305,6 @@ def test_patch_empty_targets_is_noop(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# patch_llvm_dir — force find_package(LLVM) at a staged libLLVM prefix
-# (toolchain PGO passes 1b/3b/3c). Mirrors patch_llvm_targets.
-# ---------------------------------------------------------------------------
-
-_STAGED_LLVM_DIR = "/var/tmp/sysforge-llvm-stage3/usr/lib/cmake/llvm"
-
-
-def test_patch_llvm_dir_injects_after_cmake(tmp_path):
-    p = tmp_path / "PKGBUILD.sysforge"
-    p.write_text(_PKGBUILD_NO_TARGETS)
-    changed = patch_llvm_dir(p, _STAGED_LLVM_DIR)
-    assert changed is True
-    new = p.read_text()
-    assert f'-DLLVM_DIR="{_STAGED_LLVM_DIR}"' in new
-    # Existing cmake args preserved.
-    assert "-DCMAKE_BUILD_TYPE=Release" in new
-
-
-def test_patch_llvm_dir_idempotent(tmp_path):
-    p = tmp_path / "PKGBUILD.sysforge"
-    p.write_text(_PKGBUILD_NO_TARGETS)
-    patch_llvm_dir(p, _STAGED_LLVM_DIR)
-    snapshot = p.read_text()
-    second = patch_llvm_dir(p, _STAGED_LLVM_DIR)
-    assert second is False
-    assert p.read_text() == snapshot
-
-
-def test_patch_llvm_dir_replaces_when_present(tmp_path):
-    p = tmp_path / "PKGBUILD.sysforge"
-    p.write_text(
-        'pkgname=clang\nbuild() {\n'
-        '  cmake .. -DLLVM_DIR="/usr/lib/cmake/llvm"\n}\n'
-    )
-    changed = patch_llvm_dir(p, _STAGED_LLVM_DIR)
-    assert changed is True
-    new = p.read_text()
-    assert f'-DLLVM_DIR="{_STAGED_LLVM_DIR}"' in new
-    assert '/usr/lib/cmake/llvm"' not in new.replace(_STAGED_LLVM_DIR, "")
-
-
-def test_patch_llvm_dir_no_cmake_skips(tmp_path):
-    p = tmp_path / "PKGBUILD.sysforge"
-    p.write_text(_PKGBUILD_NO_CMAKE)
-    changed = patch_llvm_dir(p, _STAGED_LLVM_DIR)
-    assert changed is False
-    assert p.read_text() == _PKGBUILD_NO_CMAKE
-
-
-def test_patch_llvm_dir_empty_is_noop(tmp_path):
-    p = tmp_path / "PKGBUILD.sysforge"
-    p.write_text(_PKGBUILD_NO_TARGETS)
-    changed = patch_llvm_dir(p, "")
-    assert changed is False
-    assert p.read_text() == _PKGBUILD_NO_TARGETS
-
-
-def test_patch_llvm_dir_not_confused_by_distribution_components(tmp_path):
-    """-DLLVM_DISTRIBUTION_COMPONENTS=… must not be mistaken for LLVM_DIR."""
-    p = tmp_path / "PKGBUILD.sysforge"
-    p.write_text(
-        'pkgname=clang\nbuild() {\n'
-        '  cmake .. -DLLVM_DISTRIBUTION_COMPONENTS="clang;clang-resource-headers"\n}\n'
-    )
-    changed = patch_llvm_dir(p, _STAGED_LLVM_DIR)
-    assert changed is True
-    new = p.read_text()
-    assert f'-DLLVM_DIR="{_STAGED_LLVM_DIR}"' in new
-    # The distribution-components arg is untouched.
-    assert '-DLLVM_DISTRIBUTION_COMPONENTS="clang;clang-resource-headers"' in new
-
-
-# ---------------------------------------------------------------------------
-# patch_staged_build_rpath — a staged build runs build-tree tools that load the
-# staged libLLVM (clang's clang-tidy-confusable-chars-gen), so CMAKE_SKIP_RPATH
-# must narrow to CMAKE_SKIP_INSTALL_RPATH: build tree keeps llvm_setup_rpath's
-# ${LLVM_LIBRARY_DIR} entry, installed binaries still ship RPATH-free (3.3.0-B5).
-# ---------------------------------------------------------------------------
-
-_PKGBUILD_SKIP_RPATH_ARRAY = (
-    "pkgname=clang\nbuild() {\n"
-    "  local cmake_args=(\n"
-    "    -G Ninja\n"
-    "    -DCMAKE_INSTALL_PREFIX=/usr\n"
-    "    -DCMAKE_SKIP_RPATH=ON\n"
-    "    -DLLVM_LINK_LLVM_DYLIB=ON\n"
-    "  )\n"
-    '  cmake .. "${cmake_args[@]}"\n'
-    "}\n"
-)
-
-
-def test_patch_staged_build_rpath_narrows_skip_rpath(tmp_path):
-    p = tmp_path / "PKGBUILD.sysforge"
-    p.write_text(_PKGBUILD_SKIP_RPATH_ARRAY)
-    assert patch_staged_build_rpath(p) is True
-    new = p.read_text()
-    assert "-DCMAKE_SKIP_RPATH" not in new
-    assert "    -DCMAKE_SKIP_INSTALL_RPATH=ON\n" in new
-    assert "-DLLVM_LINK_LLVM_DYLIB=ON" in new
-
-
-@pytest.mark.parametrize("spelling, expected", [
-    ("-D CMAKE_SKIP_RPATH=ON", "-D CMAKE_SKIP_INSTALL_RPATH=ON"),
-    ("-DCMAKE_SKIP_RPATH:BOOL=ON", "-DCMAKE_SKIP_INSTALL_RPATH:BOOL=ON"),
-    ("-DCMAKE_SKIP_RPATH=YES", "-DCMAKE_SKIP_INSTALL_RPATH=YES"),
-])
-def test_patch_staged_build_rpath_spellings(tmp_path, spelling, expected):
-    """The `-D KEY` spaced form (spirv-llvm-translator) and type tags keep their
-    own spacing/tag/value — only the variable name changes."""
-    p = tmp_path / "PKGBUILD.sysforge"
-    p.write_text(f"pkgname=x\nbuild() {{\n  cmake -B build {spelling}\n}}\n")
-    assert patch_staged_build_rpath(p) is True
-    assert expected in p.read_text()
-
-
-def test_patch_staged_build_rpath_leaves_off_value(tmp_path):
-    """CMAKE_SKIP_RPATH=OFF already keeps the build RPATH — nothing to narrow."""
-    text = "pkgname=x\nbuild() {\n  cmake -B build -DCMAKE_SKIP_RPATH=OFF\n}\n"
-    p = tmp_path / "PKGBUILD.sysforge"
-    p.write_text(text)
-    assert patch_staged_build_rpath(p) is False
-    assert p.read_text() == text
-
-
-def test_patch_staged_build_rpath_absent_is_noop(tmp_path):
-    """lld-style PKGBUILD that never sets SKIP_RPATH: build RPATH is already on."""
-    p = tmp_path / "PKGBUILD.sysforge"
-    p.write_text(_PKGBUILD_NO_TARGETS)
-    assert patch_staged_build_rpath(p) is False
-    assert p.read_text() == _PKGBUILD_NO_TARGETS
-
-
-def test_patch_staged_build_rpath_idempotent_and_validates(tmp_path):
-    original = tmp_path / "PKGBUILD"
-    original.write_text(_PKGBUILD_SKIP_RPATH_ARRAY)
-    patched = tmp_path / "PKGBUILD.sysforge"
-    patched.write_text(_PKGBUILD_SKIP_RPATH_ARRAY)
-    assert patch_staged_build_rpath(patched) is True
-    snapshot = patched.read_text()
-    assert patch_staged_build_rpath(patched) is False
-    assert patched.read_text() == snapshot
-    assert patch_llvm_dir(patched, _STAGED_LLVM_DIR) is True
-    validate_patched_pkgbuild(original, patched)  # must not raise
-
-
-def test_apply_staged_llvm_patches_wires_dir_and_rpath(tmp_path):
-    """The wrapper's staged-pass seam applies both rewrites together."""
-    from sysforge.build.makepkg_wrapper import _apply_staged_llvm_patches
-    p = tmp_path / "PKGBUILD.sysforge"
-    p.write_text(_PKGBUILD_SKIP_RPATH_ARRAY)
-    assert _apply_staged_llvm_patches(p, _STAGED_LLVM_DIR) is True
-    new = p.read_text()
-    assert f'-DLLVM_DIR="{_STAGED_LLVM_DIR}"' in new
-    assert "-DCMAKE_SKIP_INSTALL_RPATH=ON" in new
-
-
-def test_apply_staged_llvm_patches_unstaged_is_noop(tmp_path):
-    """No staged prefix (ordinary build): SKIP_RPATH stays as the PKGBUILD wrote it."""
-    from sysforge.build.makepkg_wrapper import _apply_staged_llvm_patches
-    p = tmp_path / "PKGBUILD.sysforge"
-    p.write_text(_PKGBUILD_SKIP_RPATH_ARRAY)
-    assert _apply_staged_llvm_patches(p, None) is False
-    assert p.read_text() == _PKGBUILD_SKIP_RPATH_ARRAY
-
-
-# ---------------------------------------------------------------------------
 # Composition: targets + dir injected on the same cmake invocation must stay
 # on one logical command (both injectors run on the toolchain non-pgo passes).
 # ---------------------------------------------------------------------------
@@ -493,57 +320,6 @@ def _assert_no_orphaned_cmake_arg(text: str):
     logical = _logical_lines(text)
     orphans = [ln for ln in logical if ln.strip().startswith("-D")]
     assert not orphans, f"orphaned -D arg(s) not attached to cmake: {orphans!r}"
-
-
-def test_patch_targets_then_dir_compose_single_line_cmake(tmp_path):
-    """Regression: applying patch_llvm_targets then patch_llvm_dir to the Arch
-    single-line `cmake .. "${cmake_args[@]}"` shape must keep BOTH -D args on the
-    one cmake command. The buggy version spliced the 2nd injection into the 1st's
-    continuation, orphaning -DLLVM_TARGETS_TO_BUILD (PKGBUILD line: command not
-    found, build() exit 4)."""
-    p = tmp_path / "PKGBUILD.sysforge"
-    p.write_text('pkgname=clang\nbuild() {\n  cmake .. "${cmake_args[@]}"\n  ninja\n}\n')
-    # Production order: targets first (via _maybe_patch_llvm_targets), then dir.
-    assert patch_llvm_targets(p, ["X86", "NVPTX"]) is True
-    assert patch_llvm_dir(p, _STAGED_LLVM_DIR) is True
-    text = p.read_text()
-    _assert_no_orphaned_cmake_arg(text)
-    cmake_logical = [ln for ln in _logical_lines(text) if ln.lstrip().startswith("cmake ")]
-    assert len(cmake_logical) == 1
-    assert '-DLLVM_TARGETS_TO_BUILD="X86;NVPTX"' in cmake_logical[0]
-    assert f'-DLLVM_DIR="{_STAGED_LLVM_DIR}"' in cmake_logical[0]
-
-
-def test_patch_dir_then_targets_compose_order_independent(tmp_path):
-    """Composition must hold regardless of injection order."""
-    p = tmp_path / "PKGBUILD.sysforge"
-    p.write_text('pkgname=clang\nbuild() {\n  cmake .. "${cmake_args[@]}"\n  ninja\n}\n')
-    assert patch_llvm_dir(p, _STAGED_LLVM_DIR) is True
-    assert patch_llvm_targets(p, ["X86", "NVPTX"]) is True
-    text = p.read_text()
-    _assert_no_orphaned_cmake_arg(text)
-    cmake_logical = [ln for ln in _logical_lines(text) if ln.lstrip().startswith("cmake ")]
-    assert len(cmake_logical) == 1
-    assert '-DLLVM_TARGETS_TO_BUILD="X86;NVPTX"' in cmake_logical[0]
-    assert f'-DLLVM_DIR="{_STAGED_LLVM_DIR}"' in cmake_logical[0]
-
-
-def test_patch_compose_on_multiline_cmake(tmp_path):
-    """A `\\`-continued multi-line cmake invocation: both injections append after
-    the statement's true end, never splitting an existing continuation."""
-    p = tmp_path / "PKGBUILD.sysforge"
-    p.write_text(_PKGBUILD_NO_TARGETS)   # multi-line `cmake -B build -S . \ ...`
-    assert patch_llvm_targets(p, ["X86", "NVPTX"]) is True
-    assert patch_llvm_dir(p, _STAGED_LLVM_DIR) is True
-    text = p.read_text()
-    _assert_no_orphaned_cmake_arg(text)
-    cmake_logical = [ln for ln in _logical_lines(text) if ln.lstrip().startswith("cmake ")]
-    assert len(cmake_logical) == 1
-    # Upstream args preserved alongside both injected ones.
-    assert "-DCMAKE_BUILD_TYPE=Release" in cmake_logical[0]
-    assert "-DLLVM_HOST_TRIPLE=x86_64-pc-linux-gnu" in cmake_logical[0]
-    assert '-DLLVM_TARGETS_TO_BUILD="X86;NVPTX"' in cmake_logical[0]
-    assert f'-DLLVM_DIR="{_STAGED_LLVM_DIR}"' in cmake_logical[0]
 
 
 # ---------------------------------------------------------------------------
@@ -752,17 +528,17 @@ _FIXTURES = Path(__file__).parent / "data" / "PKGBUILDs"
 
 
 def test_validate_real_spirv_fixture_round_trip(tmp_path):
-    """End-to-end on the real regression shape: injecting -DLLVM_DIR into the
+    """End-to-end on the real regression shape: injecting a -D argument into the
     spirv fixture must leave makedepends intact (anchor lands on the real cmake
     command), and validation passes."""
     original = _FIXTURES / "spirv-llvm-translator.PKGBUILD"
     patched = tmp_path / "PKGBUILD.sysforge"
     patched.write_text(original.read_text())
-    assert patch_llvm_dir(patched, _STAGED_LLVM_DIR) is True
+    assert patch_llvm_targets(patched, ["X86"]) is True
     validate_patched_pkgbuild(original, patched)  # must not raise
     meta = parse_pkgbuild(patched)["globals"]
     assert meta["makedepends"] == ["cmake", "git", "llvm", "ninja", "spirv-headers"]
-    assert f'-DLLVM_DIR="{_STAGED_LLVM_DIR}"' in patched.read_text()
+    assert '-DLLVM_TARGETS_TO_BUILD="X86"' in patched.read_text()
 
 
 def test_validate_g1_rejects_dep_array_corruption(tmp_path):
@@ -802,7 +578,7 @@ def test_validate_g2_rejects_orphaned_arg(tmp_path):
 
 
 def test_validate_passes_on_clean_injection(tmp_path):
-    """Both real injectors on the Arch single-line cmake shape produce a file
+    """The real injector on the Arch single-line cmake shape produces a file
     that passes both gates."""
     original = tmp_path / "PKGBUILD"
     original.write_text(
@@ -812,18 +588,17 @@ def test_validate_passes_on_clean_injection(tmp_path):
     patched = tmp_path / "PKGBUILD.sysforge"
     patched.write_text(original.read_text())
     assert patch_llvm_targets(patched, ["X86", "NVPTX"]) is True
-    assert patch_llvm_dir(patched, _STAGED_LLVM_DIR) is True
     validate_patched_pkgbuild(original, patched)  # must not raise
 
 
 def test_validate_allows_legitimate_dash_d_array_elements(tmp_path):
     """G2 must not false-positive on legitimate `-D …` *array elements*: the
     spirv fixture's `cmake_options=(-D … )` block carries many of them. Only the
-    two managed injected tokens are checked, so the array elements are ignored."""
+    managed injected token is checked, so the array elements are ignored."""
     original = _FIXTURES / "spirv-llvm-translator.PKGBUILD"
     patched = tmp_path / "PKGBUILD.sysforge"
     patched.write_text(original.read_text())
-    assert patch_llvm_dir(patched, _STAGED_LLVM_DIR) is True
+    assert patch_llvm_targets(patched, ["X86"]) is True
     validate_patched_pkgbuild(original, patched)  # must not raise
 
 
@@ -969,213 +744,6 @@ def test_g2_refuses_an_arg_behind_a_separator(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# patch_llvm_pgo — PGO through LLVM's own cmake options (4.0.0-B12). The merged
-# llvm PKGBUILD builds its runtimes with the just-built clang, so a CFLAGS
-# -fprofile-generate reaches them and breaks their link checks.
-# ---------------------------------------------------------------------------
-
-_UNIFIED_LLVM_PKGBUILD = """pkgname=llvm
-prepare() {
-  cd llvm-project-$pkgver.src
-}
-
-build() {
-  cd llvm-project-$pkgver.src
-  local cmake_args=(
-    -G Ninja
-    -DCMAKE_BUILD_TYPE=Release
-  )
-
-  cmake -S llvm -B build "${cmake_args[@]}"
-  local c=$(cd build && echo x)
-  cmake -S llvm -B build "${cmake_args[@]}" -DLLVM_DISTRIBUTION_COMPONENTS="$c"
-  ninja -C build
-
-  local _target
-  for _target in amdgcn-amd-amdhsa nvptx64-nvidia-cuda; do
-    cmake -B "build-device-$_target" -S runtimes -G Ninja \\
-      -DCMAKE_BUILD_TYPE=Release
-  done
-}
-"""
-
-_STORE = "/var/cache/sysforge/llvm-pgo"
-_PROFDATA = f"{_STORE}/clang.profdata"
-
-
-def _llvm_pkgbuild(tmp_path):
-    p = tmp_path / "PKGBUILD.sysforge"
-    p.write_text(_UNIFIED_LLVM_PKGBUILD)
-    return p
-
-
-def _first_configure(text):
-    start = text.index("cmake -S llvm")
-    return text[start:text.index("\n  local", start)]
-
-
-def _runtimes_configure(text):
-    start = text.index('cmake -B "build-device-')
-    return text[start:text.index("\n  done", start)]
-
-
-def test_patch_llvm_pgo_generate_lands_in_first_llvm_configure(tmp_path):
-    p = _llvm_pkgbuild(tmp_path)
-    assert patch_llvm_pgo(p, "generate", _STORE) is True
-    text = p.read_text()
-    first = _first_configure(text)
-    assert "-DLLVM_BUILD_INSTRUMENTED=IR" in first
-    assert f'-DLLVM_PROFILE_DATA_DIR="{_STORE}"' in first
-    runtimes = _runtimes_configure(text)
-    assert "LLVM_BUILD_INSTRUMENTED" not in runtimes
-    assert "LLVM_PROFILE_DATA_DIR" not in runtimes
-    assert text.count("LLVM_BUILD_INSTRUMENTED") == 1
-
-
-def _prepare_body(text):
-    start = text.index("prepare() {")
-    return text[start:text.index("\n}\n", start)]
-
-
-def test_patch_llvm_pgo_generate_links_profile_runtime_into_offload_host_tools(tmp_path):
-    """4.0.0-B15: offload's host tools link the main tree's instrumented static
-    LLVM libraries from inside the runtimes sub-build, which carries no
-    -fprofile-generate. Generate appends a prepare() hook that adds the host
-    profile runtime to those targets only: a link flag for the whole sub-build
-    also reaches compiler-rt's i386 links, where the x86_64 archive fails them."""
-    p = _llvm_pkgbuild(tmp_path)
-    assert patch_llvm_pgo(p, "generate", _STORE) is True
-    text = p.read_text()
-    prepare = _prepare_body(text)
-    assert prepare.count("# sysforge: end PGO host-tool profile runtime") == 1
-    for tool in LLVM_PGO_HOST_TOOLS:
-        assert (f'set_property(TARGET {tool} APPEND PROPERTY LINK_LIBRARIES "$_sf_prt")'
-                in prepare)
-    assert "RUNTIMES_CMAKE_ARGS" not in text
-    assert "LINKER_FLAGS" not in text
-    assert "STANDARD_LIBRARIES" not in text
-
-
-def test_patch_llvm_pgo_use_removes_offload_runtime_hook(tmp_path):
-    p = _llvm_pkgbuild(tmp_path)
-    patch_llvm_pgo(p, "generate", _STORE)
-    patch_llvm_pgo(p, "use", _PROFDATA)
-    text = p.read_text()
-    assert _PGO_RT_SENTINEL not in text
-    assert _prepare_body(text) == _prepare_body(_UNIFIED_LLVM_PKGBUILD)
-
-
-def test_patch_llvm_pgo_without_prepare_still_instruments(tmp_path):
-    p = tmp_path / "PKGBUILD.sysforge"
-    p.write_text(_UNIFIED_LLVM_PKGBUILD.replace(
-        "prepare() {\n  cd llvm-project-$pkgver.src\n}\n\n", ""))
-    assert patch_llvm_pgo(p, "generate", _STORE) is True
-    text = p.read_text()
-    assert "-DLLVM_BUILD_INSTRUMENTED=IR" in _first_configure(text)
-    assert _PGO_RT_SENTINEL not in text
-
-
-def _run_runtime_block(tmp_path, cc_output):
-    import subprocess
-    src = tmp_path / "src"
-    offload = src / "llvm-project-23.1.5.src" / "offload"
-    offload.mkdir(parents=True)
-    (offload / "CMakeLists.txt").write_text("add_subdirectory(tools)\n")
-    cc = tmp_path / "fake-cc"
-    cc.write_text(f"#!/bin/sh\necho '{cc_output}'\n")
-    cc.chmod(0o755)
-    script = f"prepare() {{\n{render_llvm_pgo_runtime_block()}}}\nprepare && prepare\n"
-    result = subprocess.run(  # noqa: TID251 — runs the rendered bash against a scratch tree
-        ["bash", "-c", script], capture_output=True, text=True,
-        env={"PATH": "/usr/bin:/bin", "srcdir": str(src), "CC": str(cc)})
-    return result, (offload / "CMakeLists.txt").read_text()
-
-
-def test_offload_runtime_hook_appends_host_archive_once(tmp_path):
-    result, cmake = _run_runtime_block(tmp_path, "/usr/lib/clang/23/lib/x/libclang_rt.profile.a")
-    assert result.returncode == 0, result.stderr
-    assert cmake.startswith("add_subdirectory(tools)\n")
-    assert cmake.count(_PGO_RT_SENTINEL) == 1  # the second prepare run is a no-op
-    for tool in LLVM_PGO_HOST_TOOLS:
-        assert (f"set_property(TARGET {tool} APPEND PROPERTY LINK_LIBRARIES "
-                '"/usr/lib/clang/23/lib/x/libclang_rt.profile.a")') in cmake
-    assert "$" not in cmake
-
-
-def test_offload_runtime_hook_fails_prepare_without_profile_runtime(tmp_path):
-    # clang -print-file-name echoes an unfound name back bare.
-    result, cmake = _run_runtime_block(tmp_path, "libclang_rt.profile.a")
-    assert result.returncode == 1
-    assert "install compiler-rt" in result.stderr
-    assert cmake == "add_subdirectory(tools)\n"
-
-
-def test_patch_llvm_pgo_use_injects_profdata_file(tmp_path):
-    p = _llvm_pkgbuild(tmp_path)
-    assert patch_llvm_pgo(p, "use", _PROFDATA) is True
-    text = p.read_text()
-    assert text.count(f'-DLLVM_PROFDATA_FILE="{_PROFDATA}"') == 1
-    assert f'-DLLVM_PROFDATA_FILE="{_PROFDATA}"' in _first_configure(text)
-    assert "LLVM_BUILD_INSTRUMENTED" not in text
-
-
-def test_patch_llvm_pgo_idempotent(tmp_path):
-    p = _llvm_pkgbuild(tmp_path)
-    patch_llvm_pgo(p, "generate", _STORE)
-    snapshot = p.read_text()
-    assert patch_llvm_pgo(p, "generate", _STORE) is False
-    assert p.read_text() == snapshot
-
-
-def test_patch_llvm_pgo_replaces_path(tmp_path):
-    p = _llvm_pkgbuild(tmp_path)
-    patch_llvm_pgo(p, "generate", "/a")
-    assert patch_llvm_pgo(p, "generate", "/b") is True
-    text = p.read_text()
-    assert '"/b"' in text
-    assert '"/a"' not in text
-    assert text.count("LLVM_PROFILE_DATA_DIR") == 1
-
-
-def test_patch_llvm_pgo_switch_generate_to_use(tmp_path):
-    p = _llvm_pkgbuild(tmp_path)
-    patch_llvm_pgo(p, "generate", _STORE)
-    assert patch_llvm_pgo(p, "use", _PROFDATA) is True
-    text = p.read_text()
-    assert "LLVM_BUILD_INSTRUMENTED" not in text
-    assert "LLVM_PROFILE_DATA_DIR" not in text
-    assert f'-DLLVM_PROFDATA_FILE="{_PROFDATA}"' in _first_configure(text)
-
-
-def test_patch_llvm_pgo_no_cmake_returns_false(tmp_path):
-    p = tmp_path / "PKGBUILD.sysforge"
-    original = "pkgname=llvm\nbuild() {\n  make\n}\n"
-    p.write_text(original)
-    assert patch_llvm_pgo(p, "generate", _STORE) is False
-    assert p.read_text() == original
-
-
-def test_patch_llvm_pgo_rejects_unknown_mode(tmp_path):
-    p = _llvm_pkgbuild(tmp_path)
-    with pytest.raises(ValueError):
-        patch_llvm_pgo(p, "sample", _STORE)
-
-
-@pytest.mark.parametrize("steps", [
-    [("generate", _STORE)],
-    [("use", _PROFDATA)],
-    [("generate", _STORE), ("use", _PROFDATA)],
-])
-def test_patched_llvm_pgo_is_valid_bash(tmp_path, steps):
-    import subprocess
-    p = _llvm_pkgbuild(tmp_path)
-    for mode, path in steps:
-        patch_llvm_pgo(p, mode, path)
-    result = subprocess.run(["bash", "-n", str(p)], capture_output=True, text=True)  # noqa: TID251 — syntax check of a test fixture
-    assert result.returncode == 0, result.stderr
-
-
-# ---------------------------------------------------------------------------
 # A recipe that bootstraps itself (4.0.1-B24): Arch's llvm since 23.1.7-2
 # configures a minimal stage-1 clang first, then the llvm it ships.
 # ---------------------------------------------------------------------------
@@ -1226,27 +794,13 @@ def test_bootstrapped_recipe_filters_targets_of_the_shipped_build(tmp_path):
     p = tmp_path / "PKGBUILD.sysforge"
     p.write_text(_BOOTSTRAPPED)
     assert patch_llvm_targets(p, ["X86", "NVPTX"]) is True
-    assert patch_llvm_dir(p, _STAGED_LLVM_DIR) is True
     validate_patched_pkgbuild(orig, p)  # must not raise
     calls = _cmake_calls(p.read_text())
     assert "-DLLVM_TARGETS_TO_BUILD=Native" in calls["build-stage1"][0]
-    assert "-DLLVM_DIR" not in calls["build-stage1"][0]
     assert "-DLLVM_TARGETS_TO_BUILD=X86;NVPTX" in calls["build"][0]
-    assert f"-DLLVM_DIR={_STAGED_LLVM_DIR}" in calls["build"][0]
     once = p.read_text()
     assert patch_llvm_targets(p, ["X86", "NVPTX"]) is False
-    assert patch_llvm_dir(p, _STAGED_LLVM_DIR) is False
     assert p.read_text() == once
-
-
-def test_bootstrapped_recipe_takes_the_profile_in_the_shipped_build(tmp_path):
-    from sysforge.primitives.pkgbuild_patcher import patch_llvm_pgo
-    p = tmp_path / "PKGBUILD.sysforge"
-    p.write_text(_BOOTSTRAPPED)
-    assert patch_llvm_pgo(p, "use", "/store/clang.profdata") is True
-    calls = _cmake_calls(p.read_text())
-    assert "PROFDATA" not in calls["build-stage1"][0]
-    assert "-DLLVM_PROFDATA_FILE=/store/clang.profdata" in calls["build"][0]
 
 
 def test_validate_accepts_variables_before_cmake(tmp_path):
@@ -1260,20 +814,7 @@ def test_validate_still_rejects_an_arg_after_variables_without_cmake(tmp_path):
     orig = tmp_path / "PKGBUILD"
     orig.write_text("pkgname=llvm\nbuild() {\n  cmake ..\n}\n")
     p = tmp_path / "PKGBUILD.sysforge"
-    p.write_text('pkgname=llvm\nbuild() {\n  CFLAGS="-O2 -g" ninja -DLLVM_DIR="/x"\n}\n')
+    p.write_text('pkgname=llvm\nbuild() {\n'
+                 '  CFLAGS="-O2 -g" ninja -DLLVM_TARGETS_TO_BUILD="X86"\n}\n')
     with pytest.raises(PkgbuildPatchError, match="not attached to a cmake"):
         validate_patched_pkgbuild(orig, p)
-
-
-@pytest.mark.parametrize(("text", "expected"), [
-    (_BOOTSTRAPPED, True),
-    (_PKGBUILD_NO_TARGETS, False),
-    ('build() {\n  cmake -S llvm -B build "${a[@]}"\n'
-     '  cmake -S llvm -B build "${a[@]}" -DX=1\n  cmake -S runtimes -B dev\n}\n', False),
-    (_PKGBUILD_NO_CMAKE, False),
-])
-def test_llvm_recipe_bootstraps(tmp_path, text, expected):
-    from sysforge.primitives.pkgbuild_patcher import llvm_recipe_bootstraps
-    p = tmp_path / "PKGBUILD"
-    p.write_text(text)
-    assert llvm_recipe_bootstraps(p) is expected

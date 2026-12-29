@@ -235,65 +235,22 @@ class RunToolchainVerb(_RunVerbBase):
                  "Example: -m '-f' to force rebuild of already-built packages. "
                  "Unlike build/update, -m is required here: bare makepkg flags "
                  "are not forwarded implicitly on run subcommands. "
-                 "Install flags (-i/--install) are ignored; the toolchain controls "
-                 "which passes install to the system.")
+                 "Install flags (-i/--install) are ignored; the stage installs "
+                 "the suite itself, as one set.")
         _add_build_run_flags(p, what="log files")
         p.add_argument("--state-dir", metavar="DIR", dest="state_dir",
             help="Override state directory.")
-        p.add_argument("--rebuild-profdata", action="store_true", dest="rebuild_profdata",
-            help="Deprecated, removed in 5.0.0. "
-                 "Force a full 4-pass PGO build even if compatible profdata already exists.")
-        p.add_argument("--reuse-built", action=argparse.BooleanOptionalAction,
-            default=None, dest="reuse_built",
-            help="Deprecated, removed in 5.0.0. "
-                 "Skip rebuilding a final-pass (Pass 4) PGO package whose inputs "
-                 "are unchanged (PKGBUILD, source commit, profdata, flags, "
-                 "compiler, dep versions) and whose built artifact is still on "
-                 "disk, e.g. to rerun after a late-package failure without "
-                 "rebuilding llvm. Default: toolchain.toml reuse_unchanged. "
-                 "--no-reuse-built rebuilds everything this run even when "
-                 "reuse_unchanged = true.")
-        p.add_argument("--bolt", action=argparse.BooleanOptionalAction,
-            default=None, dest="bolt",
-            help="Deprecated, removed in 5.0.0. "
-                 "BOLT libclang-cpp in this run's PGO build (or, with --no-bolt, "
-                 "do not). Overrides toolchain.toml [bolt] enabled; the other "
-                 "[bolt] keys apply. A changed setting rebuilds Pass 4 even with "
-                 "reuse_unchanged.")
-        p.add_argument("--docs", action=argparse.BooleanOptionalAction,
-            default=None, dest="build_docs",
-            help="Deprecated, removed in 5.0.0. "
-                 "Build the man pages in the PGO build's final pass (or, with "
-                 "--no-docs, do not). Overrides toolchain.toml build_docs.")
         p.add_argument("--bench", action=argparse.BooleanOptionalAction,
             default=None, dest="bench_after_build",
             help="Run `sysforge bench toolchain` once a from-source build is "
                  "installed and verified (or, with --no-bench, do not). Overrides "
                  "toolchain.toml [bench] after_build.")
-        p.add_argument("--bolt-only", action="store_true", dest="bolt_only",
-            help="Deprecated, removed in 5.0.0. "
-                 "Build nothing: BOLT the llvm build tree the last run left, "
-                 "repackage llvm, then audit, install and verify as usual. "
-                 "Refuses unless that tree is the last Pass-4a build of the "
-                 "PKGBUILD's version and repackaging it would rebuild nothing: true "
-                 "after a full 4-pass run with [bolt] enabled or --bolt, not after "
-                 "one that reused the profile (use --no-reuse-built --bolt then). "
-                 "The other [bolt] keys apply. Implies --no-update.")
-        p.add_argument("--install-only", action="store_true", dest="install_only",
-            help="Deprecated, removed in 5.0.0. "
-                 "Build nothing: install the packages the last run built (e.g. "
-                 "after an install step failed or its sudo prompt timed out), "
-                 "with the usual audit, snapshot and verify. Refuses unless the "
-                 "last llvm build is the PGO build of the PKGBUILD's version and "
-                 "every package is in PKGDEST. Implies --no-update.")
         p.add_argument("--yes", action="store_true", dest="yes",
-            help="Answer yes to the PGO confirmation prompts (profdata reuse, staging/pgo_store "
-                 "purge, 4-pass start, suspicious profdata size). Required for non-interactive "
-                 "PGO runs; without it, a non-TTY invocation aborts the PGO sub-flow because PGO "
-                 "is fragile and silent mis-optimisation is the failure mode.")
+            help="Answer yes to the confirmation before a from-source build. "
+                 "Without a terminal the question is not asked.")
         p.add_argument("--allow-dirty-llvm", action="store_true", dest="allow_dirty_llvm",
             help="Bypass the LLVM safety pre-flight refusal on dirty or diverged "
-                 "trees. PGO profdata version mismatches cannot be bypassed. "
+                 "trees. "
                  "Note: this only suppresses the refusal and does not modify the "
                  "tree. Use --cleansrc-force to actually overwrite the local "
                  "trees with upstream.")
@@ -308,7 +265,7 @@ class RunToolchainVerb(_RunVerbBase):
         p.add_argument("--allow-low-build-space", action="store_true",
             dest="allow_low_build_space",
             help="Override the pre-build Gate-1 abort when a filesystem hosting the "
-                 "staging dirs / pgo_store / build output lacks min_build_free_gb "
+                 "build trees or built packages lacks min_build_free_gb "
                  "free (default 40 GiB). Dangerous: the multi-hour LLVM build may "
                  "fail partway with no space left.")
         p.add_argument("--rebuild-soname-consumers",
@@ -328,42 +285,6 @@ class RunToolchainVerb(_RunVerbBase):
         p.set_defaults(verb_cls=cls)
         return p
 
-    # Flags that ask for a build, which --bolt-only (3.5.0-F7) and
-    # --install-only (3.5.0-F8) do not run.
-    _NO_BUILD_CONFLICTS = (
-        ("rebuild_profdata", "--rebuild-profdata"),
-        ("reuse_built", "--reuse-built"),
-        ("cleansrc", "--cleansrc"),
-        ("cleansrc_force", "--cleansrc-force"),
-    )
-
-    def pre_check(self, args) -> PreCheckResult:
-        pre = super().pre_check(args)
-        if pre.blocker is not None:
-            return pre
-        for dest, mode, extra in (
-            ("bolt_only", "--bolt-only", ()),
-            ("install_only", "--install-only", (("bolt_only", "--bolt-only"),)),
-        ):
-            if not getattr(args, dest, False):
-                continue
-            clash = [flag for d, flag in (*self._NO_BUILD_CONFLICTS, *extra)
-                     if getattr(args, d, False)]
-            # Tristate flags that ask for a build clash in either spelling,
-            # except --bolt, which --bolt-only already implies (4.0.1-F2).
-            for d, word in (("build_docs", "docs"), ("bolt", "bolt")):
-                value = getattr(args, d, None)
-                if value is None or (dest == "bolt_only" and d == "bolt" and value):
-                    continue
-                clash.append(f"--{'' if value else 'no-'}{word}")
-            if clash:
-                return PreCheckResult(
-                    blocker=(f"{mode} builds nothing, so it cannot be combined "
-                             f"with {', '.join(clash)}"),
-                    exit_code=2,
-                )
-        return pre
-
     def execute(self, args, pre: PreCheckResult) -> ExecResult:
         from sysforge.pipeline.runner import run_stage_standalone
         from sysforge.pipeline.stages.base import RunOptions
@@ -372,25 +293,16 @@ class RunToolchainVerb(_RunVerbBase):
         options = RunOptions(
             **resolve_build_run_flags(args, config),
             dry_run=args.dry_run,
-            # --bolt-only / --install-only: a sync could re-pin the PKGBUILD off
-            # the version the last run built.
-            no_update=(args.no_update or getattr(args, "bolt_only", False)
-                       or getattr(args, "install_only", False)),
+            no_update=args.no_update,
             cleansrc=getattr(args, "cleansrc", False),
             cleansrc_force=getattr(args, "cleansrc_force", False),
             state_dir=Path(args.state_dir) if args.state_dir else None,
             makepkg_flags=expand_makepkg_flags(args.makepkg) if args.makepkg else [],
-            rebuild_profdata=args.rebuild_profdata,
             yes=args.yes,
             allow_dirty_llvm=args.allow_dirty_llvm,
             allow_version_skew=getattr(args, "allow_version_skew", False),
             allow_low_build_space=getattr(args, "allow_low_build_space", False),
             rebuild_soname_consumers=getattr(args, "rebuild_soname_consumers", None),
-            reuse_built=getattr(args, "reuse_built", None),
-            bolt_only=getattr(args, "bolt_only", False),
-            install_only=getattr(args, "install_only", False),
-            bolt=getattr(args, "bolt", None),
-            build_docs=getattr(args, "build_docs", None),
             bench_after_build=getattr(args, "bench_after_build", None),
         )
         run_stage_standalone(ToolchainStage(), config, options)

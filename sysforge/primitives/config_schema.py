@@ -16,8 +16,9 @@ the one home for:
   the sections whose keys the user names (``OPEN_SECTIONS``: profiles, rules,
   packages, ...), and, for every other section, the keys the shipped default
   documents, active or as a commented example;
-* what was retired: ``RETIRED_KEYS`` (renamed or dropped keys) and
-  ``RETIRED_VALUES`` (values that are now refused or ignored);
+* what was retired: ``RETIRED_KEYS`` (renamed or dropped keys),
+  ``RETIRED_SECTIONS`` (dropped tables) and ``RETIRED_VALUES`` (values that are
+  now refused or ignored);
 * the shipped defaults themselves (``shipped_text``), read from the checkout or
   from the copy packaged in the wheel;
 * ``inspect`` (what `config check` and `doctor system --config` report) and the
@@ -29,7 +30,8 @@ unparsable is refused.
 
 Public API:
     CONFIG_FILES, KNOWN_SECTIONS, KNOWN_TOP_KEYS, OPEN_SECTIONS
-    RETIRED_KEYS, RETIRED_VALUES
+    RETIRED_KEYS, RETIRED_SECTIONS, RETIRED_VALUES
+    retired_keys_in(name, data) -> tuple[str, ...]
     Issue
     shipped_text(name) -> str | None
     inspect(config_dir) -> list[Issue]
@@ -65,7 +67,7 @@ KNOWN_SECTIONS: dict[str, set[str]] = {
                        "package_compiler_overrides"},
     "packages.toml":  {"build", "package", "group"},
     "kernel.toml":    {"kconfig", "fdo"},
-    "toolchain.toml": {"packages", "llvm", "bolt", "bench"},
+    "toolchain.toml": {"packages", "llvm", "bench"},
     "bootstrap.toml": {"partition", "system", "mirror", "desktop", "makepkg"},
 }
 
@@ -76,9 +78,7 @@ KNOWN_TOP_KEYS: dict[str, set[str]] = {
     "packages.toml":  set(),
     # Kept in lockstep with what KernelStage actually reads via
     # kernel_cfg.get(...) — enforced by tests/test_check_shipped.py's
-    # test_kernel_allowlist_matches_stage_reads. The kernel stage does NO
-    # PGO, so the toolchain's pgo/skip_build/pgo_staging/pgo_store keys are
-    # deliberately absent here.
+    # test_kernel_allowlist_matches_stage_reads.
     "kernel.toml":    {"enabled", "compiler", "pkgname", "upstream_pkgname",
                        "srcdir", "boot_entries", "boot_entries_prefix",
                        "bootloader", "review_config", "pkgbuild_src_dir",
@@ -87,13 +87,10 @@ KNOWN_TOP_KEYS: dict[str, set[str]] = {
                        "capture_lsmod_snapshot", "device_kconfig",
                        "kconfig_merge", "build_headers", "build_docs",
                        "kconfig_targets", "keep_hotplug_drivers", "hardening"},
-    "toolchain.toml": {"enabled", "compiler", "pgo", "skip_build",
-                       "drift_detect",
-                       "pgo_staging", "pgo_staging1", "pgo_staging3",
-                       "pgo_store", "min_build_free_gb", "require_multilib",
-                       "rebuild_soname_consumers", "reuse_unchanged",
-                       "reuse_dep_match", "build_docs",
-                       # read by makepkg_pgo.resolve_profile_store_root; the
+    "toolchain.toml": {"enabled", "compiler", "skip_build", "drift_detect",
+                       "min_build_free_gb", "require_multilib",
+                       "rebuild_soname_consumers",
+                       # read by profile_store.resolve_profile_store_root; the
                        # list predates it (3.5.0-F18 found it missing)
                        "profile_store"},
     "bootstrap.toml": {"target"},
@@ -139,13 +136,26 @@ RETIRED_KEYS: tuple[RetiredKey, ...] = (
                "enable_build_from_source", "2.6.1-F5"),
     RetiredKey("kernel.toml", "", "interactive", "review_config", "3.5.0-F22",
                still_read=True),
+    # The PGO and BOLT toolchain build (4.0.1-F8). pgo_store still says where
+    # `state profiles` finds what that build left.
+    *(RetiredKey("toolchain.toml", "", key, None, "4.0.1-F8", still_read=key == "pgo_store")
+      for key in ("pgo", "pgo_staging", "pgo_staging1", "pgo_staging3", "pgo_store",
+                  "reuse_unchanged", "reuse_dep_match", "build_docs")),
+    RetiredKey("toolchain.toml", "packages", "training_corpus", None, "4.0.1-F8"),
 )
+
+# Whole tables that are gone: (file, table) -> the change that retired it.
+RETIRED_SECTIONS: dict[tuple[str, str], str] = {
+    ("toolchain.toml", "bolt"): "4.0.1-F8",
+}
 
 RETIRED_VALUES: tuple[RetiredValue, ...] = (
     RetiredValue("packages.toml", "build", "repo_mode", "profiled",
                  "build_from_source", "2.6.1-F5"),
     RetiredValue("profiles.toml", "profiles.*", "build_mode", "patched_pkgbuild",
                  "source_built", "3.5.0-F16"),
+    RetiredValue("profiles.toml", "profiles.*", "build_mode", "pgo_llvm_toolchain",
+                 "source_built", "4.0.1-F8"),
 )
 
 
@@ -153,7 +163,8 @@ RETIRED_VALUES: tuple[RetiredValue, ...] = (
 class Issue:
     file: str
     line: int             # 1-based
-    # parse_error | retired_key | retired_value | unknown_key | unknown_section
+    # parse_error | retired_key | retired_section | retired_value | unknown_key |
+    # unknown_section
     kind: str
     where: str            # "[git] pull_timeout", "[nosuch]", "extends_systm"
     message: str
@@ -324,6 +335,21 @@ def _retired_key(name: str, table: str, key: str) -> RetiredKey | None:
                  and fnmatch.fnmatchcase(table, r.section)), None)
 
 
+def retired_keys_in(name: str, data: dict) -> tuple[str, ...]:
+    """The retired settings parsed config ``data`` still has that do nothing
+    now, as a user would write them (``pgo``, ``[bolt]``)."""
+    found = []
+    for table, keys in (("", data), *((k, v) for k, v in data.items() if isinstance(v, dict))):
+        if (name, table) in RETIRED_SECTIONS:
+            found.append(_where(table))
+            continue
+        for key in keys:
+            row = _retired_key(name, table, key)
+            if row is not None and not row.still_read:
+                found.append(_where(table, key))
+    return tuple(found)
+
+
 def _retired_value(name: str, table: str, key: str, value) -> RetiredValue | None:
     return next((r for r in RETIRED_VALUES if r.file == name and r.key == key
                  and value == r.old and fnmatch.fnmatchcase(table, r.section)), None)
@@ -350,7 +376,10 @@ def inspect_text(name: str, text: str) -> list[Issue]:
     issues: list[Issue] = []
     for h in headers:
         top = h.table.split(".")[0]
-        if top not in known_sections:
+        if gone := RETIRED_SECTIONS.get((name, top)):
+            issues.append(Issue(name, h.line + 1, "retired_section", _where(h.table),
+                                f"retired in {gone}, no longer read"))
+        elif top not in known_sections:
             issues.append(Issue(name, h.line + 1, "unknown_section", _where(h.table),
                                 f"{name} has no [{top}] section"))
     for e in entries:
@@ -418,7 +447,8 @@ def _rejoin(lines: list[str], original: str) -> str:
 
 def clean_text(name: str, text: str, *, unknown: bool) -> tuple[str, list[tuple[Issue, str]]]:
     """``text`` with retired keys renamed (or dropped when the replacement is
-    already set) and retired values rewritten; with ``unknown``, unknown keys
+    already set or there is none), retired tables dropped and retired values
+    rewritten; with ``unknown``, unknown keys
     and sections removed too. Returns (new text, [(issue, what was done)])."""
     issues = inspect_text(name, text)
     if any(i.kind == "parse_error" for i in issues):
@@ -444,6 +474,13 @@ def clean_text(name: str, text: str, *, unknown: bool) -> tuple[str, list[tuple[
                 fixed.append((issue, f"removed; {rk.replacement} is already set in this "
                                      "table and keeps its value" if rk.replacement
                               else "removed"))
+        elif issue.kind == "retired_section":
+            # Up to its last key only: the comments after that introduce the
+            # next table.
+            h = next(h for h in headers if h.line + 1 == issue.line)
+            last = max((x.end for x in entries if x.table_id == h.table_id), default=h.line)
+            edits.append((h.line, last, []))
+            fixed.append((issue, "removed with everything in it"))
         elif issue.kind == "retired_value" and e:
             rv = _retired_value(name, e.table, e.key, _value(e.raw_value))
             assert rv is not None  # noqa: S101

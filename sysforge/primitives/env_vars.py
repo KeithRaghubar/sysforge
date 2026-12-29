@@ -53,12 +53,9 @@ ENV_VARS: tuple[EnvVar, ...] = (
     EnvVar("SYSFORGE_ASCII", "user",
            "Any non-empty value prints ASCII in place of decorative glyphs "
            "(arrows, bullets, progress fills), for terminals and fonts without them."),
-    EnvVar("SYSFORGE_PGO_STORE", "user",
-           "Directory for the toolchain's PGO profiles, used when toolchain.toml "
-           "sets no pgo_store."),
     EnvVar("SYSFORGE_PROFILE_STORE", "user",
-           "Root directory of every other profile store (pgo/<pkgbase>, autofdo, "
-           "propeller, bolt), used when toolchain.toml sets no profile_store."),
+           "Root directory of the profile stores (pgo/<pkgbase>, autofdo, "
+           "propeller), used when toolchain.toml sets no profile_store."),
     EnvVar("PAGER", "user",
            "Pager for *sysforge log*, *state* listings, and PKGBUILD review diffs "
            "in *build*/*update* (falls back to less -RF, then more)."),

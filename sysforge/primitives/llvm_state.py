@@ -69,7 +69,6 @@ class LlvmPackageState:
     installed_ver: str | None
     pkgbuild_ver: str | None
     build_mode: str | None
-    pgo_profdata_mismatch: bool
     # pkgbase this package is a split member of (e.g. llvm-libs → "llvm"), or
     # None when it has its own source tree. A split member ships no PKGBUILD dir
     # of its own, so its source-state columns are meaningless; the renderer
@@ -83,7 +82,6 @@ class LlvmPreflightReport:
     blockers: tuple[str, ...]
     has_dirty: bool
     has_diverged: bool
-    has_pgo_profdata_mismatch: bool
 
 
 # ---------------------------------------------------------------------------
@@ -308,11 +306,9 @@ def collect_llvm_state(
         return LlvmPreflightReport(
             states=(), blockers=(),
             has_dirty=False, has_diverged=False,
-            has_pgo_profdata_mismatch=False,
         )
 
     # Lazy imports — keep llvm_state cheap to import.
-    from sysforge.primitives.makepkg_pgo import _resolve_pgo_state
     from sysforge.primitives.pacman import (
         get_foreign_packages,
         get_installed_version,
@@ -334,7 +330,6 @@ def collect_llvm_state(
     blockers: list[str] = []
     has_dirty = False
     has_diverged = False
-    has_pgo_mismatch = False
 
     # Map split members → their pkgbase (e.g. llvm-libs → "llvm"). A member with
     # no PKGBUILD dir of its own is covered by whichever in-scope base lists it in
@@ -375,7 +370,6 @@ def collect_llvm_state(
         upstream_short: str | None = None
         pkgbuild_ver: str | None = None
         build_mode: str | None = None
-        pgo_mismatch = False
 
         if pkgbuild_dir is not None and pkgbuild_dir.exists():
             is_dirty, dirty_reason = _dirty_reason(pkgbuild_dir)
@@ -428,12 +422,6 @@ def collect_llvm_state(
                 except (OSError, KeyError, ValueError) as e:
                     _log.warn(f"{name}: PKGBUILD parse failed: {e}")
 
-                if build_mode == "pgo_llvm_toolchain":
-                    state, _ = _resolve_pgo_state(pkgbuild_path)
-                    pgo_mismatch = (state == "mismatch")
-                    if pgo_mismatch:
-                        has_pgo_mismatch = True
-
         if name in foreign:
             install_origin = "foreign"
             installed_ver = foreign[name]
@@ -456,7 +444,6 @@ def collect_llvm_state(
             installed_ver=installed_ver,
             pkgbuild_ver=pkgbuild_ver,
             build_mode=build_mode,
-            pgo_profdata_mismatch=pgo_mismatch,
             split_of=split_of,
         ))
 
@@ -470,17 +457,12 @@ def collect_llvm_state(
                 f"{s.pkgbase}: diverged from upstream "
                 f"(HEAD {s.head_short} vs upstream {s.upstream_short})"
             )
-        if s.pgo_profdata_mismatch:
-            blockers.append(
-                f"{s.pkgbase}: PGO profdata version mismatch"
-            )
 
     return LlvmPreflightReport(
         states=tuple(states),
         blockers=tuple(blockers),
         has_dirty=has_dirty,
         has_diverged=has_diverged,
-        has_pgo_profdata_mismatch=has_pgo_mismatch,
     )
 
 
@@ -512,17 +494,17 @@ def _load_toolchain_cfg() -> dict | None:
         return None
 
 
-def _toolchain_built_packages() -> set[str]:
-    """Pkgbases the toolchain stage built and installed, per build_state.
+def _toolchain_entries() -> dict[str, dict]:
+    """The build_state entries of packages the toolchain stage built, by name.
 
     The toolchain stage replaces LLVM **in place with stock pkgnames** (it is
     the system compiler — no ``-sysforge`` suffix), so pacman classifies the
     result as a repo package (``install_origin == "repo"``) exactly like a stock
     install. The only authoritative "sysforge built this toolchain" signal is the
-    sticky ``owner_stage == "toolchain"`` marker the install-bearing pass stamps
+    sticky ``owner_stage == "toolchain"`` marker the build stamps
     into ``build_state.toml`` (never auto-demoted — see
     ``BuildState.reconcile_external_installs``). Read-only; never throws (a
-    missing/unreadable state dir → empty set, so the caller falls back to
+    missing/unreadable state dir → nothing, so the caller falls back to
     treating the install as stock).
     """
     try:
@@ -532,7 +514,7 @@ def _toolchain_built_packages() -> set[str]:
         resolved_dir, _ = resolve_state_dir(None)
         bs = BuildState(resolved_dir)
         return {
-            name
+            name: entry
             for name, entry in bs.all_packages().items()
             # Typed dict, but build_state.toml is hand-editable: a scalar entry
             # must skip itself, not empty the whole set via the except below.
@@ -541,13 +523,19 @@ def _toolchain_built_packages() -> set[str]:
         }
     except Exception as e:  # noqa: BLE001 — advisory; absent state is fine
         _log.debug(f"toolchain build_state read skipped: {e}")
-        return set()
+        return {}
+
+
+def _is_removed_pgo_build(entry: dict) -> bool:
+    """Whether an entry records the PGO or BOLT build 5.0.0 removed (4.0.1-F8)."""
+    return (str(entry.get("toolchain_variant") or "").startswith("pgo_llvm")
+            or entry.get("build_mode") in ("bolt_llvm", "pgo_llvm_toolchain"))
 
 
 def _packages_repo_mode_is_pacman() -> bool:
     """True when packages.toml ``[build] repo_mode`` resolves to ``pacman``.
 
-    With ``pgo = false`` the toolchain stage honors this by installing the stock
+    The toolchain stage honors this by installing the stock
     LLVM suite from the repos (``install_repo_pkgs``) instead of building — so a
     stock install is the *intended* outcome, not a provenance mismatch. Read
     through the single ``config.resolve_repo_mode`` chokepoint; never throws.
@@ -574,48 +562,51 @@ def detect_toolchain_config_mismatch(
     *,
     toolchain_cfg: dict | None = None,
 ) -> tuple[ToolchainMismatchFinding, ...]:
-    """Report when ``toolchain.toml`` asks for a custom LLVM toolchain but the
-    installed LLVM doesn't match the configuration.
+    """Report when the installed LLVM doesn't match ``toolchain.toml``.
 
     This is **provenance reporting**, built strictly on :func:`collect_llvm_state`
     (the sanctioned LLVM-inspection entry point) — it is *not* a toolchain
     *health* probe (those live in ``pipeline/stages/toolchain/verify.py::verify_llvm_install``
-    and ``toolchain_preflight.py::_probe_cc``; don't add a third). Two classes,
-    both gated on ``enabled = true`` + ``compiler = "llvm"`` in toolchain.toml:
+    and ``toolchain_preflight.py::_probe_cc``; don't add a third). Two classes:
 
-      * **stock-repo install** — a custom toolchain build (PGO or single-pass)
-        is never published to a pacman sync DB, so an ``install_origin == "repo"``
-        LLVM means the configured custom toolchain was never built/installed.
-      * **PGO profdata skew** (PGO only) — :func:`collect_llvm_state` flags the
-        stored profdata as version-incompatible with the target LLVM.
+      * **a build no release makes any more** — LLVM packages recorded by the
+        PGO or BOLT toolchain build, which 5.0.0 removed (4.0.1-F8). Whatever
+        toolchain.toml says: nothing updates them.
+      * **stock-repo install** — ``enabled = true`` + ``compiler = "llvm"`` with
+        packages.toml ``repo_mode = "build_from_source"`` asks for an LLVM built
+        here, and one is never published to a pacman sync DB, so an
+        ``install_origin == "repo"`` LLVM means it was never built/installed.
 
-    Returns an empty tuple when toolchain.toml isn't configured for a custom LLVM
-    build, or when the install is consistent with the configuration.
+    Returns an empty tuple when the install is consistent with the configuration.
 
     ``toolchain_cfg`` may be injected (tests); otherwise toolchain.toml is read.
     """
-    cfg = toolchain_cfg if toolchain_cfg is not None else _load_toolchain_cfg()
-    if not cfg:
-        return ()
+    cfg = (toolchain_cfg if toolchain_cfg is not None else _load_toolchain_cfg()) or {}
     # compiler defaults to "gcc" when unset (register-only — owns no LLVM).
-    if cfg.get("enabled") is not True or (cfg.get("compiler") or "gcc") != "llvm":
-        return ()
-    # skip_build = true means "register the installed clang as-is, don't build"
-    # (pipeline/stages/toolchain.py). Stock-vs-custom is then a deliberate choice,
-    # not a provenance mismatch — and the "run sysforge run toolchain" remediation
-    # would be wrong (skip_build doesn't build). Suppress like the gcc path.
-    if cfg.get("skip_build", False):
-        return ()
-    pgo = bool(cfg.get("pgo", True))  # PGO defaults on for the llvm path
+    # skip_build = true registers the installed clang as it is, so running the
+    # stage would change nothing: neither remediation below may name it then.
+    stage_runs = (cfg.get("enabled") is True and (cfg.get("compiler") or "gcc") == "llvm"
+                  and not cfg.get("skip_build", False))
 
-    # pgo off (or unset: the stage then installs stock when it cannot train a
-    # profile, 4.0.1-F7) + packages.toml repo_mode=pacman: the stage installs the stock
-    # LLVM suite from the repos on purpose (no build), so a stock install is the
-    # chosen path, not a mismatch. (PGO always builds from source regardless of
-    # repo_mode, so this only applies when pgo is off.) Nothing else can fire
-    # here — the profdata-skew arm is pgo-only — so return early.
-    if not cfg.get("pgo") and _packages_repo_mode_is_pacman():
-        return ()
+    findings: list[ToolchainMismatchFinding] = []
+    built = _toolchain_entries()
+    old = sorted(n for n, e in built.items() if _is_removed_pgo_build(e))
+    if old:
+        findings.append(ToolchainMismatchFinding(
+            check_id="toolchain_removed_build",
+            severity="warning",
+            message=(
+                f"{', '.join(old)}: built by the PGO toolchain build, which "
+                "sysforge 5.0.0 removed. They still work, but nothing updates them."
+            ),
+            remediation=("sysforge run toolchain" if stage_runs
+                         else f"sysforge revert-to-stock {' '.join(old)}"),
+        ))
+
+    # repo_mode=pacman: the stage installs the stock suite from the repos on
+    # purpose, so a stock install is the chosen path, not a mismatch.
+    if not stage_runs or _packages_repo_mode_is_pacman():
+        return tuple(findings)
 
     # Lazy import: the lockstep suite is the single source of truth for which
     # LLVM packages move together (CLAUDE.md). Imported here to avoid an
@@ -628,46 +619,32 @@ def detect_toolchain_config_mismatch(
         report = collect_llvm_state(list(LLVM_LOCKSTEP_SUITE), config)
     except Exception as e:  # noqa: BLE001 — advisory; never fatal
         _log.debug(f"toolchain mismatch check skipped: {e}")
-        return ()
-    findings: list[ToolchainMismatchFinding] = []
+        return tuple(findings)
 
-    # A custom/PGO build installs stock-named packages in place, so pacman reads
-    # them as repo (install_origin == "repo") — indistinguishable from a genuine
+    # The stage installs stock-named packages in place, so pacman reads them as
+    # repo (install_origin == "repo") — indistinguishable from a genuine
     # stock install by pacman alone. Subtract anything build_state records as a
     # toolchain-owned build: that is sysforge's authoritative "we built it"
     # signal, so it is NOT a stock install (B5). When build_state is empty (the
-    # stage was never run) the set is empty and a real stock install still fires.
-    built = _toolchain_built_packages()
+    # stage was never run) nothing is subtracted and a real stock install fires.
     stock = sorted(
         s.pkgbase
         for s in report.states
         if s.install_origin == "repo" and s.pkgbase not in built
     )
     if stock:
-        kind = "PGO LLVM" if pgo else "custom LLVM"
         findings.append(ToolchainMismatchFinding(
             check_id="toolchain_stock_install",
             severity="error",
             message=(
-                f"toolchain.toml requests a {kind} toolchain, but stock repo LLVM "
-                f"is installed ({', '.join(stock)}). Builds use the stock "
-                "compiler, not the configured custom toolchain."
+                "toolchain.toml and packages.toml ask for an LLVM built from "
+                f"source, but stock repo LLVM is installed ({', '.join(stock)}). "
+                "Builds use the stock compiler."
             ),
             remediation=(
-                "run `sysforge run toolchain` to build/install the custom "
-                "toolchain, or set `pgo = false` in toolchain.toml to use stock LLVM"
+                "run `sysforge run toolchain` to build and install it, or set "
+                '`repo_mode = "pacman"` in packages.toml to use stock LLVM'
             ),
-        ))
-    if pgo and report.has_pgo_profdata_mismatch:
-        findings.append(ToolchainMismatchFinding(
-            check_id="toolchain_pgo_profdata_skew",
-            severity="error",
-            message=(
-                "PGO profdata version does not match the target LLVM: a rebuild "
-                "would not reuse the stored profile."
-            ),
-            remediation=("set `pgo = false` in toolchain.toml and run `sysforge run "
-                         "toolchain`: the PGO toolchain build is deprecated"),
         ))
     return tuple(findings)
 
@@ -694,16 +671,15 @@ def is_actionable_state(s: LlvmPackageState) -> bool:
     """True when an LLVM pre-flight row carries information worth surfacing.
 
     The pre-flight only guards *source builds*: it exists to warn that a tree
-    sysforge is about to build is dirty, diverged, or carries stale PGO
-    profdata. A repo-origin package installed from the binary repo with no
-    source build_mode has every source-state column empty/``unknown`` — its
-    row is pure noise (1.2.0-Q8). A row is actionable when it has an active
-    concern (dirty / diverged / profdata-mismatch), was built locally
-    (``install_origin == "foreign"``), or sysforge intends to build it from
+    sysforge is about to build is dirty or diverged. A repo-origin package
+    installed from the binary repo with no source build_mode has every
+    source-state column empty/``unknown`` — its row is pure noise (1.2.0-Q8). A
+    row is actionable when it has an active concern (dirty / diverged), was
+    built locally (``install_origin == "foreign"``), or sysforge intends to build it from
     source (any non-``pacman`` build_mode). Display-only: the strict
     blocker path (:func:`evaluate_strict`) still sees every state.
     """
-    if s.is_dirty or s.divergence == "diverged" or s.pgo_profdata_mismatch:
+    if s.is_dirty or s.divergence == "diverged":
         return True
     if s.install_origin == "foreign":
         return True
@@ -809,9 +785,7 @@ def evaluate_strict(
 
     Used by ``run toolchain`` to refuse-by-default when the LLVM tree is
     unsafe. ``allow_dirty=True`` suppresses dirty + diverged blockers (set
-    by ``--allow-dirty-llvm``); the PGO profdata-mismatch blocker is not
-    suppressible — building against a stale profdata silently corrupts the
-    output.
+    by ``--allow-dirty-llvm``).
     """
     blockers: list[str] = []
     for s in report.states:
@@ -825,8 +799,4 @@ def evaluate_strict(
                     f"{s.pkgbase}: diverged from upstream "
                     f"(HEAD {s.head_short} vs upstream {s.upstream_short})"
                 )
-        if s.pgo_profdata_mismatch:
-            blockers.append(
-                f"{s.pkgbase}: PGO profdata version mismatch"
-            )
     return blockers

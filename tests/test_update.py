@@ -2220,7 +2220,7 @@ def test_result_summary_carries_version_pairs():
     summary = _build_result_summary(
         results=results,
         built_pkgs=["mesa"], failed_pkgs=[], pacman_upgrade_pkgs=[],
-        installed_deps=[], pgo_skipped_pkgs=[], cleansrc_failures=[],
+        installed_deps=[], cleansrc_failures=[],
         install_only=False, pacman_upgrade_failed=False, skipped=0,
         stage_owned_updates=[],
     )
@@ -3153,7 +3153,7 @@ def test_result_summary_carries_via_labels():
     summary = _build_result_summary(
         results=[r],
         built_pkgs=[r.pkgbase], failed_pkgs=[], pacman_upgrade_pkgs=[],
-        installed_deps=[], pgo_skipped_pkgs=[], cleansrc_failures=[],
+        installed_deps=[], cleansrc_failures=[],
         install_only=False, pacman_upgrade_failed=False, skipped=0,
         stage_owned_updates=[],
     )

@@ -29,8 +29,13 @@ class TestNormalizeBuildMode:
     def test_kernel_is_unchanged(self):
         assert normalize_build_mode("kernel") == "kernel"
 
+    def test_the_removed_toolchain_pgo_token_names_the_fix(self):
+        """4.0.1-F8: `config clean` rewrites it to source_built."""
+        with pytest.raises(ConfigError, match="(?s)removed in 5.0.0.*config clean"):
+            normalize_build_mode("pgo_llvm_toolchain")
+
     def test_optimization_token_is_unchanged(self):
-        assert normalize_build_mode("pgo_llvm_toolchain") == "pgo_llvm_toolchain"
+        assert normalize_build_mode("pgo") == "pgo"
 
     def test_none_is_passed_through(self):
         assert normalize_build_mode(None) is None
@@ -66,7 +71,7 @@ class TestUsesExtractedProfilePredicate:
         assert build_mode_uses_extracted_profile("kernel") is True
 
     def test_optimization_mode_does_not(self):
-        assert build_mode_uses_extracted_profile("pgo_llvm_toolchain") is False
+        assert build_mode_uses_extracted_profile("pgo") is False
 
     def test_none_does_not(self):
         assert build_mode_uses_extracted_profile(None) is False

@@ -1,13 +1,11 @@
-# A stand-in for the repos' llvm (4.0.1-DEV2), so `run toolchain` takes its PGO
-# and BOLT path in seconds. build() makes a tree with what the BOLT step reads of
-# a real one: a versioned libclang-cpp.so linked with the LDFLAGS it is given, a
-# bin/clang++ that loads it and compiles, llvm-bolt, merge-fdata and BOLT's
-# runtime, and a step ninja always runs.
+# A stand-in for the repos' llvm (4.0.1-DEV2), so `run toolchain` builds a suite
+# from source in seconds. build() configures with cmake, as the real recipe does,
+# so the target filter has an invocation to patch.
 #
 # The stage installs what it builds, and clang has to work afterwards, so each
 # package also carries the installed one's binaries, headers and shared libraries
-# (no /usr/share: the Arch images leave man pages out). The stand-in library's version, 0.1, keeps it beside the real one.
-# The scenario replaces @PKGVER@ and @PKGREL@ with the installed llvm's.
+# (no /usr/share: the Arch images leave man pages out). The scenario replaces
+# @PKGVER@ and @PKGREL@ with the installed llvm's.
 pkgbase=llvm
 pkgname=('llvm' 'clang' 'clang-libs')
 pkgver=@PKGVER@
@@ -15,15 +13,14 @@ pkgrel=@PKGREL@
 pkgdesc="sysforge end-to-end stand-in for llvm"
 arch=('x86_64')
 license=('MIT')
-makedepends=('cmake' 'ninja' 'python' 'llvm' 'clang' 'lld' 'llvm-bolt')
+makedepends=('cmake' 'ninja' 'llvm' 'clang' 'lld')
 options=('!strip' '!debug' '!lto')
-source=('CMakeLists.txt' 'parse.cpp' 'sema.cpp' 'codegen.cpp' 'driver.cpp' 'relax_runtime.py')
-sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
+source=('CMakeLists.txt' 'lib.cpp')
+sha256sums=('SKIP' 'SKIP')
 
 prepare() {
-    mkdir -p "llvm-project-$pkgver.src/clang/lib"
-    cp CMakeLists.txt driver.cpp relax_runtime.py "llvm-project-$pkgver.src/"
-    cp parse.cpp sema.cpp codegen.cpp "llvm-project-$pkgver.src/clang/lib/"
+    mkdir -p "llvm-project-$pkgver.src"
+    cp CMakeLists.txt lib.cpp "llvm-project-$pkgver.src/"
 }
 
 build() {

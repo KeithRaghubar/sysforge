@@ -1236,25 +1236,15 @@ def test_recorded_builddir_unquotes_and_handles_absence():
     assert recorded_builddir(None) is None
 
 
-# --- 3.5.0-B31: bolt_llvm is a source build with a post-link pass ------------
+# --- 3.5.0-B31: a recorded bolt_llvm (removed in 5.0.0) is a source build ----
 
 def test_bolt_llvm_counts_as_a_source_build():
-    from sysforge.primitives import bolt, build_state
+    from sysforge.primitives import build_state
     assert build_state.is_source_build_mode("source_built")
-    assert build_state.is_source_build_mode(bolt.BUILD_MODE)
+    assert build_state.is_source_build_mode("bolt_llvm")
     assert not build_state.is_source_build_mode("pacman")
     assert not build_state.is_source_build_mode("pgo")
     assert not build_state.is_source_build_mode(None)
-
-
-def test_set_build_mode_restamps_an_existing_entry_only(tmp_path):
-    bs = BuildState(tmp_path)
-    _record(bs, pkgname="clang", build_mode="source_built")
-    assert bs.set_build_mode("clang", "bolt_llvm") is True
-    assert bs.set_build_mode("absent", "bolt_llvm") is False
-    bs.save()
-    assert BuildState(tmp_path).get("clang")["build_mode"] == "bolt_llvm"
-    assert BuildState(tmp_path).get("absent") is None
 
 
 def test_save_to_an_unwritable_dir_names_the_file(tmp_path):

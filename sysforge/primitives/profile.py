@@ -199,7 +199,8 @@ def is_mesa_family(name: str | None) -> bool:
 def variant_env_overlay(pkgbase: str, variant: str | None) -> dict[str, str]:
     """Return per-package env vars driven by the active toolchain variant.
 
-    Variants: ``"stock_llvm"`` / ``"pgo_llvm"`` activate overlays;
+    Variants: ``"stock_llvm"`` / ``"pgo_llvm"`` (recorded by the PGO build
+    removed in 5.0.0) activate overlays;
     ``"gcc"`` / ``"system"`` / ``None`` get an empty dict so nothing changes
     for builds where sysforge has no LLVM opinion.
 
@@ -1013,18 +1014,18 @@ def get_build_mode(matched_rules, config) -> str | None:
 #                        | build_state  | coexist-renamed when optimized.
 #   "pacman"             | build_state  | installed from a binary repo (deferred
 #                        |              | -Syu), never source-rebuilt by update.
-#   "pgo_llvm_toolchain" | profile +    | instrumentation PGO of the LLVM
-#                        | build_state  | toolchain — earns -sysforge.
+#   "pgo_llvm_toolchain" | build_state  | read only: an LLVM package the PGO
+#                        |              | toolchain build made, removed in 5.0.0
+#                        |              | (4.0.1-F8). A profile naming it raises.
 #   "pgo" /              | build_state  | the remaining optimization modes, all
 #   "autofdo_kernel" /   | (stamped)    | stamped at build time and members of
 #   "propeller_kernel"   |              | _OPTIMIZED_BUILD_MODES → -sysforge.
 #                        |              | (mesa's own "pgo_mesa" became "pgo" in
 #                        |              | 4.0.0; `state repair` rewrites it.)
-#   "bolt_llvm"          | build_state  | a BOLTed LLVM toolchain member, stamped
-#                        | (restamped)  | after the BOLT repackage, never passed to
-#                        |              | makepkg: keeps its stock name, and
-#                        |              | build_state.is_source_build_mode() is
-#                        |              | true for it (3.5.0-B31).
+#   "bolt_llvm"          | build_state  | read only: a BOLTed LLVM package of the
+#                        |              | same removed build. It keeps its stock
+#                        |              | name, and is_source_build_mode() is true
+#                        |              | for it (3.5.0-B31).
 #
 # The legacy profile token "patched_pkgbuild" was read as "source_built" until
 # 4.0.0 (3.5.0-F16); it now raises at the get_build_mode read chokepoint
@@ -1038,25 +1039,26 @@ def get_build_mode(matched_rules, config) -> str | None:
 # makepkg_wrapper route through it rather than re-spell it inline.
 _EXTRACTED_PROFILE_BUILD_MODES = frozenset({"source_built", "kernel"})
 
-_REMOVED_BUILD_MODE = "patched_pkgbuild"
+# Removed profile-layer tokens -> the release that removed each.
+_REMOVED_BUILD_MODES = {"patched_pkgbuild": "4.0.0", "pgo_llvm_toolchain": "5.0.0"}
 
 
 def normalize_build_mode(build_mode: str | None) -> str | None:
     """The profile-layer ``build_mode`` read chokepoint.
 
-    Returns the token unchanged, except the removed legacy token
-    ``"patched_pkgbuild"``, which raises: falling through as an unknown mode
-    would quietly stop extracting the PKGBUILD's embedded profile.
+    Returns the token unchanged, except a removed one, which raises: falling
+    through as an unknown mode would quietly stop extracting the PKGBUILD's
+    embedded profile.
 
     Raises:
-        ConfigError: for ``"patched_pkgbuild"`` (removed in 4.0.0). A
+        ConfigError: for a token in ``_REMOVED_BUILD_MODES``. A
             ``RuntimeError`` subclass, so the CLI prints an error line, not a
             traceback.
     """
-    if build_mode == _REMOVED_BUILD_MODE:
+    if removed_in := _REMOVED_BUILD_MODES.get(build_mode or ""):
         raise ConfigError(
-            f"profiles.toml: build_mode = {build_mode!r} was removed in 4.0.0. "
-            'Change it to build_mode = "source_built".'
+            f"profiles.toml: build_mode = {build_mode!r} was removed in {removed_in}. "
+            'Change it to build_mode = "source_built" (`sysforge config clean` does).'
         )
     return build_mode
 
@@ -1080,11 +1082,11 @@ def build_mode_uses_extracted_profile(build_mode: str | None) -> bool:
 # merely that LLVM built the package. Plain ``"source_built"``/``"pacman"``/
 # ``"kernel"`` and a non-PGO ``stock_llvm`` build keep their stock package name.
 _OPTIMIZED_BUILD_MODES = frozenset({
-    "pgo_llvm_toolchain",  # instrumentation PGO of the LLVM toolchain (existing)
+    "pgo_llvm_toolchain",  # recorded by the removed LLVM PGO build (4.0.1-F8)
     "pgo",                 # instrumentation PGO of any package (`build --pgo`)
     "autofdo_kernel",      # sample-based FDO of the kernel (Clang AutoFDO)
     "propeller_kernel",    # Propeller basic-block layout of the kernel
-    "bolt_llvm",           # post-link BOLT of the LLVM toolchain
+    "bolt_llvm",           # recorded by the removed LLVM BOLT build (4.0.1-F8)
 })
 
 
@@ -1103,7 +1105,7 @@ def is_optimized_build_mode(build_mode: str | None) -> bool:
 # stock package (parallel install + bootloader fallback) rather than replace it.
 # The kernel is the sole coexist case: a custom kernel installs alongside the
 # repo kernel (version-suffixed /boot files) so a broken optimization build still
-# leaves a known-good kernel to boot. Every other optimization (llvm, mesa) owns
+# leaves a known-good kernel to boot. Every other optimization (mesa) owns
 # the same paths as its stock package and must therefore *conflict*.
 _COEXIST_BUILD_MODES = frozenset({"autofdo_kernel", "propeller_kernel"})
 

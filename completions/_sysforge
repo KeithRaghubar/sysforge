@@ -671,7 +671,7 @@ _sysforge_state_orphans() {
 
 _sysforge_state_profiles() {
   _arguments \
-    '--delete[delete one profile store (METHOD or METHOD/TARGET)]:store:(instr-pgo pgo autofdo propeller bolt)' \
+    '--delete[delete one profile store (METHOD or METHOD/TARGET)]:store:(pgo autofdo propeller instr-pgo bolt)' \
     '--yes[with --delete: delete without the y/N prompt]' \
     '--no-pager[do not pipe output through $PAGER]' \
     '--state-dir[override state directory]:dir:_directories'
@@ -814,18 +814,9 @@ _sysforge_run_toolchain() {
     '(--no-abi-check)--abi-check[post-build ABI check on built shared libraries]' \
     '(--abi-check)--no-abi-check[no ABI check, despite the config]' \
     '--state-dir[override state directory]:directory:_files -/' \
-    '--rebuild-profdata[deprecated\: force a full 4-pass PGO build]' \
-    '(--no-reuse-built)--reuse-built[deprecated\: reuse unchanged Pass-4 packages]' \
-    '(--reuse-built)--no-reuse-built[deprecated\: rebuild every Pass-4 package this run]' \
-    '(--no-bolt)--bolt[deprecated\: BOLT libclang-cpp this run]' \
-    '(--bolt)--no-bolt[deprecated\: no BOLT this run]' \
-    '(--no-docs)--docs[deprecated\: build the man pages in the final pass]' \
-    '(--docs)--no-docs[deprecated\: no man pages this run]' \
     '(--no-bench)--bench[bench the toolchain after a verified build]' \
     '(--bench)--no-bench[no bench this run, despite the config]' \
-    '--bolt-only[deprecated\: BOLT the last build tree and install]' \
-    '--install-only[deprecated\: install the last built PGO toolchain]' \
-    '--yes[bypass PGO confirmation prompts]' \
+    '--yes[answer yes to the build confirmation]' \
     '--allow-dirty-llvm[bypass the dirty-tree pre-flight refusal]' \
     '--allow-version-skew[override the Gate-1 pkgver-skew abort]' \
     '--allow-low-build-space[override the Gate-1 space check]' \

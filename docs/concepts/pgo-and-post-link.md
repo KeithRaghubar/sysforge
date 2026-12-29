@@ -172,5 +172,5 @@ Measure before and after rather than assuming a gain; see
 ## In sysforge
 
 sysforge uses instrumented PGO for packages such as mesa, and AutoFDO and Propeller for the
-kernel. Its PGO build of the LLVM toolchain, with BOLT, is deprecated. The
+kernel. It has no BOLT step. The
 [PGO guide](../guides/pgo.md) covers which one to use and every step of running it.

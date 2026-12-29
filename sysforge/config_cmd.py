@@ -246,6 +246,7 @@ def cmd_config_merge(args) -> int:
 _HINTS = {
     "retired_key": "sysforge config clean",
     "retired_value": "sysforge config clean",
+    "retired_section": "sysforge config clean",
     "unknown_key": "check the spelling, or sysforge config clean --unknown",
     "unknown_section": "check the spelling, or sysforge config clean --unknown",
     "parse_error": "fix it by hand",
@@ -278,7 +279,7 @@ def cmd_config_check(args) -> int:
     kinds = {i.kind for i in issues}
     _log.ui(f"config check: {len(issues)} setting(s) to review"
             + ("; `sysforge config clean` fixes the retired ones"
-               if kinds & {"retired_key", "retired_value"} else ""))
+               if any(k.startswith("retired_") for k in kinds) else ""))
     return 1
 
 

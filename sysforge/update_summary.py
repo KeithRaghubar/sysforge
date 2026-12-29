@@ -191,7 +191,6 @@ class ResultSummary:
     not_installed: dict[str, str] = field(default_factory=dict)
     pacman_upgrade_pkgs: list[str] = field(default_factory=list)
     installed_deps: list[str] = field(default_factory=list)
-    pgo_skipped_pkgs: list[str] = field(default_factory=list)
     cleansrc_failures: list[str] = field(default_factory=list)
     install_only: bool = False
     pacman_upgrade_failed: bool = False
@@ -294,8 +293,6 @@ def _print_result_summary(
         + (f"{len(summary.not_installed)} NOT installed, "
            if summary.not_installed else "")
         + f"{len(summary.failed_pkgs)} failed, {summary.skipped} skipped"
-        + (f", {len(summary.pgo_skipped_pkgs)} pgo-skipped"
-           if summary.pgo_skipped_pkgs else "")
         + (f", {len(summary.review_refused)} refused at review"
            if summary.review_refused else "")
         + (f", {len(summary.pacman_upgrade_pkgs)} pacman-upgraded"
@@ -375,13 +372,6 @@ def _print_result_summary(
         emit(
             f"  --cleansrc refused {len(summary.cleansrc_failures)} package(s) "
             "with local work; commit/push or resolve manually before retrying."
-        )
-
-    if summary.pgo_skipped_pkgs:
-        _section(
-            "PGO-skipped:",
-            [f"{' '.join(summary.pgo_skipped_pkgs)} "
-             "(run 'sysforge run toolchain' to rebuild profdata)"],
         )
 
     if summary.stage_owned_updates:

@@ -156,7 +156,6 @@ sysforge reports **ABI drift** through `sysforge doctor pkg --all`: an installed
 that needs a library the system no longer provides, or an installed library that needs a versioned
 symbol nothing exports any more. The [drift guide](../guides/drift.md) explains it beside the other
 kinds of drift. The toolchain stage audits a newly built libLLVM against the programs already
-installed before it installs it, as described in the toolchain section of the
-[PGO guide](../guides/pgo.md#toolchain-pgo-optimized-clang).
+installed before it installs it.
 
 ![Before, a plugin needs two symbols and the library exports both. After the library is rebuilt at the same version and soname, it no longer exports std::string::~basic_string. pacman sees no change; sysforge doctor pkg names the missing symbol](../assets/symbols.svg)

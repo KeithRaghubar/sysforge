@@ -263,10 +263,9 @@ def _scrub_lib32_arch_flags(flags_val: str) -> tuple[str, list[str]]:
     return " ".join(out_tokens), stripped
 
 
-# PGO profile flags (clang IR-PGO and frontend-instr variants). The toolchain
-# stage injects ``-fprofile-use=<store>/clang.profdata`` for the PGO build; it is
-# trained on the x86_64 clang self-build and is meaningless for an i686 (-m32)
-# lib32-* build (clang discards it with -Wbackend-plugin "count discarded").
+# PGO profile flags (clang IR-PGO and frontend-instr variants). A profile from
+# a 64-bit build is meaningless for an i686 (-m32) lib32-* build (clang discards
+# it with -Wbackend-plugin "count discarded").
 _PGO_FLAG_PREFIXES = (
     "-fprofile-use",
     "-fprofile-instr-use",

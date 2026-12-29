@@ -371,8 +371,7 @@ _SENTINEL_REMINDERS = {
     ),
     "toolchain": (
         "Toolchain package(s) (llvm/clang/gcc) changed since last sysforge "
-        "run: packages built against the prior toolchain may want a rebuild; "
-        "PGO profdata cached under toolchain.toml `pgo_store` may be stale."
+        "run: packages built against the prior toolchain may want a rebuild."
     ),
 }
 
@@ -692,7 +691,7 @@ def _stage_owned_repo_advisory(
 
 def _build_result_summary(
     *, results, built_pkgs, failed_pkgs, pacman_upgrade_pkgs,
-    installed_deps, pgo_skipped_pkgs, cleansrc_failures,
+    installed_deps, cleansrc_failures,
     install_only, pacman_upgrade_failed, skipped, stage_owned_updates,
     system_upgrade_ran=False, sysupgrade_changes=None, not_installed=None,
     layout_findings=None, pgo_staleness_lines=None,
@@ -713,7 +712,6 @@ def _build_result_summary(
         not_installed=dict(not_installed or {}),
         pacman_upgrade_pkgs=list(pacman_upgrade_pkgs),
         installed_deps=list(installed_deps),
-        pgo_skipped_pkgs=list(pgo_skipped_pkgs),
         cleansrc_failures=list(cleansrc_failures),
         install_only=install_only,
         pacman_upgrade_failed=pacman_upgrade_failed,
@@ -908,7 +906,6 @@ class UpdateRun:
     sysupgrade_pending: bool = False
     built_pkgs: list[str] = field(default_factory=list)
     failed_pkgs: list[str] = field(default_factory=list)
-    pgo_skipped_pkgs: list[str] = field(default_factory=list)
     review_skipped_pkgs: list[str] = field(default_factory=list)
     review_refused: dict[str, str] = field(default_factory=dict)
     review_accepted: list[str] = field(default_factory=list)
@@ -2058,7 +2055,6 @@ def _phase_build(run: UpdateRun) -> int | None:
     built_pkg_files: list = []
     run.built_pkgs = []
     run.failed_pkgs = []
-    run.pgo_skipped_pkgs = []
     run.review_skipped_pkgs = []
     run.install_failed = False
     run.not_installed = {}  # pkgbase -> reason (3.2.0-B32)
@@ -2192,7 +2188,6 @@ def _phase_build(run: UpdateRun) -> int | None:
                                                       **run.outcome.review_refused})
         run.built_pkgs = run.outcome.built_pkgs
         run.failed_pkgs = run.outcome.failed_pkgs
-        run.pgo_skipped_pkgs = run.outcome.pgo_skipped_pkgs
         run.review_skipped_pkgs = run.outcome.review_skipped
         run.review_refused = {**run.review_refused, **run.outcome.review_refused}
         run.review_accepted = run.review_accepted + run.outcome.review_accepted
@@ -2321,7 +2316,6 @@ def _install_and_report(run: UpdateRun, credentials: contextlib.ExitStack) -> in
         failed_pkgs=run.failed_pkgs,
         pacman_upgrade_pkgs=pacman_upgrade_pkgs,
         installed_deps=installed_deps,
-        pgo_skipped_pkgs=run.pgo_skipped_pkgs,
         cleansrc_failures=sorted(run.cleansrc_failures),
         install_only=run.install_only,
         pacman_upgrade_failed=pacman_upgrade_failed,
@@ -2583,7 +2577,7 @@ class UpdateVerb(Verb):
         _report.add_argument("--explain-drift", action="store_true", dest="explain_drift",
             help="List drifted packages and exit, across both axes: toolchain "
                  "drift (recorded toolchain_variant differs from the active "
-                 "gcc / stock_llvm / pgo_llvm) and flag drift (profiled packages "
+                 "gcc / stock_llvm) and flag drift (profiled packages "
                  "whose flags now resolve differently than when built, with a "
                  "per-key diff). Informational; no source sync, no rebuild.")
         p.add_argument("--rebuild-on-toolchain-drift", action=argparse.BooleanOptionalAction,

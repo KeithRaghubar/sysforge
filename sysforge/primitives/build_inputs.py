@@ -95,7 +95,7 @@ def resolve_build_inputs(pkgmeta: dict, *, state_dir: Path, cc: str | None,
     for this package" (a non-mesa package has no ``mesa_*``, an unfiltered mesa
     has none either). ``cc`` is the build's compiler, which gates
     ``pgo_profile`` (a clang profile only feeds a clang build). ``owner_stage``
-    set means a stage drives PGO itself (``pgo_managed``), so the store reuse
+    set means a stage drives the build itself, so the store reuse
     does not apply. ``state_dir`` locates ``hardware_profile.toml``.
     """
     from sysforge.primitives.pkgbuild_patcher import is_llvm_pkgbase

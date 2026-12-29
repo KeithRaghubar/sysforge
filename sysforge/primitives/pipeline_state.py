@@ -360,10 +360,9 @@ def get_toolchain_variant(state) -> str:
 
     One of:
       ``"gcc"``        — system gcc registered by the toolchain stage
-      ``"stock_llvm"`` — clang from a non-PGO LLVM build (or skip_build with
-                         no profdata on disk)
-      ``"pgo_llvm"``   — clang built with -fprofile-use, profdata + version
-                         sidecar present in pgo_store
+      ``"stock_llvm"`` — the clang the stage installed or built
+      ``"pgo_llvm"``   — a clang the PGO build left, which 5.0.0 removed; only
+                         an earlier release's result or ``skip_build`` says so
       ``"system"``     — toolchain stage has never run on this state dir;
                          downstream code should fall back to /usr/bin/gcc
 
@@ -377,8 +376,9 @@ def get_toolchain_variant(state) -> str:
 def variant_family(variant) -> str | None:
     """``"gcc"`` or ``"llvm"`` for a concrete variant, else None.
 
-    None for ``"system"``, an unset variant and the toolchain stage's
-    intermediate passes: none of them names the compiler a package built with.
+    None for ``"system"``, an unset variant and a leftover
+    intermediate-pass label of the removed PGO build: none of them names the
+    compiler a package built with.
     """
     if variant == "gcc":
         return "gcc"

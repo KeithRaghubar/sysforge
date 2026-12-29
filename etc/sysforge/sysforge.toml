@@ -208,13 +208,10 @@ clone_timeout = 60
 # toolchain touch it.
 #
 # llvm_strict_toolchain — when true (default), `sysforge run toolchain` will
-#   not build LLVM from a dirty or diverged source tree, with or without PGO,
+#   not build LLVM from a dirty or diverged source tree
 #   unless you say so: at a terminal it asks (default no), and without one it
 #   refuses. --allow-dirty-llvm skips this for one run. A run that installs
 #   the repos' LLVM has no source tree to check, so this does not apply.
-#   For the deprecated PGO build only, a saved profile from another LLVM
-#   version is stopped the same way, whatever this setting or the flag says:
-#   building against a stale profile silently corrupts the output.
 #
 # llvm_preflight — when false, suppress the informational pre-flight
 #   table for fetch / update / build (--no-llvm-preflight does the same

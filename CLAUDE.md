@@ -90,7 +90,7 @@ Shipped-file edits must pass `make check-shipped`; doc/design edits `make check-
   `docs/ROADMAP-ABANDONED.md` entries carry no tag and are outside the table. `make roadmap-view SORT=<col> [REVERSE=1]` prints the same table sorted by
   any column (read-only — it never rewrites the committed triage ordering).
 - **User guides track their feature** (`docs/guides/*.md`, linked from README): a change to a
-  guided surface (e.g. `--pgo`, `run toolchain` PGO keys, `--autofdo`/`--propeller`, `state
+  guided surface (e.g. `--pgo`, `bench`, `--autofdo`/`--propeller`, `state
   profiles`, profile store paths) updates its guide in the same change. Order: after README.
   Concept pages (`docs/concepts/*.md`) explain the technique, not sysforge: no sysforge
   vocabulary outside the closing "In sysforge" section, upstream sources cited, no numbers

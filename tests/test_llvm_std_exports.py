@@ -309,7 +309,6 @@ def test_run_build_validates_after_std_export_patch(tmp_path):
     with (
         patch.object(mw, "patch_pkgbuild_groups", return_value=pb),
         patch.object(mw, "_maybe_patch_llvm_targets", return_value=False),
-        patch.object(mw, "_apply_staged_llvm_patches", return_value=False),
         patch.object(mw, "_maybe_patch_mesa_drivers", return_value=None),
         patch.object(mw, "_maybe_patch_llvm_std_exports",
                      side_effect=lambda path, meta: seen.setdefault("args", (path, meta)) and True),
@@ -324,14 +323,6 @@ def test_run_build_validates_after_std_export_patch(tmp_path):
             mw._run_build(pb, {"batch": True}, {}, [], extracted_profile=None, pkgmeta=meta)
     assert seen["args"] == (pb, meta)
     assert seen["validated"] == (pb, pb)
-
-
-def test_fingerprint_schema_covers_std_export_patch():
-    """3.5.0-F4: the fingerprint hashes the upstream PKGBUILD, which never shows
-    the parity block, so the schema bump is what keeps --reuse-built from reusing
-    a libLLVM built without the thunks."""
-    from sysforge.primitives import build_fingerprint
-    assert build_fingerprint._SCHEMA >= 4
 
 
 # ---------------------------------------------------------------------------
