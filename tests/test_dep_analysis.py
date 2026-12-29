@@ -91,6 +91,15 @@ def test_soname_satisfied_multi_dot_version():
     assert soname_satisfied("libLLVM.so=22.1-64", {"libLLVM.so.22.1.0.1"})
     assert not soname_satisfied("libLLVM.so=23.0-64", {"libLLVM.so.22.1"})
 
+@pytest.mark.parametrize("base", ["librtosc.so", "libgegl-npd-0.4.so"])
+def test_soname_satisfied_a_library_without_a_version(base):
+    """4.2.0-B19: makepkg writes these as `libfoo.so=libfoo.so-64`."""
+    entry = f"{base}={base}-64"
+    assert soname_satisfied(entry, {base})
+    assert not soname_satisfied(entry, {f"{base}.1"})
+    assert check_soname_deps([entry], DEFAULT_CONFIG, ldconfig_fn=lambda: "") != []
+
+
 def test_soname_satisfied_arch_suffix_without_version():
     # libfoo.so-64 isn't a format pacman emits, but be defensive: must not
     # crash the regex.

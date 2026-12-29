@@ -26,7 +26,7 @@ Resolution is symbol-version precise to avoid false positives:
     break (e.g. _ZNSt*@LLVM_*) is still flagged.
 
 Public API:
-    check_so_files(so_paths, *, benign_sink=None) -> list[str]
+    check_so_files(so_paths, *, benign_sink=None, cache=None) -> list[str]
         Pure .so-level core. Takes any list of on-disk shared libraries and
         returns warning strings. Used by the build path (via check_package_abi)
         and by doctor.py on installed .so files. ``benign_sink``, if given,
@@ -736,10 +736,12 @@ class AbiFinding:
 
 
 def check_so_files(so_paths: list[Path], *,
-                   benign_sink: list[str] | None = None) -> list[str]:
+                   benign_sink: list[str] | None = None,
+                   cache: AbiCache | None = None) -> list[str]:
     """Message-string view of :func:`find_abi_issues` (doctor and the advisory
     post-build report consume strings)."""
-    return [f.message for f in find_abi_issues(so_paths, benign_sink=benign_sink)]
+    return [f.message for f in find_abi_issues(so_paths, benign_sink=benign_sink,
+                                                 cache=cache)]
 
 
 @dataclass
@@ -757,9 +759,11 @@ class AbiCache:
     def prime(self, paths: list[Path]) -> None:
         """Read the symbols of *paths* with one ``nm``: starting a process per
         file is most of what a scan of the whole system would cost."""
-        names = [str(p) for p in paths]
+        names = [n for p in paths if (n := str(p)) not in self.symbols]
+        if len(names) == 1:  # nm names the file only when given several
+            self.symbols[names[0]] = self.nm(names[0])
         if len(names) < 2:
-            return  # nm names the file only when given several
+            return
         r = run.probe(["nm", "-D", *names], stdin=subprocess.DEVNULL)
         wanted, current = set(names), ""
         blocks: dict[str, list[str]] = {}

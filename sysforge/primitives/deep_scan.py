@@ -27,6 +27,7 @@ them in two dozen working packages, left over from build trees.
 Public API:
     Scanner(files_by_pkg, file_root).findings(pkgname) -> list[AbiFinding]
     scan(pkgnames, ...) -> {pkgname: findings}, in parallel
+    in_parallel(check, pkgnames) -> (pkgname, result) pairs; doctor's walk uses it too
     broken_packages(pkgnames, ...), broken_archives(archives)
 """
 from __future__ import annotations
@@ -35,13 +36,16 @@ import os
 import re
 import subprocess
 import tempfile
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Container, Iterable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from functools import cached_property
 from pathlib import Path
+from typing import TypeVar
 
 from sysforge.primitives import abi_check, linkage, pacman, run
 from sysforge.primitives.abi_check import AbiFinding
+
+T = TypeVar("T")
 
 #: Each worker mostly waits for `nm` or `readelf`.
 _WORKERS = min(8, os.cpu_count() or 1)
@@ -87,10 +91,11 @@ class Scanner:
     """The checks over one set of installed files, sharing what they look up:
     most programs link the same few libraries."""
 
-    def __init__(self, files_by_pkg: Mapping[str, list[str]], file_root: Path = Path("/")):
+    def __init__(self, files_by_pkg: Mapping[str, list[str]], file_root: Path = Path("/"),
+                 cache: abi_check.AbiCache | None = None):
         self.files = files_by_pkg
         self.root = file_root
-        self.cache = abi_check.AbiCache()
+        self.cache = cache if cache is not None else abi_check.AbiCache()
         self._names: dict[str, set[str]] = {}
 
     @cached_property
@@ -184,36 +189,41 @@ class Scanner:
                     message=f"{path.name}: its interpreter {words[0]} does not exist"))
         return out
 
-    def findings(self, pkgname: str) -> list[AbiFinding]:
-        """Everything wrong with *pkgname* but missing libraries."""
+    def findings(self, pkgname: str, elfs: list[Path] | None = None,
+                 symbols_checked: Container[Path] = ()) -> list[AbiFinding]:
+        """Everything wrong with *pkgname* but missing libraries. A caller that
+        knows its ELF files passes them, and those it has already put through
+        ``find_abi_issues``."""
         if abi_check.is_abi_check_skipped_package(pkgname):
             return []
         owned = self.files.get(pkgname, [])
-        elfs = abi_check.package_elf_files(owned, self.root)
+        if elfs is None:
+            elfs = abi_check.package_elf_files(owned, self.root)
         self.cache.prime(elfs)
-        out = [f for f in abi_check.find_abi_issues(elfs, cache=self.cache) if f.kind == "symbol"]
+        unchecked = [p for p in elfs if p not in symbols_checked]
+        out = [f for f in abi_check.find_abi_issues(unchecked, cache=self.cache)
+               if f.kind == "symbol"]
         for path, headers in self._headers(elfs).items():
             out += self._elf(path, headers)
         self.cache.forget(elfs)
         return out + self._modules(owned) + self._scripts(owned)
 
 
+def in_parallel(check: Callable[[str], T], pkgnames: list[str]) -> Iterator[tuple[str, T]]:
+    """``(pkgname, check(pkgname))`` for each package, in order. Stopping early
+    drops the ones that haven't started."""
+    pool = ThreadPoolExecutor(_WORKERS)
+    try:
+        yield from zip(pkgnames, pool.map(check, pkgnames), strict=True)
+    finally:
+        pool.shutdown(cancel_futures=True)
+
+
 def scan(pkgnames: Iterable[str], *, files_by_pkg: Mapping[str, list[str]],
-         file_root: Path = Path("/"),
-         on_done: Callable[[int, int], None] | None = None) -> dict[str, list[AbiFinding]]:
-    """``{pkgname: findings}`` for the packages with any. *on_done* gets how
-    many packages are finished, and how many there are."""
-    names = sorted(pkgnames)
+         file_root: Path = Path("/")) -> dict[str, list[AbiFinding]]:
+    """``{pkgname: findings}`` for the packages with any."""
     scanner = Scanner(files_by_pkg, file_root)
-    out: dict[str, list[AbiFinding]] = {}
-    with ThreadPoolExecutor(_WORKERS) as pool:
-        for i, (name, found) in enumerate(zip(names, pool.map(scanner.findings, names),
-                                              strict=True), 1):
-            if found:
-                out[name] = found
-            if on_done is not None:
-                on_done(i, len(names))
-    return out
+    return {name: found for name, found in in_parallel(scanner.findings, sorted(pkgnames)) if found}
 
 
 def broken_packages(pkgnames: Iterable[str], *, files_by_pkg: dict[str, list[str]] | None = None,

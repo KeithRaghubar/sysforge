@@ -160,9 +160,9 @@ def test_doctor_deep_reports_what_the_scan_finds(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(doctor, "_walk_closure", lambda roots, shallow: ["app"])
     monkeypatch.setattr(doctor, "_parse_ldconfig", lambda fn: set())
     monkeypatch.setattr(doctor, "_check_one", lambda *a, **k: ([], [], [], False))
-    monkeypatch.setattr(pacman, "get_all_package_files", lambda: {"app": []})
-    monkeypatch.setattr(deep_scan, "scan", lambda names, **k: {"app": [
-        deep_scan.AbiFinding(so="/usr/bin/app", kind="deep", message="app: is broken")]})
+    monkeypatch.setattr(pacman, "get_all_package_files", lambda **k: {"app": []})
+    monkeypatch.setattr(deep_scan.Scanner, "findings", lambda *a, **k: [
+        deep_scan.AbiFinding(so="/usr/bin/app", kind="deep", message="app: is broken")])
     monkeypatch.setattr(repair_core, "find_broken", lambda names: dict.fromkeys(names, "x"))
 
     def run(*flags) -> tuple[int, str]:

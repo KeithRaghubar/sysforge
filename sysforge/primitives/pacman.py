@@ -51,6 +51,7 @@ import glob
 import os
 import re
 import subprocess
+from collections.abc import Container
 from pathlib import Path
 
 from sysforge import log
@@ -1974,9 +1975,10 @@ def get_all_package_fields(
     return out
 
 
-def get_all_package_files(root: Path | None = None) -> dict[str, list[str]]:
-    """``{pkgname: owned paths}`` for every installed package, in ONE pass over
-    the local DB's ``files`` entries.
+def get_all_package_files(root: Path | None = None, *,
+                          names: Container[str] | None = None) -> dict[str, list[str]]:
+    """``{pkgname: owned paths}`` for every installed package, or those in
+    *names*, in ONE pass over the local DB's ``files`` entries.
 
     Paths are as :func:`get_package_files` returns them (no leading slash,
     directory entries dropped). Reads the DB files directly like
@@ -1990,7 +1992,7 @@ def get_all_package_files(root: Path | None = None) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     for entry in db_root.iterdir():
         parts = entry.name.rsplit("-", 2)
-        if len(parts) != 3:
+        if len(parts) != 3 or (names is not None and parts[0] not in names):
             continue
         try:
             text = (entry / "files").read_text()

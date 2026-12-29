@@ -212,3 +212,16 @@ https://keepachangelog.com/en/1.1.0/
   that needs one from its package's private directory was reported as missing it, since only the loader's own
   path was searched. **Now:** it is reported only when no installed package ships the library, the rule that
   already applied to programs.
+
+---
+
+- **`4.2.0-B18` — `doctor pkg --all` checks a whole system in a minute or two.** **Before:** it read the list of installed
+  packages, the library map and the libraries that packages share again for each package. With about 2,300
+  packages it took over ten minutes. **Now:** it reads each of them once and checks several packages at a time.
+  `--deep` shares the same lookups, so it adds little to that. The findings are the same.
+
+---
+
+- **`4.2.0-B19` — `doctor` finds a library whose name has no version.** **Before:** a dependency written the way `makepkg`
+  records such a library, `librtosc.so=librtosc.so-64`, was reported as missing although it was installed. Of the
+  repo packages, `gimp` and `zynaddsubfx` have one. **Now:** it is looked up by that name.
