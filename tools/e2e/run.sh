@@ -129,6 +129,12 @@ for file in "${scenarios[@]}"; do
         results+=("FAIL   $name")
         failed=1
     fi
+    # On a shared system the record of the run a failed scenario cut short would
+    # refuse every later one, or ask about it (4.2.0-DEV7). Only after a
+    # failure: a scenario that passes and leaves one is a bug to be seen.
+    if $here && [[ ${results[-1]} == *FAIL* ]]; then
+        rm -f /var/lib/sysforge/stage_in_progress.toml
+    fi
 done
 
 echo

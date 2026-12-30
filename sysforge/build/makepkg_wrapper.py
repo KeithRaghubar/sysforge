@@ -1679,7 +1679,7 @@ def _run_once(pkgbuild_path, options: BuildOptions) -> Path | None:
 
     try:
         pkgbuild_path = find_pkgbuild(str(pkgbuild_path), config)
-    except FileNotFoundError as e:
+    except (FileNotFoundError, RuntimeError) as e:
         _build_log.fatal(str(e))
 
     # Open per-package log as early as possible so subsequent debug output is captured.

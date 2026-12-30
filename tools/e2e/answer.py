@@ -22,7 +22,7 @@ terminal has left line mode, not as soon as the prompt shows.
 
 A prompt that never appears is not an error here: the command just runs on,
 and the scenario's assertions catch what it did instead. A command still
-running after E2E_TIMEOUT seconds (default 1800) is killed, exit 124.
+running after E2E_TIMEOUT seconds (default 900) is killed, exit 124.
 """
 
 import os
@@ -139,7 +139,7 @@ def main(argv: list[str]) -> int:
         sys.exit(__doc__)
     script = [(re.compile(pairs[i].encode()), pairs[i + 1].replace("\\n", "\r").encode())
               for i in range(0, len(pairs), 2)]
-    deadline = time.monotonic() + float(os.environ.get("E2E_TIMEOUT", "1800"))
+    deadline = time.monotonic() + float(os.environ.get("E2E_TIMEOUT", "900"))
 
     pid, fd = pty.fork()
     if pid == 0:

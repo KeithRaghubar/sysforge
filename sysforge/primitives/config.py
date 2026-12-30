@@ -361,16 +361,25 @@ def find_pkgbuild(pkg: str, config: dict | None = None) -> Path:
        — only attempted if pkgbuild_src_dir is configured.
 
     Raises FileNotFoundError listing all searched paths if nothing is found.
-    Raises RuntimeError (from pkgctl_checkout/aur_clone) if the clone fails.
+    Raises RuntimeError if the clone fails (from pkgctl_checkout/aur_clone) or
+    the AUR can't be asked (AurUnreachable, 4.2.0-B27).
     """
     # Inline import to avoid a module-level circular dependency:
     # aur.py → log.py (fine), but keeping aur out of config's top-level
     # imports avoids pulling subprocess/urllib into every config load path.
-    from sysforge.primitives.aur import aur_info, is_repo_package, pkgctl_checkout
+    from sysforge.primitives.aur import (
+        AurUnreachable, aur_info, is_repo_package, pkgctl_checkout,
+    )
     from sysforge.primitives import pacman
     from sysforge.primitives.source_sync import SyncRequest, get_scheduler
 
     clone_timeout = load_sysforge_toml().get("git", {}).get("clone_timeout", 60)
+
+    def _ask_aur(name: str) -> dict:
+        try:
+            return aur_info([name], strict=True)
+        except AurUnreachable as e:
+            raise RuntimeError(f"No PKGBUILD for {name!r} here, and {e}") from e
 
     p = Path(pkg)
     if p.is_dir():
@@ -407,7 +416,7 @@ def find_pkgbuild(pkg: str, config: dict | None = None) -> Path:
                 pkgctl_checkout(pkg, clone_dest, timeout=clone_timeout)
                 if dir_candidate.exists():
                     return dir_candidate.resolve()
-            elif (info := aur_info([pkg])):
+            elif (info := _ask_aur(pkg)):
                 # Split packages: AUR git repos are named by *pkgbase*, so
                 # wayland-docs-git lives in wayland-git.git. Cloning by pkgname
                 # doesn't 404 — AUR answers an unknown name with an empty

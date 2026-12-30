@@ -170,8 +170,12 @@ class SearchVerb(Verb):
             ("Installed", pacman.search_local(term)),
             ("Repo", mark_repo_variants(pacman.search_repo(term), markers)),
         ]
+        aur_error = None
         if aur_on:
-            sections.append(("AUR", render_aur(aur.aur_search(term), markers)))
+            try:
+                sections.append(("AUR", render_aur(aur.aur_search(term), markers)))
+            except aur.AurUnreachable as e:
+                aur_error = e
         first = True
         for header, body in sections:
             if body.strip():
@@ -182,4 +186,6 @@ class SearchVerb(Verb):
                 first = False
         if not aur_on:
             _log.ui("AUR results omitted ([aur] enabled = false)")
+        elif aur_error:
+            _log.ui(f"AUR results missing: {aur_error}")
         return ExecResult(exit_code=0)

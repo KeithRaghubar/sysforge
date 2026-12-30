@@ -267,3 +267,17 @@ def test_aur_disabled_omits_aur_section(monkeypatch, capsys):
     out = capsys.readouterr().err
     assert "== AUR ==" not in out
     assert "AUR results omitted ([aur] enabled = false)" in out
+
+
+def test_an_unreachable_aur_is_said_and_the_rest_still_prints(monkeypatch, capsys):
+    """4.2.0-B27: the AUR section was left out without a word."""
+    def _down(term):
+        raise search_cmd.aur.AurUnreachable(OSError("connection reset"))
+    monkeypatch.setattr(search_cmd.pacman, "search_local", lambda t: "")
+    monkeypatch.setattr(search_cmd.pacman, "search_repo", lambda t: "extra/nano 7.2-1\n")
+    monkeypatch.setattr(search_cmd.aur, "aur_search", _down)
+    result = search_cmd.SearchVerb().execute(SimpleNamespace(term="nano"), PreCheckResult(ctx={}))
+    err = capsys.readouterr().err
+    assert "extra/nano" in err and "== AUR ==" not in err
+    assert "AUR results missing: the AUR could not be reached: connection reset" in err
+    assert result.exit_code == 0

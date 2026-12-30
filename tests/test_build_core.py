@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sysforge import build_core
 from sysforge.build_core import BuildTarget
 from sysforge.primitives import progress_hooks
+from sysforge.primitives.aur_resolve import ResolvedDep
 from sysforge.primitives.pacman import BATCH_STRIP_FLAGS
 
 
@@ -117,8 +118,8 @@ def test_target_from_pkgbuild_split(tmp_path):
 def test_prepare_deps_preinstalls_makedeps_and_builds_aur(tmp_path):
     target = _make_target(tmp_path, "proton-cachyos")
     aur_deps = [
-        SimpleNamespace(name="proton-cachyos", source="aur"),  # excluded (self)
-        SimpleNamespace(name="python-ufonormalizer", source="aur"),
+        ResolvedDep(name="proton-cachyos", source="aur"),  # excluded (self)
+        ResolvedDep(name="python-ufonormalizer", source="aur"),
     ]
     with (
         patch("sysforge.build_core.collect_builddeps",
@@ -150,7 +151,7 @@ def test_prepare_deps_threads_interactive_to_aur_dep_build(tmp_path):
     target. A package like ``gamescope-nvidia`` that pulls AUR deps otherwise
     appears non-interactive even when the user asked for interactive output."""
     target = _make_target(tmp_path, "gamescope-nvidia")
-    aur_deps = [SimpleNamespace(name="some-aur-lib", source="aur")]
+    aur_deps = [ResolvedDep(name="some-aur-lib", source="aur")]
     with (
         patch("sysforge.build_core.collect_builddeps", return_value=["some-aur-lib"]),
         patch("sysforge.build_core.filter_missing_deps", return_value=["some-aur-lib"]),
@@ -168,10 +169,25 @@ def test_prepare_deps_threads_interactive_to_aur_dep_build(tmp_path):
     assert build_aur.call_args.kwargs.get("interactive") is True
 
 
+def test_prepare_deps_says_the_aur_is_unreachable(tmp_path, quiet_at_default, capsys):
+    """Shown without -v: makepkg's "missing dependencies" gives no cause (4.2.0-B27)."""
+    target = _make_target(tmp_path, "app")
+    dep = ResolvedDep(name="some-aur-lib", source="unknown",
+                      aur_error="the AUR could not be reached: no route")
+    with (
+        patch("sysforge.build_core.install_missing_repo_deps"),
+        patch("sysforge.primitives.aur_resolve.resolve_aur_deps_batch", return_value=[dep]),
+        patch("sysforge.build.aur_deps.build_resolved_deps", return_value=[]),
+    ):
+        build_core.prepare_deps([target.pkgbuild_path], {}, building_names={"app"})
+    assert ("dependency some-aur-lib is not in the repos, and the AUR could not be "
+            "reached: no route") in capsys.readouterr().err
+
+
 def test_prepare_deps_defaults_dep_build_noninteractive(tmp_path):
     """Default (no ``--interactive``) keeps AUR dep builds non-interactive."""
     target = _make_target(tmp_path, "gamescope-nvidia")
-    aur_deps = [SimpleNamespace(name="some-aur-lib", source="aur")]
+    aur_deps = [ResolvedDep(name="some-aur-lib", source="aur")]
     with (
         patch("sysforge.build_core.collect_builddeps", return_value=["some-aur-lib"]),
         patch("sysforge.build_core.filter_missing_deps", return_value=["some-aur-lib"]),
@@ -196,7 +212,7 @@ def test_build_resolved_deps_threads_interactive_into_build_options(tmp_path):
     dep_dir = tmp_path / "some-aur-lib"
     dep_dir.mkdir()
     (dep_dir / "PKGBUILD").write_text("pkgname=some-aur-lib\n")
-    deps = [SimpleNamespace(
+    deps = [ResolvedDep(
         name="some-aur-lib", source="aur",
         pkgbuild_path=dep_dir / "PKGBUILD",
         required_by=["gamescope-nvidia"],
@@ -224,7 +240,7 @@ def test_build_resolved_deps_installs_an_already_built_dependency(tmp_path):
     dep_dir = tmp_path / "lib"
     dep_dir.mkdir()
     (dep_dir / "PKGBUILD").write_text("pkgname=lib\n")
-    deps = [SimpleNamespace(name="lib", source="aur", pkgbuild_path=dep_dir / "PKGBUILD",
+    deps = [ResolvedDep(name="lib", source="aur", pkgbuild_path=dep_dir / "PKGBUILD",
                             required_by=["app"])]
     installs = []
 
@@ -244,7 +260,7 @@ def test_build_resolved_deps_builds_split_members_once(tmp_path):
     dep_dir = tmp_path / "foo-git"
     dep_dir.mkdir()
     (dep_dir / "PKGBUILD").write_text("pkgbase=foo-git\n")
-    deps = [SimpleNamespace(name=n, source="aur", pkgbuild_path=dep_dir / "PKGBUILD",
+    deps = [ResolvedDep(name=n, source="aur", pkgbuild_path=dep_dir / "PKGBUILD",
                             required_by=["app"]) for n in ("foo-git", "foo-libs-git")]
     builds, installs = [], []
     with patch("sysforge.build.makepkg_wrapper.run",
@@ -265,7 +281,7 @@ def test_build_resolved_deps_reports_a_running_tally(tmp_path):
         d = tmp_path / name
         d.mkdir()
         (d / "PKGBUILD").write_text(f"pkgname={name}\n")
-        deps.append(SimpleNamespace(name=name, source="aur", pkgbuild_path=d / "PKGBUILD",
+        deps.append(ResolvedDep(name=name, source="aur", pkgbuild_path=d / "PKGBUILD",
                                     required_by=["app"]))
     events = []
 
@@ -396,7 +412,7 @@ def _dep_gate_patches(aur_deps):
 def test_prepare_deps_review_abort_returns_false(tmp_path):
     """A dep-gate abort stops before any dep build and reports False."""
     target = _make_target(tmp_path)
-    dep = SimpleNamespace(
+    dep = ResolvedDep(
         name="libdep", source="aur",
         pkgbuild_path=tmp_path / "libdep" / "PKGBUILD",
     )
@@ -428,7 +444,7 @@ def test_prepare_deps_review_accept_builds_deps(tmp_path):
               build_mode="source_built", reviewed_commit="dep123")
     bs.save()
     target = _make_target(tmp_path)
-    dep = SimpleNamespace(
+    dep = ResolvedDep(
         name="libdep", source="aur",
         pkgbuild_path=tmp_path / "libdep" / "PKGBUILD",
     )
@@ -456,7 +472,7 @@ def test_prepare_deps_review_accept_saves_each_dep_head(tmp_path):
     from sysforge.primitives.build_state import BuildState
     state_dir = tmp_path / "state"
     target = _make_target(tmp_path)
-    deps = [SimpleNamespace(name=n, source="aur",
+    deps = [ResolvedDep(name=n, source="aur",
                             pkgbuild_path=tmp_path / b / "PKGBUILD")
             for n, b in (("libdep", "libdep"), ("lib32-libx", "libx"))]
 
@@ -489,7 +505,7 @@ def test_prepare_deps_review_reads_reviewed_namespace(tmp_path):
     bs.set_reviewed("libx", "accepted")
     bs.save()
     target = _make_target(tmp_path)
-    dep = SimpleNamespace(name="lib32-libx", source="aur",
+    dep = ResolvedDep(name="lib32-libx", source="aur",
                           pkgbuild_path=tmp_path / "libx" / "PKGBUILD")
     with contextlib.ExitStack() as stack:
         for p in _dep_gate_patches([dep]):
@@ -507,11 +523,11 @@ def test_prepare_deps_refusal_refuses_every_dependent(tmp_path):
     """Two targets share a changed AUR dep; a third needs nothing changed.
     The sharers are refused, the third's deps still build."""
     target = _make_target(tmp_path)
-    shared = SimpleNamespace(name="libdep", source="aur", required_by=["a", "b"],
+    shared = ResolvedDep(name="libdep", source="aur", required_by=["a", "b"],
                              pkgbuild_path=tmp_path / "libdep" / "PKGBUILD")
-    inner = SimpleNamespace(name="libinner", source="aur", required_by=["libdep"],
+    inner = ResolvedDep(name="libinner", source="aur", required_by=["libdep"],
                             pkgbuild_path=tmp_path / "libinner" / "PKGBUILD")
-    other = SimpleNamespace(name="libother", source="aur", required_by=["c"],
+    other = ResolvedDep(name="libother", source="aur", required_by=["c"],
                             pkgbuild_path=tmp_path / "libother" / "PKGBUILD")
 
     def _refuse(rows, *, mode, trusted=False, changed_out=None):
@@ -540,7 +556,7 @@ def _aur_dep(tmp_path, name, *required_by):
     d = tmp_path / "deps" / name
     d.mkdir(parents=True, exist_ok=True)
     (d / "PKGBUILD").write_text(f"pkgname={name}\n")
-    return SimpleNamespace(name=name, source="aur", required_by=list(required_by),
+    return ResolvedDep(name=name, source="aur", required_by=list(required_by),
                            pkgbuild_path=d / "PKGBUILD")
 
 
@@ -655,7 +671,7 @@ def test_failed_dep_of_the_only_target_builds_nothing(tmp_path):
 
 def test_prepare_deps_review_off_never_consults_gate(tmp_path):
     target = _make_target(tmp_path)
-    dep = SimpleNamespace(
+    dep = ResolvedDep(
         name="libdep", source="aur",
         pkgbuild_path=tmp_path / "libdep" / "PKGBUILD",
     )
@@ -700,7 +716,7 @@ def test_prepare_deps_records_installed_repo_deps(tmp_path):
 def test_prepare_deps_records_installed_aur_deps(tmp_path):
     """AUR arm records only the names build_resolved_deps actually built."""
     target = _make_target(tmp_path)
-    aur_deps = [SimpleNamespace(
+    aur_deps = [ResolvedDep(
         name="libaurdep", source="aur",
         pkgbuild_path=tmp_path / "libaurdep" / "PKGBUILD",
     )]

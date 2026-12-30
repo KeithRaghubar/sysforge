@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from sysforge import log
-from sysforge.primitives.aur import aur_info, repo_packages
+from sysforge.primitives.aur import AurUnreachable, aur_info, repo_packages
 from sysforge.primitives.config import find_pkgbuild
 from sysforge.primitives.dep_spec import (  # noqa: F401 (dep_name: re-export)
     dep_name,
@@ -51,6 +51,8 @@ class ResolvedDep:
     pkgbuild_path: Path | None = None
     depth: int = 0
     required_by: list[str] = field(default_factory=list)
+    # Set on an "unknown" one the AUR couldn't be asked about (4.2.0-B27).
+    aur_error: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -184,17 +186,20 @@ def _resolve_deps(
     if not aur_candidates:
         return
 
-    aur_data = aur_info(aur_candidates)
+    aur_error = None
+    try:
+        aur_data = aur_info(aur_candidates, strict=True)
+    except AurUnreachable as e:
+        aur_data, aur_error = {}, str(e)
 
     for name in aur_candidates:
         if name not in aur_data:
-            _log.warn(
-                f"{name}: not found in repos or AUR "
-                f"(required by {required_by})"
-            )
+            where = f"not in the repos, and {aur_error}" if aur_error \
+                else "not found in repos or AUR"
+            _log.warn(f"{name}: {where} (required by {required_by})")
             visited[name] = ResolvedDep(
                 name=name, source="unknown", depth=depth,
-                required_by=[required_by],
+                required_by=[required_by], aur_error=aur_error,
             )
             continue
 

@@ -424,6 +424,9 @@ def resolve_package(pkg: str, fail: Callable[[str], None],
     except FileNotFoundError:
         fail(f"{verb}: no PKGBUILD for {pkg}; run `sysforge fetch {pkg}` first")
         return 2
+    except RuntimeError as exc:
+        fail(f"{verb}: {exc}")
+        return 2
     try:
         pkgmeta = parse_pkgbuild(pkgbuild)
     except Exception as exc:  # noqa: BLE001 — any parse failure is a refusal here

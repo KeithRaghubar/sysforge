@@ -271,6 +271,14 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
+- **`4.2.0-DEV7` — a hung download no longer holds up the e2e job.**
+  - **Before:** the job had no time limit, and a scenario cut short left a record that made the later ones
+    fail or wait for an answer.
+  - **Now:** the job stops after 45 minutes and a prompted command after 15, and the record is removed after a
+    failed scenario.
+
+---
+
 - **`4.2.0-DOC1` — the README and drift guide show `doctor` finding a dropped symbol.**
   - **Before:** no recording or diagram covered a library that loses a symbol while its version and soname stay
     the same, and the drift guide said the symbol check covers programs.
@@ -553,3 +561,10 @@ https://keepachangelog.com/en/1.1.0/
   - **Before:** `sysforge state list | grep …` run from a terminal passed the codes along, because only
     stderr was checked for being a terminal.
   - **Now:** stdout is checked for what is printed there. `--color=always` still keeps them.
+
+---
+
+- **`4.2.0-B27` — sysforge says when the AUR can't be reached.**
+  - **Before:** without a connection, `build`, `fetch` and `resolve` said "PKGBUILD not found", `resolve --deps`
+    said a dependency was not in the AUR, and `search` left its AUR results out without a word.
+  - **Now:** each says that the AUR could not be reached, and why.

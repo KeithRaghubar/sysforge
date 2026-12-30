@@ -127,3 +127,15 @@ def test_junit_annotate_never_fails_the_run_on_a_bad_report(tmp_path):
     assert r.returncode == 0
     assert r.stdout == ""
     assert "cannot read" in r.stderr
+
+
+def test_the_e2e_job_has_a_time_limit_above_a_commands():
+    """A hung download held the job for an hour (4.2.0-DEV7)."""
+    workflow = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    job = re.search(r"^  e2e:\n(.*?)^    steps:", workflow, re.MULTILINE | re.DOTALL)
+    assert job
+    limit = re.search(r"timeout-minutes: (\d+)", job.group(1))
+    answer = (REPO / "tools" / "e2e" / "answer.py").read_text(encoding="utf-8")
+    command = re.search(r'"E2E_TIMEOUT", "(\d+)"', answer)
+    assert limit and command
+    assert int(command.group(1)) < int(limit.group(1)) * 60

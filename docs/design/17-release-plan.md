@@ -48,7 +48,9 @@ applies only at the next login, the state one command leaves for the next. It bu
 the checkout itself, so it needs no `vm-pkg-stable`. `pre-release` runs it; the release preflight
 does not (`_RELEASE_GATE_EXEMPT`: minutes long, podman, and four networked scenarios, so not
 deterministic). CI runs the same scenarios in an `e2e` job of its own, directly in the job's
-container (`make e2e E2E_HERE=1`), listed in the Makefile's `CI_JOBS` beside `GATES`. A scenario
+container (`make e2e E2E_HERE=1`), listed in the Makefile's `CI_JOBS` beside `GATES`. The scenarios
+share that system, so after a failed one `run.sh` removes the record of an unfinished run, which would
+refuse every later scenario, and the job has a time limit (`4.2.0-DEV7`). A scenario
 marked `xfail: <ID>` fails until that item is fixed and reports `XFAIL`; once it passes it fails
 the run, so the marker comes off with the fix. A scenario marked `needs: systemd` reports `SKIP` in a
 container and runs in the VM with `make vm-e2e` (`3.5.0-DEV29`): `48-sandbox` turns the build sandbox
