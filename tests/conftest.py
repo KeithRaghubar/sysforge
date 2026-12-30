@@ -211,6 +211,19 @@ def _isolate_reconcile_sentinels(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def _isolate_user_data_dir(monkeypatch, tmp_path_factory):
+    """
+    Point the user's data dir at a scratch dir for every test (4.2.0-DEV6).
+
+    It holds the managed copies of adopted artifacts, the only copy of some.
+    A verb test that isolates ``state_dir`` still wrote its ``hello.sh`` there,
+    over a real one of that name.
+    """
+    from sysforge.primitives import paths
+    monkeypatch.setattr(paths, "USER_DATA_DIR", tmp_path_factory.mktemp("user-data"))
+
+
+@pytest.fixture(autouse=True)
 def pacman_tx(monkeypatch):
     """
     Never run a real pacman transaction on a pty (3.3.0-B21).

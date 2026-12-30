@@ -328,26 +328,35 @@ def _write_live(tmp_path, content: bytes | None):
 
 
 @pytest.mark.parametrize(
-    "auth,deployed,live_bytes,expected",
+    "managed,deployed,live_bytes,expected",
     [
         # all three agree
-        (None, None, b"same", "ok"),
+        (b"same", True, b"same", "ok"),
         # managed copy edited, live still matches last deploy
-        (OTHER, None, b"same", "pending"),
+        (b"edited", True, b"same", "pending"),
         # live changed outside sysforge
-        (None, None, b"changed", "drifted"),
+        (b"same", True, b"changed", "drifted"),
         # both sides moved
-        (OTHER, None, b"changed", "conflict"),
+        (b"edited", True, b"changed", "conflict"),
         # live file deleted
-        (None, None, None, "missing"),
+        (b"same", True, None, "missing"),
+        # taken away with `artifact remove`, which clears deployed_hash
+        (b"same", False, None, "removed"),
+        # managed copy deleted, with and without a live file
+        (None, True, b"same", "lost"),
+        (None, True, None, "lost"),
     ],
 )
-def test_status_of_three_way_matrix(tmp_path, auth, deployed, live_bytes, expected):
-    """auth/deployed default to the hash of b'same' so each row varies one axis."""
+def test_status_of_three_way_matrix(tmp_path, managed, deployed, live_bytes, expected):
+    """The registry always records b'same': status comes from the files, so an
+    edited or deleted managed copy shows without a re-hash (4.2.0-B20)."""
     base = artifacts.hash_bytes(b"same")
-    art = _art(tmp_path, auth or base, deployed or base)
+    art = _art(tmp_path, base, base if deployed else None)
     _write_live(tmp_path, live_bytes)
     reg = _reg(tmp_path)
+    if managed is not None:
+        reg.content_dir.mkdir(parents=True)
+        reg.content_path("f.sh").write_bytes(managed)
     assert artifacts.status_of(reg, art) == expected
 
 
@@ -357,7 +366,10 @@ def test_status_never_deployed_with_live_file_is_conflict(tmp_path):
     art = _art(tmp_path, AUTH, None)
     art = artifacts.Artifact(**{**art.__dict__, "deployed_hash": None})
     _write_live(tmp_path, b"unexpected")
-    assert artifacts.status_of(_reg(tmp_path), art) == "conflict"
+    reg = _reg(tmp_path)
+    reg.content_dir.mkdir(parents=True)
+    reg.content_path("f.sh").write_bytes(b"managed")
+    assert artifacts.status_of(reg, art) == "conflict"
 
 
 def test_script_root_on_path_true_when_present(tmp_path, monkeypatch):
@@ -515,15 +527,15 @@ def _capture_priv(monkeypatch):
     return calls
 
 
-def test_post_deploy_reloads_for_units_only(monkeypatch, tmp_path):
+def test_reload_after_change_is_for_units_only(monkeypatch, tmp_path):
     calls = _capture_priv(monkeypatch)
     unit = artifacts.Artifact("a.service", tmp_path / "a.service",
                               artifacts.CLASS_UNIT, AUTH, AUTH, None)
     script = artifacts.Artifact("a.sh", tmp_path / "a.sh",
                               artifacts.CLASS_SCRIPT, AUTH, AUTH, None)
-    artifacts.post_deploy(script)
+    artifacts.reload_after_change(script)
     assert calls == [], "scripts need no post-action"
-    artifacts.post_deploy(unit)
+    artifacts.reload_after_change(unit)
     assert any("daemon-reload" in " ".join(c) for c in calls)
 
 
@@ -992,3 +1004,231 @@ def test_shipped_artifacts_hook_is_posttransaction_no_needstargets():
     assert "When = PostTransaction" in text
     assert "NeedsTargets" not in text          # re-scans; targets are moot
     assert "pacman-hook-helper.sh artifacts" in text
+
+
+# --- 4.2.0-B20..B25, F10, F11 -----------------------------------------------
+
+
+def test_a_hand_edited_managed_copy_is_pending_and_deploys(tmp_path):
+    reg, src = _adopted(tmp_path)
+    reg.content_path("s.sh").write_bytes(b"v2")  # no `artifact edit`, no rehash
+    assert artifacts.status_of(reg, reg.load()["s.sh"]) == artifacts.STATUS_PENDING
+    artifacts.deploy(reg, "s.sh")
+    assert src.read_bytes() == b"v2"
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_deploy_refuses_when_the_managed_copy_is_gone(tmp_path, force):
+    reg, src = _adopted(tmp_path)
+    reg.content_path("s.sh").unlink()
+    with pytest.raises(artifacts.ArtifactError, match="--adopt-live"):
+        artifacts.deploy(reg, "s.sh", force=force)
+    assert src.read_bytes() == b"v1"
+
+
+def test_adopt_live_restores_a_lost_managed_copy(tmp_path):
+    reg, _ = _adopted(tmp_path)
+    reg.content_path("s.sh").unlink()
+    artifacts.deploy(reg, "s.sh", adopt_live=True)
+    assert reg.content_path("s.sh").read_bytes() == b"v1"
+    assert artifacts.status_of(reg, reg.load()["s.sh"]) == artifacts.STATUS_OK
+
+
+def test_with_both_copies_gone_only_unadopt_is_offered(tmp_path):
+    reg, src = _adopted(tmp_path)
+    reg.content_path("s.sh").unlink()
+    src.unlink()
+    for kw in ({}, {"adopt_live": True}):
+        with pytest.raises(artifacts.ArtifactError, match="both gone.*unadopt"):
+            artifacts.deploy(reg, "s.sh", **kw)
+    artifacts.unadopt(reg, artifacts.IgnoreList(state_dir=tmp_path / "state"), "s.sh")
+    assert reg.load() == {}
+
+
+def test_remove_refuses_to_delete_the_only_copy_left(tmp_path):
+    reg, src = _adopted(tmp_path)
+    reg.content_path("s.sh").unlink()
+    with pytest.raises(artifacts.ArtifactError, match="only one left"):
+        artifacts.remove(reg, "s.sh")
+    assert src.exists()
+    artifacts.remove(reg, "s.sh", force=True)
+    assert not src.exists()
+
+
+def test_iter_drifted_reports_lost_but_not_removed(tmp_path):
+    reg, _ = _adopted(tmp_path)
+    artifacts.remove(reg, "s.sh")
+    assert artifacts.iter_drifted(reg) == []
+    reg.content_path("s.sh").unlink()
+    assert [a.name for a in artifacts.iter_drifted(reg)] == ["s.sh"]
+
+
+def test_adopt_live_does_not_write_the_live_file(tmp_path, monkeypatch):
+    calls = _capture_priv(monkeypatch)
+    reg = _reg(tmp_path)
+    unit = tmp_path / "a.service"
+    unit.write_bytes(b"v1")
+    artifacts.adopt(reg, unit, cls=artifacts.CLASS_UNIT)
+    unit.write_bytes(b"v2")
+    artifacts.deploy(reg, "a.service", adopt_live=True)
+    assert calls == [], "the live file already has the content: nothing needs sudo"
+    assert reg.content_path("a.service").read_bytes() == b"v2"
+
+
+def test_removing_a_unit_reloads_systemd_and_records_that_it_was_enabled(
+        tmp_path, monkeypatch):
+    calls = _capture_priv(monkeypatch)
+    monkeypatch.setattr(artifacts, "unit_is_enabled", lambda u: True)
+    monkeypatch.setattr(artifacts, "unit_was_enabled", lambda u: True)
+    reg = _reg(tmp_path)
+    unit = tmp_path / "a.service"
+    unit.write_bytes(b"v1")
+    artifacts.adopt(reg, unit, cls=artifacts.CLASS_UNIT)
+    artifacts.remove(reg, "a.service")
+    assert [c[:2] for c in calls] == [
+        ["systemctl", "disable"], ["rm", "-f"], ["systemctl", "daemon-reload"]]
+    assert reg.load()["a.service"].was_enabled is True
+
+
+@pytest.mark.parametrize("stdout, expected", [
+    ("enabled\n", True), ("enabled-runtime\n", True),
+    ("static\n", False), ("alias\n", False), ("disabled\n", False), ("", False)])
+def test_unit_was_enabled_excludes_units_nobody_enabled(monkeypatch, stdout, expected):
+    from types import SimpleNamespace
+    monkeypatch.setattr(artifacts.run, "capture",
+                        lambda argv: SimpleNamespace(returncode=0, stdout=stdout))
+    assert artifacts.unit_was_enabled("a.service") is expected
+
+
+@pytest.mark.parametrize("mode", [0o700, 0o755, 0o644])
+def test_a_deploy_keeps_the_files_permissions(tmp_path, mode):
+    reg = _reg(tmp_path)
+    src = tmp_path / "s.sh"
+    src.write_bytes(b"v1")
+    src.chmod(mode)
+    artifacts.adopt(reg, src, cls=artifacts.CLASS_SCRIPT)
+    assert reg.content_path("s.sh").stat().st_mode & 0o077 == mode & 0o044, (
+        "a private script's managed copy is private too")
+    reg.content_path("s.sh").write_bytes(b"v2")
+    artifacts.deploy(reg, "s.sh")
+    assert src.stat().st_mode & 0o777 == mode
+    artifacts.remove(reg, "s.sh")
+    artifacts.deploy(reg, "s.sh")
+    assert src.read_bytes() == b"v2" and src.stat().st_mode & 0o777 == mode, (
+        "the recorded permissions, when the file has to be created again")
+
+
+def test_registry_roundtrips_mode_and_was_enabled(tmp_path):
+    reg = _reg(tmp_path)
+    art = artifacts.Artifact("a.sh", tmp_path / "a.sh", artifacts.CLASS_SCRIPT,
+                             AUTH, None, None, mode=0o700, was_enabled=True)
+    reg.save({"a.sh": art})
+    assert reg.load() == {"a.sh": art}
+
+
+def test_a_script_in_a_root_owned_directory_is_written_and_removed_with_sudo(
+        tmp_path, monkeypatch):
+    """os.access stubbed: the suite may run as root, which can write anywhere."""
+    calls = _capture_priv(monkeypatch)
+    monkeypatch.setattr(artifacts.os, "access", lambda p, m: False)
+    dest = tmp_path / "s.sh"
+    dest.write_bytes(b"v1")
+    dest.chmod(0o755)
+    art = artifacts.Artifact("s.sh", dest, artifacts.CLASS_SCRIPT, AUTH, AUTH, None)
+    artifacts.write_live(art, b"v2")
+    artifacts.remove_live(art)
+    assert [c[0] for c in calls] == ["install", "rm"]
+    assert calls[0][1:3] == ["-Dm", "755"]
+
+
+def test_a_read_only_script_of_your_own_is_written_without_sudo(tmp_path, monkeypatch):
+    calls = _capture_priv(monkeypatch)
+    reg, src = _adopted(tmp_path)
+    src.chmod(0o555)
+    reg.content_path("s.sh").write_bytes(b"v2")
+    artifacts.deploy(reg, "s.sh")
+    assert src.read_bytes() == b"v2" and src.stat().st_mode & 0o777 == 0o555
+    assert calls == []
+
+
+def test_adopt_says_which_file_holds_the_name(tmp_path):
+    reg, src = _adopted(tmp_path)
+    other = tmp_path / "s.sh"
+    other.write_bytes(b"other")
+    with pytest.raises(artifacts.ArtifactError, match=f"already taken by {src}"):
+        artifacts.adopt(reg, other, cls=artifacts.CLASS_SCRIPT)
+
+
+def test_adopt_outside_the_scanned_directories_asks_for_the_class(tmp_path):
+    f = tmp_path / "s.sh"
+    f.write_bytes(b"x")
+    with pytest.raises(artifacts.ArtifactError, match="pass --class"):
+        artifacts.adopt(_reg(tmp_path), f)
+
+
+@pytest.mark.parametrize("live, managed, expected", [
+    (b"a\n", b"a\n", []),
+    (b"a\n", b"a", ["only in line endings"]),
+    (b"\xff", b"a", ["not text"]),
+    (None, b"a\n", ["(absent)", "+a"]),
+])
+def test_diff_lines(tmp_path, live, managed, expected):
+    reg, src = _adopted(tmp_path)
+    src.unlink() if live is None else src.write_bytes(live)
+    reg.content_path("s.sh").write_bytes(managed)
+    lines = artifacts.diff(reg, "s.sh")
+    assert bool(lines) == bool(expected)
+    for want in expected:
+        assert any(want in ln for ln in lines), lines
+
+
+def test_diff_without_a_managed_copy_says_how_to_get_one(tmp_path):
+    reg, _ = _adopted(tmp_path)
+    reg.content_path("s.sh").unlink()
+    with pytest.raises(artifacts.ArtifactError, match="--adopt-live"):
+        artifacts.diff(reg, "s.sh")
+
+
+def test_unadopt_leaves_the_live_file_and_is_not_offered_back(tmp_path, monkeypatch):
+    reg, src = _adopted(tmp_path)
+    ignore = artifacts.IgnoreList(state_dir=tmp_path / "state")
+    artifacts.unadopt(reg, ignore, "s.sh")
+    assert src.read_bytes() == b"v1"
+    assert not reg.content_path("s.sh").exists() and reg.load() == {}
+    monkeypatch.setattr(artifacts, "scan", lambda roots=None: [
+        artifacts.Candidate(src, artifacts.CLASS_SCRIPT, artifacts.OWNER_YOU)])
+    assert artifacts.iter_offerable(reg, ignore) == []
+
+
+@pytest.mark.parametrize("live, match", [(b"other", "differs"), (None, "the only one")])
+def test_unadopt_refuses_to_discard_a_managed_copy_that_differs(tmp_path, live, match):
+    reg, src = _adopted(tmp_path)
+    ignore = artifacts.IgnoreList(state_dir=tmp_path / "state")
+    src.unlink() if live is None else src.write_bytes(live)
+    with pytest.raises(artifacts.ArtifactError, match=match):
+        artifacts.unadopt(reg, ignore, "s.sh")
+    assert reg.content_path("s.sh").exists() and "s.sh" in reg.load()
+    artifacts.unadopt(reg, ignore, "s.sh", force=True)
+    assert reg.load() == {}
+
+
+def test_a_failed_systemd_reload_leaves_the_registry_right(tmp_path, monkeypatch):
+    """The reload fails where systemd isn't running, after the file changed."""
+    def priv(argv, **kw):
+        if argv[0] == "systemctl":
+            raise RuntimeError("not booted with systemd")
+        if argv[0] == "rm":
+            Path(argv[-1]).unlink()
+        else:
+            Path(argv[-1]).write_bytes(Path(argv[-2]).read_bytes())
+    monkeypatch.setattr(artifacts, "run_privileged", priv)
+    monkeypatch.setattr(artifacts, "unit_is_enabled", lambda u: False)
+    monkeypatch.setattr(artifacts, "unit_was_enabled", lambda u: False)
+    reg = _reg(tmp_path)
+    unit = tmp_path / "a.service"
+    unit.write_bytes(b"v1")
+    artifacts.adopt(reg, unit, cls=artifacts.CLASS_UNIT)
+    for act, want in ((artifacts.remove, "removed"), (artifacts.deploy, "ok")):
+        with pytest.raises(RuntimeError, match="not booted"):
+            act(reg, "a.service")
+        assert artifacts.status_of(reg, reg.load()["a.service"]) == want

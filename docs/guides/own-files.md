@@ -1,0 +1,95 @@
+# Your Own Scripts, Units and Hooks with SysForge
+
+How to keep track of the files you wrote yourself: scripts in `~/.local/bin`, systemd units in
+`/etc/systemd/system`, pacman hooks in `/etc/pacman.d/hooks`. No package owns them, so pacman
+can't tell you when one changes, and nothing puts one back when it's gone.
+
+`sysforge artifact` keeps a managed copy of each file you choose in
+`~/.local/share/sysforge/artifacts`, remembers where the live one belongs, and tells you when the
+two no longer match. Use it if you want to notice an edit you forgot, undo one that went wrong, or
+restore a file that was deleted. It is optional, and nothing else in SysForge depends on it.
+
+For the internals see [DESIGN.md](../../DESIGN.md) (§Primitives Layer, `artifacts.py`). This guide
+only describes how to use it.
+
+---
+
+## Start managing files
+
+Let SysForge find them. It skips everything a package owns:
+
+```bash
+sysforge artifact review
+```
+
+For each file it asks whether to adopt, skip or ignore it. An ignored file isn't offered again
+until it changes. `--all` adopts them all without asking.
+
+Or name one, from any directory. Outside the scanned ones, say what it is:
+
+```bash
+sysforge artifact adopt /usr/local/bin/backup.sh --class script
+```
+
+Adopting only copies the file. The live one isn't touched.
+
+The scanned directories are the `roots` under `[artifacts]` in `sysforge.toml`; add your own there.
+Subdirectories aren't scanned, so a systemd drop-in (`NAME.service.d/override.conf`) isn't found.
+Two managed files can't have the same name.
+
+## See what you have
+
+```bash
+sysforge artifact list
+```
+
+It shows each file's status and full path, then the directories it scans. `--unmanaged` adds the
+files it found that you haven't adopted.
+
+| Status | Meaning | What to do |
+|---|---|---|
+| `ok` | the live file matches the managed copy | nothing |
+| `pending` | you edited the managed copy | `deploy NAME` |
+| `drifted` | the live file changed | `diff NAME`, then keep it or undo it |
+| `conflict` | both changed | `diff NAME`, then pick one |
+| `missing` | the live file was deleted | `deploy NAME` puts it back |
+| `removed` | you took it away with `remove` | nothing, or `deploy NAME` puts it back |
+| `lost` | the managed copy is gone | `deploy NAME --adopt-live` makes a new one |
+
+With SysForge's pacman hooks installed, `sysforge update` also tells you when a managed file no
+longer matches, or a new one could be adopted.
+
+## Change a file
+
+```bash
+sysforge artifact edit backup.sh     # opens the managed copy
+sysforge artifact diff backup.sh     # what deploying it would change
+sysforge artifact deploy backup.sh   # write it to the live path
+```
+
+`deploy` asks for `sudo` only where the file needs it, keeps the file's permissions, and reloads
+systemd after writing a unit. It doesn't restart the unit.
+
+If you edited the live file instead, `deploy` won't overwrite it until you choose:
+
+```bash
+sysforge artifact deploy backup.sh --adopt-live   # keep the live edit
+sysforge artifact deploy backup.sh --force        # undo it
+```
+
+## Stop managing a file, or remove it
+
+| Command | Live file | Managed copy |
+|---|---|---|
+| `sysforge artifact unadopt NAME` | stays | deleted |
+| `sysforge artifact remove NAME` | deleted | stays, so `deploy NAME` can put it back |
+| `sysforge artifact remove NAME --purge` | deleted | deleted |
+
+Removing an enabled unit stops and disables it first. Deploying it again doesn't enable it; the
+command to do that is printed.
+
+## What it doesn't do
+
+It isn't a backup. The managed copies are on the same disk as the live files, and where each one
+belongs is recorded in `/var/lib/sysforge/artifacts.toml`. To move them to another machine, or keep
+them through a reinstall, back up both.

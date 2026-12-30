@@ -1637,7 +1637,9 @@ spelling per meaning, across every verb:
 | `artifact list` | null | `primitives/artifacts.unified_rows()` + PATH check + optional `scan()` for `--unmanaged` | null | no |
 | `artifact review` | `--all`, `--include-unknown` | interactively offer discovered candidates for adoption via `primitives/artifacts.iter_offerable()`; off-TTY lists candidates + adopt hint; `--all` bulk-adopts the same offer set without prompting | null | no |
 | `artifact adopt <path>` | null | `primitives/artifacts.adopt()` — copy live → managed, seed registry entry | null | no |
+| `artifact unadopt <name>` | `--force` | `primitives/artifacts.unadopt()` — drop the managed copy and entry, leave the live file, record it as declined | null | no |
 | `artifact edit <name>` | null | launch editor on managed copy, then `primitives/artifacts.rehash()` | null | no |
+| `artifact diff [name]` | null | `primitives/artifacts.diff()` — unified diff, live file to managed copy | null | no |
 | `artifact deploy <name>\|--all` | null | `primitives/artifacts.deploy()` — per-class live write + post-deploy action; refuses on `drifted`/`conflict` without `--force`/`--adopt-live` | null | yes |
 | `artifact remove <name>` | null | `primitives/artifacts.remove()` — per-class pre-remove action + live unlink; refuses on `drifted`/`conflict` without `--force`; `--purge` also drops the managed copy | null | yes |
 
@@ -1730,7 +1732,9 @@ Removes SysForge in one command (`3.5.0-F19`), replacing the manual list the "Wh
 Read-only lifecycle verb (`requires_sentinel = False`). All logic lives in
 `primitives/artifacts.py` (see §Primitives Layer → `artifacts.py`); the verb is a thin shell that
 renders `unified_rows()` (managed registry entries joined with sysforge's own hooks via
-`pacman_hooks.diff_status()`) as a `STATUS OWNER CLASS NAME` table, warns when
+`pacman_hooks.diff_status()`) as a `STATUS OWNER CLASS NAME PATH` table, follows it with one line per
+status present that says what to do about it (`_NEXT_STEP`; the user's rows only) and with the
+scanned directories (`roots_from_config()`, `4.2.0-F12`), warns when
 `script_root_on_path()` confirms `False` (never on `None` — an escalated `sudo` invocation
 abstains rather than false-warn), and with `--unmanaged` additionally lists `scan()` discovery
 candidates not already in the registry and not sysforge-owned.
@@ -1765,13 +1769,13 @@ blind bulk adopt cannot); it **respects the ignore-list** exactly as the interac
 a recorded decline is a decision and `--all` is a convenience over the offer set rather than an
 override of it; and it **runs off a TTY**, replacing the list-and-hint branch when the flag is given,
 since it needs no prompt. A per-candidate `ArtifactError` logs and continues, mirroring the
-interactive loop, and the run ends with an adopted/skipped/failed count. Low risk by construction:
-adoption is copy-only (`requires_sentinel = False`), touches no live file, and is undone by
-`artifact remove --purge`.
+interactive loop, and the run ends with an adopted/skipped/failed count, exiting 1 if any failed
+(`4.2.0-B25`). Low risk by construction: adoption is copy-only (`requires_sentinel = False`), touches no
+live file, and is undone by `artifact unadopt`.
 
-### `artifact adopt` / `artifact edit`
+### `artifact adopt` / `artifact unadopt` / `artifact edit` / `artifact diff`
 
-Both read-only-of-the-live-system lifecycle verbs (`requires_sentinel = False`) — they mutate only
+All read-only-of-the-live-system lifecycle verbs (`requires_sentinel = False`) — they mutate only
 `USER_DATA_DIR/artifacts/` and `artifacts.toml`, never a live file, so neither needs the sentinel
 protection that guards actual system mutation. All logic lives in `primitives/artifacts.py` (see
 §Primitives Layer → `artifacts.py`); the verbs are thin shells.
@@ -1781,11 +1785,20 @@ protection that guards actual system mutation. All logic lives in `primitives/ar
 root-inferred class; an unknown class, an unreadable source, an already-managed name, or an
 attempt to adopt a sysforge-owned hook by name all fail with a clear message and exit 1.
 
-`artifact edit <name>` resolves `name` against the registry (exit 1 if unmanaged), opens the
+`artifact unadopt <name>` is its inverse (`4.2.0-F11`): the managed copy and the entry go, the live file
+stays, and the file is recorded in the ignore-list so `review` and `update` don't offer it straight back.
+It refuses without `--force` when the managed copy differs from the live file or is the only one.
+
+`artifact diff [name]` (`4.2.0-F10`) prints `artifacts.diff()`: from the live file to the managed copy, so
+`+` lines are what a deploy writes. Without a name it covers every artifact except those removed on
+purpose. It exits 0 whether or not there is a difference, and 1 when one can't be compared.
+
+`artifact edit <name>` resolves `name` against the registry (exit 1 if unmanaged, or if its managed copy is
+gone, since the editor would open an empty file), opens the
 managed copy in the configured editor (`primitives/editor.py`), and on a clean editor exit calls
 `artifacts.rehash()` to recompute `auth_hash` from the saved content. It then prints
-`status_of()`'s result for the artifact — `ok`/`pending`/`drifted`/`conflict`/`missing`, computed
-fresh from the three-way `auth_hash`/`deployed_hash`/live-file-hash comparison described in
+`status_of()`'s result for the artifact, computed fresh from the three-way
+managed-copy/`deployed_hash`/live-file comparison described in
 §Primitives Layer → `artifacts.py` — with a `sysforge artifact deploy <name>` hint when the result
 is `pending` (a plain edit's expected outcome, since the edit alone can't touch `deployed_hash` or
 the live file). A nonzero editor exit status skips the re-hash so a botched edit session doesn't
@@ -1796,23 +1809,23 @@ falsely promote a corrupted save to "current."
 Mutating lifecycle verbs (`requires_sentinel = True`) — the only two `artifact` subcommands that
 touch the live filesystem, so they carry the sentinel protection and the journal mirror
 (`journal_target` returns the artifact name, or `"all"` for a batched deploy — §Standards row 20)
-that `list`/`adopt`/`edit` don't need. All contract logic lives in `primitives/artifacts.py` (see
+that the others don't need. All contract logic lives in `primitives/artifacts.py` (see
 §Primitives Layer → `artifacts.py` → *Per-class deploy/remove contracts*); the verbs are thin shells
 over `deploy()`/`remove()`.
 
 `artifact deploy <name>` pushes one managed artifact's authoritative content to its live
-destination; `--all` deploys every registered artifact in one run, tallying failures rather than
-aborting the batch on the first refusal. A `drifted`/`conflict` artifact (the live file changed
+destination; `--all` deploys every registered artifact in one run, except one the user took away with
+`remove` (`4.2.0-B22`), tallying failures rather than aborting the batch on the first refusal. A `drifted`/`conflict` artifact (the live file changed
 outside sysforge, or already held unrelated content) makes `deploy` **refuse** rather than silently
 pick a side — resolve it with one of two mutually exclusive escape hatches: **`--force`** (the
 managed copy wins, discarding the live edit) or **`--adopt-live`** (the live file wins: its content
-is pulled back into the managed copy and re-hashed, then written back out — the artifact ends up
-`ok` with the live file's content now authoritative). There is no default resolution — silently
+is copied into the managed copy; the live file itself isn't written, so this needs no sudo). There is no default resolution — silently
 choosing a side is data loss in one direction or the other. `--adopt-live` is fenced to the drift
-states plus `ok`: it refuses on `pending` (it would discard an undeployed managed edit) and on
+states, `lost` and `ok`: it refuses on `pending` (it would discard an undeployed managed edit) and on
 `missing` (no live file to adopt), so neither an unguarded read nor a silent overwrite of
 irreplaceable managed content is possible. An already-`ok` artifact is reported as unchanged rather
-than as if it were rewritten. A unit deploy runs `systemctl
+than as if it were rewritten, `--force` included. A unit that was enabled when `remove` took it away is
+not enabled again: the verb prints the command (`4.2.0-B23`). A unit deploy runs `systemctl
 daemon-reload` afterward so systemd sees the change immediately. After the run, `deploy` prints the
 same PATH warning `artifact list` does, but narrower: once per run (not per artifact) and only when
 a `script`-class artifact actually landed *and* `script_root_on_path()` confirms `False` — never on
@@ -1824,7 +1837,7 @@ it **refuses** on a `drifted`/`conflict` artifact unless **`--force`**: the live
 made outside sysforge that exist nowhere else, so unlinking it would destroy them silently
 (`deploy --adopt-live` first is the way to keep them). An enabled systemd unit
 is disabled (`systemctl disable --now`) before its file is unlinked, so nothing is left
-running-but-file-less. Removing a `pacman-hook`-class artifact prints a warning first — there is no
+running-but-file-less, and systemd is reloaded after. Removing a `pacman-hook`-class artifact prints a warning first — there is no
 systemd-equivalent quiesce step for a hook, so the verb itself flags that removal changes what
 happens on the next pacman transaction. **`--purge`** additionally drops the managed copy and its
 registry row; without it, the managed copy survives (`deployed_hash`/`deployed_at` cleared) so the
@@ -2860,8 +2873,8 @@ roles: `USER_DATA_DIR/artifacts/` (see `paths.py`'s fourth XDG root, `$XDG_DATA_
 holds the **authoritative** content — irreplaceable, the one copy sysforge treats as truth;
 `<state_dir>/artifacts.toml` (`ArtifactRegistry`, same state-dir chain as `build_state.py`:
 explicit arg > `SYSFORGE_STATE_DIR` > `/var/lib/sysforge`) holds **metadata only, never
-content** — regenerable by re-hashing, so the authoritative copy has exactly one home and the
-two cannot silently diverge; the **live filesystem** is the deploy target, owned by the OS.
+content**, so the authoritative copy has exactly one home (the hashes can be recomputed; `dest` and
+`class` are recorded nowhere else); the **live filesystem** is the deploy target, owned by the OS.
 `ArtifactRegistry.load()` raises `ArtifactRegistryError` on a corrupt/unreadable
 `artifacts.toml` rather than folding it into "empty" — this file is the sole record of managed
 artifacts, and a subsequent `save()` writes the complete entry set, so silently returning `{}`
@@ -2897,18 +2910,23 @@ roots` from `sysforge.toml`, falling back to `DEFAULT_ROOTS` — `~/scripts`,
    as `owner = "sysforge"` candidates instead of hiding them.
 
 **Status (`status_of()`) is computed, never stored** — the filesystem is the untrusted side; it
-must be read, not remembered. It is a three-way comparison of `auth_hash` (the authoritative
-copy's hash, stored in the registry), `deployed_hash` (what sysforge last wrote to `dest`, also
+must be read, not remembered, and so must the managed copy (`4.2.0-B20`: comparing the registry's
+`auth_hash` instead called a deleted or hand-edited copy `ok`). It is a three-way comparison of the
+authoritative copy's hash (read fresh from `content_path`), `deployed_hash` (what sysforge last wrote to `dest`, also
 stored), and the live file's hash (read fresh every call via `hash_file()`, which folds
 unreadable into `None` — a root-owned file we can't read is indistinguishable from absent for
 status purposes). `deployed_hash` is what makes a difference *attributable*: with only
 authoritative-vs-live there is one bit of information ("same or different") and no way to tell
-which side moved. Five states result: `ok` (neither moved), `pending` (authoritative moved, live
+which side moved. Seven states result: `ok` (neither moved), `pending` (authoritative moved, live
 didn't — the managed copy was edited but not yet deployed), `drifted` (live moved, authoritative
 didn't — something changed the deployed file outside sysforge), `conflict` (both moved, or
-nothing was ever deployed but `dest` already holds unrelated content), `missing` (no live file).
-A later slice makes `deploy` **refuse** on `drifted`/`conflict` rather than overwrite — sound
-only because these two states are distinguishable from each other and from `pending`.
+nothing was ever deployed but `dest` already holds unrelated content), `missing` (no live file),
+`removed` (no live file because `remove` took it: only `remove` clears `deployed_hash`), and `lost` (no
+managed copy, whatever the live side holds). `deploy` **refuses** on `drifted`/`conflict` rather than
+overwrite — sound only because these two states are distinguishable from each other and from `pending`.
+`iter_drifted()`, which `update`'s reminder counts, reports `drifted`, `conflict`, `missing` and `lost`; a
+`removed` one is where the user put it (`4.2.0-B22`). The reminder names `artifact list` for those and
+`artifact review` for new candidates, which is all `review` shows (`4.2.0-B21`).
 
 **Unified view, not unified registry.** `unified_rows()` — backing `sysforge artifact list` — is
 the join point for the CLI: it emits one row per registry entry (`status_of()` against each) plus
@@ -2941,7 +2959,16 @@ a sysforge-owned hook by name is rejected with a pointer to `sysforge setup` / `
 mirroring the same one-authority rule `unified_rows()` enforces for display. **`deployed_hash` is
 seeded equal to `auth_hash`** (both hashes of the just-copied bytes): at the moment of adoption the
 live file *is* the last-deployed state by definition, so a fresh entry reads `ok` rather than a
-false `pending`. A name already present in the registry raises rather than silently overwriting.
+false `pending`. A name already present in the registry raises, naming the file that holds it, rather than
+silently overwriting. The live file's permission bits are recorded (`mode`), and the managed copy is no
+more readable than it (`_write_managed`).
+
+**Unadopting (`unadopt(registry, ignore, name, *, force=False)`)** deletes the managed copy and the entry
+and leaves the live file. It records the live file in `ignore`, or `iter_offerable` would offer it back.
+It raises unless `force` when the managed copy differs from the live file or there is no live file.
+
+**Comparing (`diff(registry, name)`)** returns unified-diff lines from the live file to the managed copy;
+files that aren't UTF-8 get one line saying they differ. An absent live file diffs as empty.
 
 **Editing (`rehash(registry, name)`)** re-hashes the managed copy after `artifact edit` has handed
 it to an external editor (`primitives/editor.py::resolve_editor()` / `run_tty_argv()`) and persists
@@ -2962,16 +2989,19 @@ never the live filesystem, so they carry none of the privileged/destructive surf
 the live system" and "remove from the live system" mean per `class`, so a class's behaviour is a
 table entry, not a branch scattered across `deploy`/`remove`:
 
-- **`_LIVE_MODE`** — the mode written at the live destination: `CLASS_SCRIPT` 0755 (executable,
-  user-owned), `CLASS_UNIT`/`CLASS_HOOK` 0644 (data files root reads, doesn't execute directly).
+- **`_deploy_mode(art)`** — the mode written at the live destination (`4.2.0-B24`): the live file's own,
+  else the `mode` recorded at adoption or removal, else **`_LIVE_MODE`**, the class default for rows that
+  predate the record: `CLASS_SCRIPT` 0755, `CLASS_UNIT`/`CLASS_HOOK` 0644.
 - **`_PRIVILEGED_CLASSES`** (`CLASS_UNIT`, `CLASS_HOOK`) — destinations under root-owned system
-  dirs. `write_live()` branches on membership: `CLASS_SCRIPT` writes directly (`mkdir` + `write_bytes`
-  + `chmod`, no escalation — it's the user's own tree); a privileged class stages the content through
+  dirs. `write_live()` writes a `CLASS_SCRIPT` directly when the user can write the file or replace it
+  (`_user_can_replace`: its directory is writable), with no escalation; a privileged class, or a script in a
+  root-owned directory such as `/usr/local/bin`, stages the content through
   a `NamedTemporaryFile` (mode 0600, owned by the invoking user — readable by root, not by other
   unprivileged users) and installs it via `run_privileged(["install", "-Dm<mode>", tmp, dest])`, then
   unlinks the temp file in a `finally`.
-- **`post_deploy(art)`** — class post-write action. `CLASS_UNIT` runs `systemctl daemon-reload`
-  (privileged) so systemd picks up a new/changed unit file immediately; the other two classes have
+- **`reload_after_change(art)`** — runs after a deploy or a remove, once the registry is saved, since it fails
+  where systemd isn't running although the file has changed. `CLASS_UNIT` runs `systemctl daemon-reload`
+  (privileged) so systemd picks up a written or deleted unit file immediately; the other two classes have
   no post-action (a hook is read fresh by pacman's own hook loader on the next transaction; a script
   needs nothing).
 - **`unit_is_enabled(unit)`** — unprivileged, non-raising `systemctl is-enabled --quiet` probe;
@@ -2983,8 +3013,11 @@ table entry, not a branch scattered across `deploy`/`remove`:
   no systemd-equivalent quiesce step — the verb layer (`ArtifactRemoveVerb`) instead emits a warning
   that removing a hook changes what happens on the next pacman transaction, since there is nothing to
   "stop" about a hook.
-- **`remove_live(art)`** — unlinks the live file, `run_privileged(["rm", "-f", dest])` for the two
-  privileged classes, a direct `unlink(missing_ok=True)` for `CLASS_SCRIPT`.
+- **`unit_was_enabled(unit)`** — whether someone ran `systemctl enable`, which `is-enabled`'s exit status
+  doesn't say (it is also 0 for a `static` unit). `remove` records it (`was_enabled`) so the next deploy can
+  say the unit stays disabled, and clears it once said (`4.2.0-B23`).
+- **`remove_live(art)`** — unlinks the live file, directly where `write_live` would write directly, else
+  `run_privileged(["rm", "-f", dest])`.
 
 **`deploy(registry, name, *, force=False, adopt_live=False) -> str`** pushes the managed copy to
 `dest`. `force` and `adopt_live` are mutually exclusive (`ArtifactError` if both are set). On
@@ -2995,16 +3028,18 @@ isn't the live file's own unrelated content. On `STATUS_DRIFTED`/`STATUS_CONFLIC
 default**, because silently picking a side is data loss in the other direction:
 
 - **`--force`** — managed copy wins; the live edit that caused the drift is discarded on write.
-- **`--adopt-live`** — live file wins first: its bytes are read and written back into the managed
-  copy (`registry.content_path(name)`), `rehash()` recomputes `auth_hash` from them, and *then* the
-  (now-matching) content is written to `dest` and `post_deploy` runs — so the managed copy absorbs
-  what the live file already had rather than sysforge overwriting a live edit it didn't author.
+- **`--adopt-live`** — live file wins: its bytes and mode become the managed copy's. The live file isn't
+  written and `reload_after_change` doesn't run, so it needs no sudo.
   Because it overwrites the authoritative copy, `--adopt-live` is **fenced** to the states where
-  that is the intent: `drifted`/`conflict` (the drift it resolves) and `ok` (a harmless no-op). It
+  that is the intent: `drifted`/`conflict` (the drift it resolves), `lost` (there is nothing to overwrite;
+  this is how a managed copy is made again) and `ok` (a no-op). It
   **refuses** (`ArtifactError`, nothing written) on `STATUS_PENDING` — where it would silently
-  discard an undeployed managed edit with older live content — and on `STATUS_MISSING` — where
+  discard an undeployed managed edit with older live content — and on `STATUS_MISSING`/`STATUS_REMOVED` — where
   there is no live file to adopt (this also fences the read, so a missing live file never surfaces
   as an unguarded traceback).
+
+On `STATUS_LOST` anything but `--adopt-live` raises (`_refuse_lost`), `--force` included: there is no managed
+copy to write. `remove` raises there too without `force`, since the live file is the only copy left.
 
 A successful, non-no-op deploy re-hashes the written bytes and persists `auth_hash == deployed_hash`
 (both the freshly-hashed content) plus `deployed_at = now`, so the artifact reads back `ok`
@@ -4799,7 +4834,7 @@ Standards defined outside sysforge, which the project conforms to.
 | 16 | OpenPGP signing (RFC 4880) + makepkg `validpgpkeys` | Release provenance (signed commits, tags, tarball) | followed | `tools/release.sh` (signing preflight + `git tag -s` + tarball `.asc`); `check_shipped` `pkgbuild` group (`validpgpkeys` + signature-aware `SKIP`); verified downstream by `makepkg` |
 | 19 | [`systemd.resource-control(5)`](https://www.freedesktop.org/software/systemd/man/systemd.resource-control.html) (cgroup-v2 `CPUQuota`/`MemoryMax` via `systemd-run(1)`) | Build resource enforcement (CPU/memory ceilings on the makepkg fork tree) | enforced | a configured `cpu_quota`/`mem_limit` is enforced by a kernel-level cgroup `systemd-run --scope` (hierarchical over all build descendants), not solely an escapable `RLIMIT_AS` preexec, whenever `systemd-run` is available, and on the container's `devtools-<user>.slice` (`systemctl set-property --runtime`) for a sandboxed build, whose container a wrapping scope cannot reach (`3.5.0-B131`); `primitives/build_throttle.py` (`wrapper_argv`/`cgroup_properties`/`_scope_owns_mem_cap`/`resolve_child_mem_cap`), `primitives/build_sandbox.py` (`slice_limits`); `tests/test_standards_compliance.py` |
 | 20 | [`systemd.journal-fields(7)`](https://www.freedesktop.org/software/systemd/man/systemd.journal-fields.html) + native journal socket protocol (`sd_journal_send(3)` wire format) | System-mutating operations mirrored to the journal | enforced | every sentinel-gated verb emits one structured record (`SYSFORGE_VERB`/`SYSFORGE_TARGET`/`SYSFORGE_EXIT` + `MESSAGE`/`PRIORITY`/`SYSLOG_IDENTIFIER`), additively alongside the unified run-log, no-op when journald absent; `SYSFORGE_TARGET` is supplied by every mutating verb via `Verb.journal_target` and namespaced `pkg:<names>` / `mode:<subcommand>` (one-home formatters `journal.pkg_target`/`journal.mode_target`); `primitives/journal.py` (`journal_send`/`record_verb`), `verbs/runner.py`; `tests/test_standards_compliance.py` + `tests/test_journal.py` |
-| 21 | `systemctl(1)` unit lifecycle (`daemon-reload`, `is-enabled`, `disable --now`) | Deploying/removing a user-authored systemd unit through the artifact inventory | enforced | `primitives/artifacts.py` (`post_deploy` runs `daemon-reload` after a unit write via `run_privileged`; `unit_is_enabled` queries `systemctl is-enabled --quiet` unprivileged; `pre_remove` runs `systemctl disable --now` before unlinking an enabled unit); `tests/test_artifacts.py` |
+| 21 | `systemctl(1)` unit lifecycle (`daemon-reload`, `is-enabled`, `disable --now`) | Deploying/removing a user-authored systemd unit through the artifact inventory | enforced | `primitives/artifacts.py` (`reload_after_change` runs `daemon-reload` after a unit is written or deleted via `run_privileged`; `unit_is_enabled` queries `systemctl is-enabled --quiet` unprivileged; `pre_remove` runs `systemctl disable --now` before unlinking an enabled unit); `tests/test_artifacts.py` |
 | 22 | `pacman -Qk`/`-Qkk` package-file verification against libalpm's stored `mtree` | Verifying package-owned files still match what the package declared (existence, size, mode, hash, type) | followed | read-only `doctor --integrity` axis consumes `pacman -Qkk` with pacman's own backup-vs-altered classification (backup-array edits → `info`, non-backup drift → `warn`, missing → `error`, mtime-only → `info`); run unprivileged, access-error reasons (`failed to calculate SHA256 checksum`, `Permission denied`) are stripped before classification — a path with only access-error reasons is access-limited, not drift, and rolls into one counted `integrity_partial_coverage` `info` advisory rather than a per-path finding, while a path with genuine signal alongside an access error keeps its real drift severity; `primitives/pkgfiles_probe.py` (`collect_integrity_findings`); `tests/test_pkgfiles_probe.py` + `tests/test_standards_compliance.py` |
 | 23 | [`os-release(5)`](https://www.freedesktop.org/software/systemd/man/os-release.html) | Arch-derivative portability: repo, toolchain-default, and distro-identity assumptions on an Arch-derived host | enforced | Three sub-invariants. **(a) No hardcoded sync-repo names** — a derivative carries its own sync DBs, often ordered ahead of `core`/`extra`; the `["core", "extra"]` literal in `primitives/pacman.py` is the sole allowlisted occurrence and only as an I/O fallback when `/etc/pacman.conf` is unreadable. Repo membership is *asked* of pacman (`aur.repo_packages` → `pacman -Si`), never inferred — this is the `build_core.prepare_deps` repo-vs-AUR makedep split, the failure class behind the exit-8 regression `build_core.install_missing_repo_deps` now closes. **(b) The system `makepkg.conf` is the merge baseline, never replaced** — `config.SYSTEM_MAKEPKG_CONF` / `config.parse_system_makepkg_conf` is the only reader of that path (values returned verbatim, unnormalized), and `primitives/makepkg_conf.py::emit_makepkg_conf` both loads the system assignments and emits them, substituting profile keys inline, so a derivative's own `-march`/LTO defaults survive profile-key override intact. **(c) Distro identity is read from `os-release(5)` through one primitive** — `primitives/os_release.py`: `/etc/os-release` then `/usr/lib/os-release`, shell-style `KEY=value` with quote stripping, `ID` defaulting to `linux`, `ID_LIKE` as the space-separated parent list; never inferred from `pacman.conf` section names, `/etc/arch-release`, `/etc/lsb-release`, or a hostname. Surfaced by the `doctor --distro` axis, which reports the support tier (Arch = primary; `ID_LIKE=arch` = derivative, packaging invariants validated; otherwise `warn`) and never contributes an error, so a support tier cannot change doctor's exit code. Scope note: the row forbids *assumptions*; it does not introduce per-distro code paths — sysforge has no distro-conditional behaviour. `check_standards` `distro_portability` group (all three, statically) + `tests/test_standards_compliance.py` + `tests/test_distro_portability.py` (behavioural, synthetic derivative input) + `tests/test_os_release.py`; validated against a real derivative each minor by the container tier (`make container-smoke-cachyos`, release preflight section 9) |
 | 28 | [`pam.d(5)`](https://man.archlinux.org/man/pam.d.5), `sudoers(5)` (`@includedir`), [`sysusers.d(5)`](https://man.archlinux.org/man/sysusers.d.5), [`tmpfiles.d(5)`](https://man.archlinux.org/man/tmpfiles.d.5), `ld.so.conf(5)` (`include`) — non-recursive config directories | Payload layout of every package sysforge builds | enforced | The consumers of `/etc/pam.d`, `/etc/sudoers.d`, `/usr/lib/sysusers.d`, `/usr/lib/tmpfiles.d` and `/etc/ld.so.conf.d` read flat files there and never recurse, so a member nested a level deeper is never read — silently: PAM falls through to `pam.d/other`, a user is never created, a library path never applies. `primitives/payload_layout.py` (`NON_RECURSIVE_DIRS`, this row's table) warns on such members after every build via `makepkg_wrapper._post_build_layout_check`, non-fatally (a layout the table does not model is a false positive, and a build is expensive). Scope is the spec'd directories only, never a general `/etc` rule. `tests/test_payload_layout.py` holds this row and the table to the same set (`3.2.0-F15`). |

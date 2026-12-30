@@ -34,8 +34,21 @@ EDITOR=$editor sysforge artifact edit e2e-tool </dev/null
 if grep -q '# edited' "$live"; then
     fail "edit changed the live file before deploy"
 fi
+output_has '+# edited' sysforge artifact diff e2e-tool </dev/null \
+    || fail "artifact diff did not show the pending edit"
 sysforge artifact deploy e2e-tool </dev/null
 grep -q '# edited' "$live" || fail "deploy did not write the edit to the live file"
+
+step "a root-owned script is deployed and removed with sudo, and keeps its permissions"
+rootscript=/usr/local/bin/e2e-root
+printf '#!/bin/sh\necho root\n' | sudo tee "$rootscript" >/dev/null
+sudo chmod 750 "$rootscript"
+sudo chgrp "$(id -gn)" "$rootscript"
+sysforge artifact adopt "$rootscript" --class script </dev/null
+EDITOR=$editor sysforge artifact edit e2e-root </dev/null
+sysforge artifact deploy e2e-root </dev/null
+sudo grep -q '# edited' "$rootscript" || fail "deploy did not write the root-owned script"
+[[ $(sudo stat -c %a "$rootscript") == 750 ]] || fail "deploy changed the script's permissions"
 
 step "remove it from the live system and from management"
 sysforge artifact remove e2e-tool --purge </dev/null
@@ -43,5 +56,15 @@ sysforge artifact remove e2e-tool --purge </dev/null
 if output_has e2e-tool sysforge artifact list </dev/null; then
     fail "e2e-tool is still managed"
 fi
-sysforge artifact remove e2e-other --purge </dev/null
+
+step "stop managing a script, leaving the live file"
+sysforge artifact unadopt e2e-other </dev/null
+[[ -x $other ]] || fail "unadopt touched the live file"
+output_has "$other" sysforge artifact list --unmanaged </dev/null \
+    || fail "e2e-other is not listed as unmanaged"
+output_has "No candidates to review" sysforge artifact review </dev/null \
+    || fail "review offered back an unadopted script"
+rm -f "$other"
+sysforge artifact remove e2e-root --purge </dev/null
+[[ ! -e $rootscript ]] || fail "artifact remove left the root-owned script"
 assert_no_sentinel

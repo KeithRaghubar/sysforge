@@ -50,7 +50,8 @@ run it. Every command it runs as root goes through `sudo` from one function in t
 - The [build sandbox](sandbox.md), when you turn it on, adds a `[sysforge-local]` repo to the
   chroot's `pacman.conf` and applies your `cpu_quota`/`mem_limit` to the container's systemd
   slice for as long as the build runs.
-- `sysforge artifact deploy` and `remove` write or delete the files you adopted, and
+- `sysforge artifact deploy` and `remove` write or delete [the files you adopted](own-files.md)
+  (a script in your own directories needs no sudo), and
   `pre_build_snapshot = true` (off by default) takes a btrfs snapshot before builds
   (`--snapshot`/`--no-snapshot` on `build` and `update` decide one run).
 - While `build`, `update`, `bench` or a build stage of `sysforge run` works, it holds a logind

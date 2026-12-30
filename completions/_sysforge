@@ -365,7 +365,9 @@ _sysforge_artifact() {
         list) _sysforge_artifact_list ;;
         review) _sysforge_artifact_review ;;
         adopt) _sysforge_artifact_adopt ;;
+        unadopt) _sysforge_artifact_unadopt ;;
         edit) _sysforge_artifact_edit ;;
+        diff) _sysforge_artifact_diff ;;
         deploy) _sysforge_artifact_deploy ;;
         remove) _sysforge_artifact_remove ;;
       esac
@@ -378,7 +380,9 @@ _sysforge_artifact_subcommands() {
     'list:list managed artifacts'
     'review:interactively offer discovered candidates for adoption'
     'adopt:bring a live artifact under management'
+    'unadopt:stop managing an artifact, leaving the live file in place'
     'edit:edit the managed copy of an artifact'
+    'diff:show what deploying an artifact would change'
     'deploy:push managed content to the live system'
     'remove:remove an artifact from the live system'
   )
@@ -402,7 +406,18 @@ _sysforge_artifact_adopt() {
     '1:path:_files'
 }
 
+_sysforge_artifact_unadopt() {
+  _arguments \
+    '--force[discard a managed copy that differs from the live file]' \
+    '1:name:'
+}
+
 _sysforge_artifact_edit() {
+  _arguments \
+    '1:name:'
+}
+
+_sysforge_artifact_diff() {
   _arguments \
     '1:name:'
 }

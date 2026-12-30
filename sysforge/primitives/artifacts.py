@@ -12,9 +12,9 @@ never a template: discovery proposes candidates, the user adopts deliberately.
 Three locations, three roles:
 
   * ``USER_DATA_DIR/artifacts/``  — authoritative content. Irreplaceable.
-  * ``<state_dir>/artifacts.toml`` — registry metadata. Regenerable by
-    re-hashing. Follows the same state-dir chain as ``build_state.py``
-    (explicit arg > ``SYSFORGE_STATE_DIR`` > ``/var/lib/sysforge``).
+  * ``<state_dir>/artifacts.toml`` — registry metadata: where each file
+    belongs, its class, and what was last deployed. Follows the same state-dir
+    chain as ``build_state.py`` (explicit arg > ``SYSFORGE_STATE_DIR`` > ``/var/lib/sysforge``).
   * the live filesystem — deploy target, owned by the OS.
 
 The registry stores **metadata only**, never content, so the authoritative
@@ -25,11 +25,13 @@ the untrusted side; it must be read, not remembered.
 """
 from __future__ import annotations
 
+import difflib
 import hashlib
 import os
+import stat
 import tempfile
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -124,6 +126,18 @@ class Artifact:
     auth_hash: str
     deployed_hash: str | None
     deployed_at: str | None
+    # The live file's permissions at adoption: what a deploy that has to
+    # recreate the file gives it. None for a row from before 4.2.0-B24.
+    mode: int | None = None
+    # `remove` disabled the unit, so a later deploy can say it stays disabled.
+    was_enabled: bool = False
+
+
+def _mode_from_row(value) -> int | None:
+    try:
+        return int(value, 8) & 0o777
+    except (TypeError, ValueError):
+        return None
 
 
 def _toml_escape(value) -> str:
@@ -220,6 +234,8 @@ class ArtifactRegistry:
                 auth_hash=row.get("auth_hash", ""),
                 deployed_hash=row.get("deployed_hash") or None,
                 deployed_at=row.get("deployed_at") or None,
+                mode=_mode_from_row(row.get("mode")),
+                was_enabled=row.get("was_enabled") is True,
             )
         return out
 
@@ -242,6 +258,10 @@ class ArtifactRegistry:
                 lines.append(f'deployed_hash = "{_toml_escape(art.deployed_hash)}"')
             if art.deployed_at:
                 lines.append(f'deployed_at = "{_toml_escape(art.deployed_at)}"')
+            if art.mode is not None:
+                lines.append(f'mode = "{art.mode:04o}"')
+            if art.was_enabled:
+                lines.append("was_enabled = true")
             lines.append("")
         atomic_write.write_state(self.path, "\n".join(lines))
 
@@ -539,14 +559,16 @@ def iter_drifted(registry) -> list:
     Sibling of :func:`iter_offerable`: that scanner offers *unmanaged*
     candidates for adoption; this one reports *managed* artifacts whose live
     file drifted (:data:`STATUS_DRIFTED` / :data:`STATUS_CONFLICT`) or was
-    removed outside sysforge (:data:`STATUS_MISSING`) — the shapes a pacman
-    transaction can leave behind. Pure read; the sole home for managed-drift
+    removed outside sysforge (:data:`STATUS_MISSING`), the shapes a pacman
+    transaction can leave behind, or whose managed copy is gone
+    (:data:`STATUS_LOST`). One taken away with `artifact remove`
+    (:data:`STATUS_REMOVED`) is where the user put it. Pure read; the sole home for managed-drift
     enumeration (consumers never re-run a ``status_of`` loop).
     """
     out: list = []
     for art in registry.load().values():
         if status_of(registry, art) in (
-            STATUS_DRIFTED, STATUS_CONFLICT, STATUS_MISSING
+            STATUS_DRIFTED, STATUS_CONFLICT, STATUS_MISSING, STATUS_LOST
         ):
             out.append(art)
     return out
@@ -561,6 +583,8 @@ STATUS_PENDING = "pending"
 STATUS_DRIFTED = "drifted"
 STATUS_CONFLICT = "conflict"
 STATUS_MISSING = "missing"
+STATUS_REMOVED = "removed"
+STATUS_LOST = "lost"
 
 
 def status_of(registry, art) -> str:
@@ -571,19 +595,27 @@ def status_of(registry, art) -> str:
     different") and no way to tell which side moved. Knowing what we last
     wrote turns an ambiguous diff into a named state — which is what lets
     ``deploy`` refuse instead of guess.
+
+    Both files are read: the registry's ``auth_hash`` is a record, so a managed
+    copy that is gone or was edited in place would still look ``ok`` by it
+    (4.2.0-B20).
     """
-    del registry  # reserved: content-hash verification lands with adopt
+    auth = hash_file(registry.content_path(art.name))
+    if auth is None:
+        return STATUS_LOST
     live = hash_file(art.dest)
     if live is None:
-        return STATUS_MISSING
+        # Only `remove` clears deployed_hash, so this one was taken away on
+        # purpose rather than deleted behind sysforge's back.
+        return STATUS_REMOVED if art.deployed_hash is None else STATUS_MISSING
 
-    auth_moved = art.auth_hash != art.deployed_hash
+    auth_moved = auth != art.deployed_hash
     live_moved = live != art.deployed_hash
 
     if art.deployed_hash is None:
         # Never deployed, but something exists at dest. No anchor to attribute
         # against — a human must decide.
-        return STATUS_OK if live == art.auth_hash else STATUS_CONFLICT
+        return STATUS_OK if live == auth else STATUS_CONFLICT
 
     if not auth_moved and not live_moved:
         return STATUS_OK
@@ -663,6 +695,16 @@ def class_for_path(path, roots=None) -> str | None:
     return None
 
 
+def _write_managed(registry, name: str, data: bytes, mode: int) -> None:
+    """Write the managed copy of *name*, no more readable than the live file."""
+    path = registry.content_path(name)
+    try:
+        atomic_write.write_state(path, data)
+        path.chmod(0o600 | (mode & 0o044))
+    except OSError as exc:
+        raise ArtifactError(f"cannot write the managed copy {path}: {exc}") from exc
+
+
 def adopt(registry, src, cls: str | None = None):
     """Copy *src* into the managed set and record it. Never moves the source.
 
@@ -681,6 +723,11 @@ def adopt(registry, src, cls: str | None = None):
     src = Path(src).expanduser().resolve()
     if cls is None:
         cls = class_for_path(src)
+    if cls is None:
+        raise ArtifactError(
+            f"{src} is not in a scanned directory, so its class is not known: "
+            f"pass --class ({', '.join(ARTIFACT_CLASSES)})"
+        )
     if cls not in ARTIFACT_CLASSES:
         raise ArtifactError(
             f"unknown class {cls!r}: expected one of {', '.join(ARTIFACT_CLASSES)}"
@@ -692,20 +739,25 @@ def adopt(registry, src, cls: str | None = None):
         )
     try:
         data = src.read_bytes()
+        mode = stat.S_IMODE(src.stat().st_mode) & 0o777
     except (FileNotFoundError, IsADirectoryError, PermissionError, OSError) as exc:
         raise ArtifactError(f"{src} not found or unreadable: {exc}") from exc
 
     entries = registry.load()
     if src.name in entries:
-        raise ArtifactError(f"{src.name} is already managed")
+        held = entries[src.name].dest
+        raise ArtifactError(
+            f"{src.name} is already managed" if held == src else
+            f"the name {src.name} is already taken by {held}: two managed "
+            "files cannot share a name"
+        )
 
-    registry.content_dir.mkdir(parents=True, exist_ok=True)
-    registry.content_path(src.name).write_bytes(data)
+    _write_managed(registry, src.name, data, mode)
 
     digest = hash_bytes(data)
     art = Artifact(
         name=src.name, dest=src, cls=cls,
-        auth_hash=digest, deployed_hash=digest, deployed_at=_now_iso(),
+        auth_hash=digest, deployed_hash=digest, deployed_at=_now_iso(), mode=mode,
     )
     entries[src.name] = art
     registry.save(entries)
@@ -732,11 +784,7 @@ def rehash(registry, name: str):
         data = registry.content_path(name).read_bytes()
     except OSError as exc:
         raise ArtifactError(f"managed copy of {name} unreadable: {exc}") from exc
-    updated = Artifact(
-        name=art.name, dest=art.dest, cls=art.cls,
-        auth_hash=hash_bytes(data),
-        deployed_hash=art.deployed_hash, deployed_at=art.deployed_at,
-    )
+    updated = replace(art, auth_hash=hash_bytes(data))
     entries[name] = updated
     registry.save(entries)
     return updated
@@ -793,7 +841,8 @@ def script_root_on_path(root=None) -> bool | None:
 # Deploy/remove — per-class live-filesystem contracts
 # ---------------------------------------------------------------------------
 
-# Live-file permission mode per class.
+# Permissions for a live file that has to be created and whose own are not
+# recorded; see _deploy_mode.
 _LIVE_MODE = {
     CLASS_SCRIPT: 0o755,
     CLASS_UNIT: 0o644,
@@ -818,23 +867,62 @@ def unit_is_enabled(unit: str) -> bool:
         return False
 
 
-def write_live(art, data: bytes) -> None:
-    """Install *data* at the artifact's destination with its class mode.
+def unit_was_enabled(unit: str) -> bool:
+    """True when `systemctl enable` was run for *unit*.
 
-    Scripts land in the user's own tree and must not escalate; units and
-    hooks live in root-owned system dirs and go through ``run_privileged``.
-    The privileged path stages *data* through a ``NamedTemporaryFile`` (owned
-    by the invoking user, mode 0600) — that's fine, because the escalated
-    ``install`` reads the temp file as root, which can always read a file the
-    invoking user owns; the mode only matters for *other* unprivileged users,
-    who must not be able to read it before install claims it.
+    Narrower than :func:`unit_is_enabled`, whose exit status also covers a
+    ``static`` or ``alias`` unit, which nobody enabled and nobody can.
     """
-    mode = _LIVE_MODE[art.cls]
+    try:
+        cp = run.capture(["systemctl", "is-enabled", unit])
+    except OSError:
+        return False
+    return cp is not None and (cp.stdout or "").strip() in ("enabled", "enabled-runtime")
+
+
+def _deploy_mode(art) -> int:
+    """The live file's own permissions, else those it was adopted with, else
+    the class default: a deploy changes content, not who may read it."""
+    try:
+        return stat.S_IMODE(art.dest.stat().st_mode) & 0o777
+    except OSError:
+        return art.mode if art.mode is not None else _LIVE_MODE[art.cls]
+
+
+def _user_can_replace(path: Path) -> bool:
+    """Whether this user can create or replace *path*: its directory, or the
+    nearest one that exists, is writable."""
+    parent = path.parent
+    while not parent.exists() and parent != parent.parent:
+        parent = parent.parent
+    return os.access(parent, os.W_OK | os.X_OK)
+
+
+def write_live(art, data: bytes) -> None:
+    """Install *data* at the artifact's destination, keeping its permissions.
+
+    A script in the user's own tree must not escalate; units, hooks and a
+    script in a root-owned directory (``/usr/local/bin``) go through
+    ``run_privileged``. That path stages *data* through a
+    ``NamedTemporaryFile`` (owned by the invoking user, mode 0600), which is
+    fine, because the escalated ``install`` reads the temp file as root; the
+    mode only matters for *other* unprivileged users, who must not be able to
+    read it before install claims it.
+    """
+    mode = _deploy_mode(art)
     if art.cls not in _PRIVILEGED_CLASSES:
-        art.dest.parent.mkdir(parents=True, exist_ok=True)
-        art.dest.write_bytes(data)
-        art.dest.chmod(mode)
-        return
+        in_place = os.access(art.dest, os.W_OK)
+        if in_place or _user_can_replace(art.dest):
+            try:
+                if in_place:
+                    art.dest.write_bytes(data)
+                else:
+                    atomic_write.write_state(art.dest, data)
+                if stat.S_IMODE(art.dest.stat().st_mode) != mode:
+                    art.dest.chmod(mode)
+            except OSError as exc:
+                raise ArtifactError(f"cannot write {art.dest}: {exc}") from exc
+            return
     with tempfile.NamedTemporaryFile("wb", delete=False) as tf:
         tf.write(data)
         tmp = tf.name
@@ -846,8 +934,13 @@ def write_live(art, data: bytes) -> None:
         Path(tmp).unlink(missing_ok=True)
 
 
-def post_deploy(art) -> None:
-    """Class post-deploy action. Units need systemd told; nothing else does."""
+def reload_after_change(art) -> None:
+    """Tell systemd a unit file was written or deleted; it otherwise keeps the
+    old one loaded. Nothing else needs telling.
+
+    Called once the registry is saved: the reload fails where systemd isn't
+    running (a chroot), and the file has changed all the same.
+    """
     if art.cls == CLASS_UNIT:
         run_privileged(["systemctl", "daemon-reload"], tag="artifact")
 
@@ -865,11 +958,30 @@ def pre_remove(art) -> None:
 
 
 def remove_live(art) -> None:
-    """Unlink the live file, escalating for root-owned classes."""
-    if art.cls not in _PRIVILEGED_CLASSES:
-        art.dest.unlink(missing_ok=True)
+    """Unlink the live file, escalating where its directory is root's."""
+    if art.cls not in _PRIVILEGED_CLASSES and _user_can_replace(art.dest):
+        try:
+            art.dest.unlink(missing_ok=True)
+        except OSError as exc:
+            raise ArtifactError(f"cannot remove {art.dest}: {exc}") from exc
         return
     run_privileged(["rm", "-f", str(art.dest)], tag="artifact")
+
+
+def _refuse_lost(registry, art) -> None:
+    """Raise for an artifact whose managed copy is gone, saying what is left."""
+    where = registry.content_path(art.name)
+    if hash_file(art.dest) is None:
+        raise ArtifactError(
+            f"{art.name}: the managed copy ({where}) and the live file "
+            f"({art.dest}) are both gone. `sysforge artifact unadopt "
+            f"{art.name}` drops the entry."
+        )
+    raise ArtifactError(
+        f"{art.name}: the managed copy ({where}) is gone, and the live file is "
+        f"the only one left. `sysforge artifact deploy {art.name} --adopt-live` "
+        "makes a new managed copy from it."
+    )
 
 
 def deploy(registry, name: str, *, force: bool = False,
@@ -883,9 +995,11 @@ def deploy(registry, name: str, *, force: bool = False,
 
     ``adopt_live`` overwrites the authoritative managed copy with live content,
     so its scope is fenced to the states where that is the point: ``drifted`` /
-    ``conflict`` (the drift it resolves) and ``ok`` (a harmless no-op). It
-    refuses on ``pending`` — where it would silently discard an undeployed
-    managed edit — and on ``missing`` — where there is no live file to adopt.
+    ``conflict`` (the drift it resolves), ``lost`` (no managed copy to
+    overwrite) and ``ok`` (a no-op). It refuses on ``pending`` — where it would
+    silently discard an undeployed managed edit — and on ``missing`` /
+    ``removed`` — where there is no live file to adopt. The live file is the
+    winner there, so it is read and not written: no sudo, no changed mode.
     """
     if force and adopt_live:
         raise ArtifactError("--force and --adopt-live are mutually exclusive")
@@ -903,7 +1017,7 @@ def deploy(registry, name: str, *, force: bool = False,
             f"you have not deployed yet with the older live file. Deploy the "
             f"pending change first (plain `deploy`), or re-edit the managed copy."
         )
-    if adopt_live and status == STATUS_MISSING:
+    if adopt_live and status in (STATUS_MISSING, STATUS_REMOVED):
         raise ArtifactError(
             f"{name}: the live file is absent, so there is nothing to adopt. "
             f"Deploy without --adopt-live to (re)create it from the managed copy."
@@ -912,31 +1026,114 @@ def deploy(registry, name: str, *, force: bool = False,
     if status in (STATUS_DRIFTED, STATUS_CONFLICT) and not (force or adopt_live):
         raise ArtifactError(
             f"{name} is {status}: the live file changed outside sysforge. "
-            f"Re-run with --force (managed copy wins, discards the live edit) "
+            f"See what changed with `sysforge artifact diff {name}`, then "
+            f"re-run with --force (managed copy wins, discards the live edit) "
             f"or --adopt-live (live file wins, updates the managed copy)."
         )
 
-    if adopt_live:
-        # Safe: missing already refused above, so dest exists here.
-        live_data = Path(art.dest).read_bytes()
-        registry.content_path(name).write_bytes(live_data)
-        art = rehash(registry, name)
-
-    data = registry.content_path(name).read_bytes()
-    if status == STATUS_OK and not adopt_live:
+    if status == STATUS_OK:
         return STATUS_OK
+    if status == STATUS_LOST and (not adopt_live or hash_file(art.dest) is None):
+        _refuse_lost(registry, art)
 
-    write_live(art, data)
-    post_deploy(art)
+    if adopt_live:
+        try:
+            data = art.dest.read_bytes()
+            mode = stat.S_IMODE(art.dest.stat().st_mode) & 0o777
+        except OSError as exc:
+            raise ArtifactError(f"cannot read {art.dest}: {exc}") from exc
+        _write_managed(registry, name, data, mode)
+        art = replace(art, mode=mode)
+    else:
+        try:
+            data = registry.content_path(name).read_bytes()
+        except OSError as exc:
+            raise ArtifactError(f"managed copy of {name} unreadable: {exc}") from exc
+        write_live(art, data)
 
     digest = hash_bytes(data)
     entries = registry.load()
-    entries[name] = Artifact(
-        name=art.name, dest=art.dest, cls=art.cls,
-        auth_hash=digest, deployed_hash=digest, deployed_at=_now_iso(),
+    entries[name] = replace(
+        art, auth_hash=digest, deployed_hash=digest, deployed_at=_now_iso(),
+        was_enabled=False,
     )
     registry.save(entries)
+    if not adopt_live:
+        reload_after_change(art)
     return STATUS_OK
+
+
+def diff(registry, name: str) -> list[str]:
+    """What deploying *name* would change, as unified-diff lines.
+
+    From the live file to the managed copy, so ``+`` is what `deploy --force`
+    writes and ``-`` what it discards. Empty when they match. An absent live
+    file diffs as empty; an absent managed copy raises, since there is nothing
+    a deploy could write.
+    """
+    art = registry.load().get(name)
+    if art is None:
+        raise ArtifactError(f"{name} is not managed")
+    try:
+        managed = registry.content_path(name).read_bytes()
+    except FileNotFoundError:
+        _refuse_lost(registry, art)
+        raise
+    except OSError as exc:
+        raise ArtifactError(f"managed copy of {name} unreadable: {exc}") from exc
+    label = str(art.dest)
+    try:
+        live = art.dest.read_bytes()
+    except (FileNotFoundError, NotADirectoryError):
+        live, label = b"", f"{art.dest} (absent)"
+    except OSError as exc:
+        raise ArtifactError(f"cannot read {art.dest}: {exc}") from exc
+    if live == managed:
+        return []
+    try:
+        old, new = live.decode("utf-8"), managed.decode("utf-8")
+    except UnicodeDecodeError:
+        return [f"{label} and its managed copy differ (not text)"]
+    return list(difflib.unified_diff(
+        old.splitlines(), new.splitlines(), f"{label} (live)",
+        f"{registry.content_path(name)} (managed)", lineterm="",
+    )) or [f"{label} and its managed copy differ only in line endings"]
+
+
+def unadopt(registry, ignore, name: str, *, force: bool = False):
+    """Stop managing *name*: drop the managed copy, leave the live file alone.
+
+    The inverse of :func:`adopt`. Refuses unless *force* when the managed copy
+    holds something the live file does not, since it is deleted. The live file
+    is recorded in *ignore*: `artifact review` would otherwise offer it back,
+    and `update` count it as new, on the next run.
+    """
+    entries = registry.load()
+    art = entries.get(name)
+    if art is None:
+        raise ArtifactError(f"{name} is not managed")
+    live = hash_file(art.dest)
+    managed = hash_file(registry.content_path(name))
+    if managed is not None and managed != live and not force:
+        what = ("there is no live file, so the managed copy is the only one"
+                if live is None else
+                "the managed copy differs from the live file "
+                f"(`sysforge artifact diff {name}` shows how)")
+        raise ArtifactError(
+            f"{name}: {what}, and unadopt deletes it. Deploy it first, or "
+            "re-run with --force to discard it."
+        )
+    if live is not None:
+        declined = ignore.load()
+        declined[art.dest] = live
+        ignore.save(declined)
+    del entries[name]
+    registry.save(entries)
+    try:
+        registry.content_path(name).unlink(missing_ok=True)
+    except OSError as exc:
+        raise ArtifactError(f"cannot delete the managed copy of {name}: {exc}") from exc
+    return art
 
 
 def remove(registry, name: str, *, purge: bool = False, force: bool = False) -> None:
@@ -951,8 +1148,10 @@ def remove(registry, name: str, *, purge: bool = False, force: bool = False) -> 
     exist nowhere else, so unlinking it (privileged ``rm`` for units/hooks)
     would destroy them silently. ``--force`` proceeds anyway; to keep the live
     version, ``deploy --adopt-live`` pulls it into the managed copy first.
-    ``ok`` / ``pending`` / ``missing`` remove without force — the live file is
-    either reproducible from the managed copy or already gone.
+    A ``lost`` one refuses too while its live file is there: that is the only
+    copy left. ``ok`` / ``pending`` / ``missing`` / ``removed`` remove without
+    force — the live file is either reproducible from the managed copy or
+    already gone.
     """
     entries = registry.load()
     art = entries.get(name)
@@ -967,7 +1166,13 @@ def remove(registry, name: str, *, purge: bool = False, force: bool = False) -> 
             f"--force to remove anyway, or `deploy --adopt-live` first to save "
             f"the live version into the managed copy."
         )
+    if status == STATUS_LOST and not force and hash_file(art.dest) is not None:
+        _refuse_lost(registry, art)
 
+    was_enabled = art.was_enabled or (
+        art.cls == CLASS_UNIT and unit_was_enabled(art.dest.name))
+    # The permissions go with the file, so keep them for a later deploy.
+    mode = _deploy_mode(art)
     pre_remove(art)
     remove_live(art)
 
@@ -975,8 +1180,9 @@ def remove(registry, name: str, *, purge: bool = False, force: bool = False) -> 
         registry.content_path(name).unlink(missing_ok=True)
         del entries[name]
     else:
-        entries[name] = Artifact(
-            name=art.name, dest=art.dest, cls=art.cls,
-            auth_hash=art.auth_hash, deployed_hash=None, deployed_at=None,
+        entries[name] = replace(
+            art, deployed_hash=None, deployed_at=None, mode=mode,
+            was_enabled=was_enabled,
         )
     registry.save(entries)
+    reload_after_change(art)

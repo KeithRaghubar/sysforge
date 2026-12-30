@@ -297,7 +297,7 @@ _sysforge_doctor() {
 _sysforge_artifact() {
     _sysforge_flag_arg && return
     if [[ -z $subverb ]]; then
-        COMPREPLY=( $(compgen -W "list review adopt edit deploy remove" -- "$cur") )
+        COMPREPLY=( $(compgen -W "list review adopt unadopt edit diff deploy remove" -- "$cur") )
         return
     fi
     case "$subverb" in
@@ -314,7 +314,10 @@ _sysforge_artifact() {
         review)
             [[ $cur == -* ]] && COMPREPLY=( $(compgen -W "--all --include-unknown" -- "$cur") )
             ;;
-        edit)
+        unadopt)
+            [[ $cur == -* ]] && COMPREPLY=( $(compgen -W "--force" -- "$cur") )
+            ;;
+        edit|diff)
             ;;
         deploy)
             [[ $cur == -* ]] && COMPREPLY=( $(compgen -W "--all --force --adopt-live" -- "$cur") )
@@ -553,7 +556,7 @@ _sysforge_help() {
     fi
     local subs=""
     case "$subverb" in
-        artifact) subs="list review adopt edit deploy remove" ;;
+        artifact) subs="list review adopt unadopt edit diff deploy remove" ;;
         config)   subs="merge" ;;
         doctor)   subs="system pkg" ;;
         packages) subs="list add add-group remove" ;;

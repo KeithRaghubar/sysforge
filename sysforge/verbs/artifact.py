@@ -11,11 +11,30 @@ carry no sentinel; the mutating ones (deploy/remove) set
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 from sysforge import log
 from sysforge.primitives import artifacts, editor, prompt
 from sysforge.verbs.base import ExecResult, PreCheckResult, Verb, VerbGroup
 
 _log = log.get_logger("ARTIFACT")
+
+
+# What to do about each status that needs something, in the order it matters.
+_NEXT_STEP = (
+    (artifacts.STATUS_LOST, "the managed copy is gone; "
+     "`sysforge artifact deploy NAME --adopt-live` makes one from the live file"),
+    (artifacts.STATUS_CONFLICT, "both copies changed; see `sysforge artifact diff NAME`, "
+     "then `deploy NAME --force` (keep the managed copy) or `--adopt-live` (keep the live file)"),
+    (artifacts.STATUS_DRIFTED, "the live file changed; see `sysforge artifact diff NAME`, "
+     "then `deploy NAME --adopt-live` (keep the change) or `--force` (undo it)"),
+    (artifacts.STATUS_MISSING, "the live file was deleted; "
+     "`sysforge artifact deploy NAME` puts it back"),
+    (artifacts.STATUS_PENDING, "the managed copy has an edit that isn't live; "
+     "`sysforge artifact deploy NAME` writes it"),
+    (artifacts.STATUS_REMOVED, "you removed it; "
+     "`sysforge artifact deploy NAME` puts it back"),
+)
 
 
 class ArtifactListVerb(Verb):
@@ -54,12 +73,27 @@ class ArtifactListVerb(Verb):
         if not rows:
             _log.ui("No managed artifacts.")
         else:
-            _log.ui(f"{'STATUS':<9} {'OWNER':<9} {'CLASS':<13} NAME")
+            width = max(4, *(len(row["name"]) for row in rows))
+            _log.ui(f"{'STATUS':<9} {'OWNER':<9} {'CLASS':<13} {'NAME':<{width}} PATH")
             for row in rows:
                 _log.ui(
                     f"{row['status']:<9} {row['owner']:<9} "
-                    f"{row['cls']:<13} {row['name']}"
+                    f"{row['cls']:<13} {row['name']:<{width}} {row['dest']}"
                 )
+            mine = {row["status"] for row in rows
+                    if row["owner"] != artifacts.OWNER_SYSFORGE}
+            hints = [(st, text) for st, text in _NEXT_STEP if st in mine]
+            if hints:
+                _log.ui("")
+            for st, text in hints:
+                _log.ui(f"{st}: {text}")
+
+        # The rows show where each managed file lives; this is where a new one
+        # is looked for, managed files in it or not.
+        _log.ui("")
+        _log.ui("Scanned for files to adopt ([artifacts] roots in sysforge.toml):")
+        for root, cls in artifacts.roots_from_config():
+            _log.ui(f"  {cls:<13} {Path(root).expanduser()}")
 
         on_path = artifacts.script_root_on_path()
         if on_path is False:
@@ -224,7 +258,7 @@ class ArtifactReviewVerb(Verb):
             )
         if failed:
             _log.ui(f"{failed} candidate(s) could not be adopted; see errors above.")
-        return ExecResult(exit_code=0)
+        return ExecResult(exit_code=1 if failed else 0)
 
 
 class ArtifactAdoptVerb(Verb):
@@ -262,6 +296,95 @@ class ArtifactAdoptVerb(Verb):
         return ExecResult(exit_code=0)
 
 
+class ArtifactUnadoptVerb(Verb):
+    """Drop an artifact from the managed set. Touches no live system file."""
+
+    name = "artifact-unadopt"
+    requires_sentinel = False
+
+    @classmethod
+    def add_parser(cls, sub):
+        p = sub.add_parser(
+            "unadopt", help="Stop managing an artifact, leaving the live file in place.")
+        p.add_argument("name", metavar="NAME", help="Registry name of the artifact.")
+        p.add_argument("--force", action="store_true",
+            help="Discard a managed copy that differs from the live file.")
+        p.set_defaults(verb_cls=cls)
+        return p
+
+    def pre_check(self, args) -> PreCheckResult:
+        del args
+        return PreCheckResult()
+
+    def execute(self, args, pre: PreCheckResult) -> ExecResult:
+        del pre
+        state_dir = getattr(args, "state_dir", None)
+        try:
+            art = artifacts.unadopt(
+                artifacts.ArtifactRegistry(state_dir=state_dir),
+                artifacts.IgnoreList(state_dir=state_dir),
+                args.name, force=args.force,
+            )
+        except artifacts.ArtifactError as exc:
+            _log.error(str(exc))
+            return ExecResult(exit_code=1)
+        _log.ui(f"{art.name} is no longer managed; {art.dest} is unchanged. "
+                "`sysforge artifact review` won't offer it again until it changes.")
+        return ExecResult(exit_code=0)
+
+
+class ArtifactDiffVerb(Verb):
+    """Show how the live files differ from their managed copies. Read-only."""
+
+    name = "artifact-diff"
+    requires_sentinel = False
+
+    @classmethod
+    def add_parser(cls, sub):
+        p = sub.add_parser(
+            "diff", help="Show what deploying an artifact would change.")
+        p.add_argument("name", nargs="?", metavar="NAME",
+            help="Registry name of the artifact (default: every one that differs).")
+        p.set_defaults(verb_cls=cls)
+        return p
+
+    def pre_check(self, args) -> PreCheckResult:
+        del args
+        return PreCheckResult()
+
+    def execute(self, args, pre: PreCheckResult) -> ExecResult:
+        del pre
+        registry = artifacts.ArtifactRegistry(
+            state_dir=getattr(args, "state_dir", None)
+        )
+        try:
+            entries = registry.load()
+        except artifacts.ArtifactError as exc:
+            _log.error(str(exc))
+            return ExecResult(exit_code=1)
+        if args.name:
+            names = [args.name]
+        else:
+            # One removed on purpose has no live file to compare with.
+            names = [n for n in sorted(entries) if artifacts.status_of(
+                registry, entries[n]) != artifacts.STATUS_REMOVED]
+        failed = shown = 0
+        for name in names:
+            try:
+                lines = artifacts.diff(registry, name)
+            except artifacts.ArtifactError as exc:
+                _log.error(str(exc))
+                failed += 1
+                continue
+            shown += bool(lines)
+            for line in lines:
+                _log.ui(line)
+        if not shown and not failed:
+            _log.ui(f"{args.name}: the live file matches the managed copy." if args.name
+                    else "Every live file matches its managed copy.")
+        return ExecResult(exit_code=1 if failed else 0)
+
+
 class ArtifactEditVerb(Verb):
     """Open the managed copy in an editor, then re-hash. Live file untouched."""
 
@@ -292,6 +415,13 @@ class ArtifactEditVerb(Verb):
         if args.name not in entries:
             _log.error(f"{args.name} is not managed")
             return ExecResult(exit_code=1)
+        if artifacts.status_of(registry, entries[args.name]) == artifacts.STATUS_LOST:
+            # An editor would open an empty file under this name.
+            _log.error(
+                f"{args.name}: the managed copy is gone. If the live file is still there, "
+                f"`sysforge artifact deploy {args.name} --adopt-live` makes a new one from it."
+            )
+            return ExecResult(exit_code=1)
 
         editor_bin, source = editor.resolve_editor()
         if not editor_bin:
@@ -305,7 +435,11 @@ class ArtifactEditVerb(Verb):
             _log.error(f"editor exited with status {rc}; not re-hashing")
             return ExecResult(exit_code=1)
 
-        art = artifacts.rehash(registry, args.name)
+        try:
+            art = artifacts.rehash(registry, args.name)
+        except artifacts.ArtifactError as exc:
+            _log.error(str(exc))
+            return ExecResult(exit_code=1)
         status = artifacts.status_of(registry, art)
         _log.ui(f"{art.name}: {status}")
         if status == artifacts.STATUS_PENDING:
@@ -362,18 +496,24 @@ class ArtifactDeployVerb(Verb):
             art = entries.get(name)
             # Read status before the mutation so an already-`ok` artifact is
             # reported as unchanged rather than as if we wrote it.
-            was_ok = (
-                art is not None
-                and artifacts.status_of(registry, art) == artifacts.STATUS_OK
-            )
+            status = artifacts.status_of(registry, art) if art is not None else None
+            if status == artifacts.STATUS_REMOVED and getattr(args, "all", False):
+                _log.ui(f"{name}: skipped, you removed it "
+                        f"(`sysforge artifact deploy {name}` puts it back)")
+                continue
             try:
                 artifacts.deploy(
                     registry, name, force=force, adopt_live=adopt_live,
                 )
-                if was_ok and not force and not adopt_live:
+                if status == artifacts.STATUS_OK:
                     _log.ui(f"{name}: ok (unchanged)")
+                elif adopt_live:
+                    _log.ui(f"Updated the managed copy of {name} from the live file")
                 else:
                     _log.ui(f"Deployed {name}")
+                    if art is not None and art.was_enabled:
+                        _log.ui(f"{name} was enabled before you removed it: "
+                                f"`sudo systemctl enable --now {name}` turns it back on")
                 # The PATH warning is about where the script lives, not whether
                 # this run rewrote it — a current-but-off-PATH script is still
                 # unrunnable by name — so a successfully-processed script counts
@@ -449,16 +589,20 @@ class ArtifactRemoveVerb(Verb):
             _log.error(str(exc))
             return ExecResult(exit_code=1)
         _log.ui(f"Removed {args.name}" + (" (purged)" if args.purge else ""))
+        if not args.purge:
+            _log.ui(f"The managed copy is kept: `sysforge artifact deploy {args.name}` "
+                    "puts it back")
         return ExecResult(exit_code=0)
 
 
-#: `sysforge artifact`: list (default), review, adopt, edit, deploy, remove.
+#: `sysforge artifact`: list (default), review, adopt, unadopt, edit, diff, deploy, remove.
 ARTIFACT_GROUP = VerbGroup(
     name="artifact",
     help="Inventory user-authored scripts, units, and pacman hooks.",
     dest="artifact_cmd",
     members=(ArtifactListVerb, ArtifactReviewVerb, ArtifactAdoptVerb,
-             ArtifactEditVerb, ArtifactDeployVerb, ArtifactRemoveVerb),
+             ArtifactUnadoptVerb, ArtifactEditVerb, ArtifactDiffVerb,
+             ArtifactDeployVerb, ArtifactRemoveVerb),
     default=ArtifactListVerb,
     defaults={"artifact_cmd": "list"},
 )

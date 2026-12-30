@@ -47,6 +47,12 @@
     "NAME": null
    }
   },
+  "artifact diff": {
+   "flags": {},
+   "positionals": {
+    "NAME": null
+   }
+  },
   "artifact edit": {
    "flags": {},
    "positionals": {
@@ -74,6 +80,14 @@
     "--include-unknown": null
    },
    "positionals": {}
+  },
+  "artifact unadopt": {
+   "flags": {
+    "--force": null
+   },
+   "positionals": {
+    "NAME": null
+   }
   },
   "bench package": {
    "flags": {
