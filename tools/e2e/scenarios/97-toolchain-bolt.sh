@@ -53,10 +53,12 @@ echo "${version%%.*}" | sudo tee "$store/clang.profdata.version" >/dev/null
 
 log=~/e2e/toolchain.log
 # toolchain [FLAG]...: `run toolchain` at a terminal, its prompts answered yes,
-# the output kept in $log.
+# the output kept in $log, without its colours: they would split what the
+# checks below look for.
 toolchain() {
     answer 'Proceed with .*\[y/N\]' 'y\n' 'Reuse existing profdata' 'y\n' -- \
         sysforge run toolchain --no-update "$@" | tee "$log"
+    sed -i 's/\x1b\[[0-9;]*m//g' "$log"
     assert_no_sentinel
 }
 logged() {
