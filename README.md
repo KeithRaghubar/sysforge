@@ -118,6 +118,15 @@ file it writes, every root command it runs, and how to undo it, for one package 
 
 ---
 
+## Documentation
+
+Every guide is in [docs/guides](docs/guides/), some with a recording or a diagram of what they
+describe. [Getting started](docs/guides/getting-started.md) is the first one to read,
+[Everyday commands](docs/guides/commands.md) the one to come back to. In a terminal,
+`sysforge help` and `man sysforge` cover every command and option.
+
+---
+
 ## About
 
 SysForge started as a tool to streamline its author's own Arch Linux build and maintenance workflow on a daily-driver machine, and grew into a general-purpose AUR helper. The codebase is developed essentially end-to-end with Claude Code, but it is deliberately structured to stay hand-editable: the modular design docs under `docs/design/` are the source of truth, every module has a documented owner and API, and the full test suite gates every change. Planned features live in [ROADMAP.md](ROADMAP.md).

@@ -318,6 +318,12 @@ https://keepachangelog.com/en/1.1.0/
   - **Now:** `docs/guides/own-files.md` explains why you would use them, what each status means, and how to
     change, remove or stop managing a file.
 
+---
+
+- **`4.2.0-DOC6` — the README says where the guides are.**
+  - **Before:** it linked single guides within the text, and never the folder that holds them all.
+  - **Now:** a short Documentation section near the end links it, and names the two guides to start with.
+
 ## Fixed
 
 - **`4.0.0-B20` — the PGO toolchain build stops when its first pass leaves no clang to train with.**
