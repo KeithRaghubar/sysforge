@@ -163,8 +163,8 @@ def _print_deps(pkgbuild_path: Path, pkgmeta: dict, deps: list) -> None:
     if isinstance(pkgname, list):
         pkgname = pkgname[0] if pkgname else "(unknown)"
 
-    log.result(f"Package:   {pkgname}")
-    log.result(f"PKGBUILD:  {pkgbuild_path}")
+    log.result(f"{log.cyan('Package:')}   {pkgname}")
+    log.result(f"{log.cyan('PKGBUILD:')}  {pkgbuild_path}")
     log.result()
 
     aur_deps = [d for d in deps if d.source == "aur"]
@@ -173,33 +173,33 @@ def _print_deps(pkgbuild_path: Path, pkgmeta: dict, deps: list) -> None:
     unknown = [d for d in deps if d.source == "unknown"]
 
     if aur_deps:
-        log.result(f"AUR dependencies ({len(aur_deps)}); build order:")
+        log.result(f"{log.cyan('AUR dependencies')} ({len(aur_deps)}); build order:")
         for i, dep in enumerate(aur_deps, 1):
             req = ", ".join(dep.required_by)
             path_str = f"  {dep.pkgbuild_path}" if dep.pkgbuild_path else ""
             log.result(f"  {i:>3}. {dep.name}  (depth {dep.depth}, required by {req}){path_str}")
     else:
-        log.result("AUR dependencies: (none)")
+        log.result(f"{log.cyan('AUR dependencies:')} (none)")
 
     if repo_deps:
-        log.result(f"\nRepo dependencies ({len(repo_deps)}); installed via pacman:")
+        log.result(f"\n{log.cyan('Repo dependencies')} ({len(repo_deps)}); installed via pacman:")
         for dep in sorted(repo_deps, key=lambda d: d.name):
             req = ", ".join(dep.required_by)
             log.result(f"       {dep.name}  (required by {req})")
 
     if unknown:
-        log.result(f"\nUnresolved ({len(unknown)}); not found in repos or AUR:")
+        log.result(f"\n{log.red('Unresolved')} ({len(unknown)}); not found in repos or AUR:")
         for dep in unknown:
             req = ", ".join(dep.required_by)
             log.result(f"    !  {dep.name}  (required by {req})")
 
     if installed:
-        log.result(f"\nInstalled ({len(installed)}); already satisfied:")
+        log.result(f"\n{log.cyan('Installed')} ({len(installed)}); already satisfied:")
         for dep in sorted(installed, key=lambda d: d.name):
             req = ", ".join(dep.required_by)
             log.result(f"       {dep.name}  (required by {req})")
 
-    log.result(f"\nSummary: {len(aur_deps)} AUR | {len(repo_deps)} repo | "
+    log.result(f"\n{log.cyan('Summary:')} {len(aur_deps)} AUR | {len(repo_deps)} repo | "
                f"{len(installed)} installed | {len(unknown)} unknown")
 
 
