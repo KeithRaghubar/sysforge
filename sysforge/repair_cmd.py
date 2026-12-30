@@ -13,12 +13,36 @@ from __future__ import annotations
 
 from sysforge import log, repair_core
 from sysforge.primitives import build_lock, journal, prepared_repairs, prompt, repair_queue
+from sysforge.primitives.build_state import BuildState
 from sysforge.primitives.config import load_config
 from sysforge.primitives.paths import resolve_state_dir
 from sysforge.primitives.sleep_inhibit import WHAT_SLEEP
 from sysforge.verbs.base import ExecResult, PreCheckResult, Verb
 
 _log = log.get_logger("REPAIR")
+
+
+def _plan_lines(repair_plan, state_dir) -> list[str]:
+    """What the repair will do, with each rebuild's expected time and their
+    total (4.2.0-F8)."""
+    from sysforge.primitives import build_estimate
+    rebuilds = [t for t in repair_plan.targets if t.pkgbase not in repair_plan.prepared]
+    seconds = build_estimate.per_target_seconds([t.pkgnames for t in rebuilds],
+                                                BuildState(state_dir))
+    total = build_estimate.format_total(seconds, unknown_mark="?")
+    took = {t.pkgbase: build_estimate.format_duration(s)
+            for t, s in zip(rebuilds, seconds, strict=True)}
+    names, times = (max(map(len, col), default=0) for col in (took, took.values()))
+    lines = []
+    for target in repair_plan.targets:
+        base = target.pkgbase
+        if base in repair_plan.prepared:
+            lines.append(f"  install {base}, already built in the background")
+            continue
+        how = "with its profile" if target.adopt else "with the system's flags"
+        lines.append(f"  rebuild {base:<{names}}  {took[base]:>{times}}  {how}" if total
+                     else f"  rebuild {base} {how}")
+    return lines + ([f"  {total}"] if total else [])
 
 
 class RepairVerb(Verb):
@@ -110,11 +134,8 @@ class RepairVerb(Verb):
         if args.prepare:
             return self._prepare(repair_plan, config, state_dir, args)
         if repair_plan.targets:
-            for target in repair_plan.targets:
-                how = "with its profile" if target.adopt else "with the system's flags"
-                _log.ui(f"  install {target.pkgbase}, already built in the background"
-                        if target.pkgbase in repair_plan.prepared
-                        else f"  rebuild {target.pkgbase} {how}")
+            for line in _plan_lines(repair_plan, state_dir):
+                _log.ui(line)
             built = len(repair_plan.prepared) == len(repair_plan.targets)
             if not args.yes and prompt.prompt_choice(
                     ":: Install? [Y/n] " if built else ":: Rebuild and install? [Y/n] ",
@@ -123,7 +144,8 @@ class RepairVerb(Verb):
                 _log.ui("Nothing changed.")
                 return ExecResult()
         result = repair_core.run_plan(repair_plan, config=config, state_dir=state_dir,
-                                      args=args, sync_source=not args.no_update)
+                                      args=args, sync_source=not args.no_update,
+                                      show_estimate=False)
         return ExecResult(exit_code=repair_core.report(repair_plan, result))
 
 

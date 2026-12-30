@@ -453,8 +453,7 @@ def test_step_preview_shows_build_estimate(tmp_path):
          patch.object(
              build_estimate, "format_estimate",
              lambda *a, **k: (
-                 "Estimated build time: ~1h 00m "
-                 "(1 of 1 packages have history; 0 unknown)"
+                 "Estimated build time: ~1h 00m"
              ),
          ):
         _step_preview(config, None, make_options(), "vi")

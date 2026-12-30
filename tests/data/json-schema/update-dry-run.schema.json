@@ -14,7 +14,8 @@
       "items": {
         "type": "object",
         "required": ["pkgbase", "pkgnames", "action", "installed", "available",
-                     "source", "has_build_record", "library_changes"],
+                     "source", "has_build_record",
+                     "estimated_build_seconds", "library_changes"],
         "additionalProperties": false,
         "properties": {
           "pkgbase": {"type": "string"},
@@ -24,6 +25,7 @@
           "available": {"type": ["string", "null"]},
           "source": {"type": ["string", "null"]},
           "has_build_record": {"type": "boolean"},
+          "estimated_build_seconds": {"type": ["integer", "null"]},
           "library_changes": {
             "type": "array",
             "items": {

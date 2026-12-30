@@ -1044,6 +1044,7 @@
    "packages",
    "packages[].action",
    "packages[].available",
+   "packages[].estimated_build_seconds",
    "packages[].has_build_record",
    "packages[].installed",
    "packages[].library_changes",

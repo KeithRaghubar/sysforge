@@ -404,3 +404,19 @@ def test_a_git_source_held_at_the_built_commit_cannot_move(tmp_path, monkeypatch
     assert why_source_can_move(tmp_path, sha) is None
     subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "b"], check=True)
     assert "upstream commit" in why_source_can_move(tmp_path, sha)
+
+
+def test_the_plan_gives_each_rebuild_its_time_and_the_total(system, capsys):
+    """4.2.0-F8, and the build step doesn't repeat it."""
+    bs = BuildState(system.state)
+    bs.record("ours", "1", "1", "0", "ours", system.state.parent / "src/ours",
+              build_mode="source_built", build_seconds=150)
+    bs.save()
+    assert _repair(system, "--yes") == 0
+    lines = "".join(capsys.readouterr()).splitlines()
+    assert any(line.endswith("rebuild ours    ~2m  with its profile") for line in lines)
+    assert any(line.endswith("rebuild theirs    ?  with the system's flags") for line in lines)
+    assert any("Estimated build time: ~2m, plus 1 package with no history (?)" in line
+               for line in lines)
+    [(_, kwargs)] = system.built
+    assert kwargs["show_estimate"] is False

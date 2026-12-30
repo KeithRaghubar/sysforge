@@ -39,7 +39,7 @@ def test_build_plan_rows_and_marks():
     assert [(r.verb, r.name) for r in plan.rows] == [
         ("rebuild", "htop"), ("rebuild", "mesa"),
         ("upgrade", "firefox"), ("sysupgrade", "pacman -Syu")]
-    assert plan.rows[0].marks == ("review",)
+    assert plan.rows[0].marks == ("PKGBUILD to review",)
     assert plan.rows[1].detail == "flags drifted"
     assert plan.rows[1].marks == ("host build: profile override",)
     assert not plan.is_empty()
@@ -47,10 +47,11 @@ def test_build_plan_rows_and_marks():
 
 def test_render_plan(monkeypatch):
     monkeypatch.setenv("NO_COLOR", "1")
-    plan = up.Plan(posture="P", rows=(up.PlanRow("rebuild", "htop", "1 → 2", ("review",)),))
+    row = up.PlanRow("rebuild", "htop", "1 → 2", ("PKGBUILD to review",))
+    plan = up.Plan(posture="P", rows=(row,))
     lines = up.render_plan(plan)
     assert "Plan: P" in lines[0] and "[UPDATE]" in lines[0]
-    assert lines[1].split() == ["rebuild", "htop", "1", "→", "2", "(review)"]
+    assert lines[1].split() == ["rebuild", "htop", "1", "→", "2", "[PKGBUILD", "to", "review]"]
 
 
 def test_empty_plan():
@@ -86,3 +87,24 @@ def test_the_previewed_upgrade_is_counted_and_named():
     assert row.detail == "2 repo package(s), before the builds: icu, zlib"
     row, = _plan(sysupgrade_pending=True, sysupgrade_deferred="why").rows
     assert "after the builds: why" in row.detail
+
+
+def test_build_times_have_a_column_before_the_version(monkeypatch):
+    """4.2.0-F8: only what is compiled has a time, and the total says what `?` is."""
+    monkeypatch.setenv("NO_COLOR", "1")
+    lines = up.render_plan(_plan(
+        to_build=[_r("mesa"), _r("htop"), _r("new")], pending_pacman_upgrade=[_r("firefox")],
+        review_marks={"htop"}, build_seconds={"mesa": 3725, "htop": 45, "new": None}))
+    assert lines[1:] == [
+        "    rebuild    mesa     ~1h 02m  1-1 → 2-1",
+        "    rebuild    htop        ~45s  1-1 → 2-1  [PKGBUILD to review]",
+        "    rebuild    new            ?  1-1 → 2-1",
+        "    upgrade    firefox           1-1 → 2-1",
+        "    Estimated build time: ~1h 02m, plus 1 package with no history (?)",
+    ]
+
+
+def test_no_times_without_history(monkeypatch):
+    monkeypatch.setenv("NO_COLOR", "1")
+    lines = up.render_plan(_plan(to_build=[_r("new")], build_seconds={"new": None}))
+    assert lines[1:] == ["    rebuild    new  1-1 → 2-1"]

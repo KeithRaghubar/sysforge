@@ -143,6 +143,21 @@ def test_confirm_yes_continues(tmp_path, monkeypatch):
     assert update._phase_confirm(run) is None
 
 
+def test_the_plan_has_build_times_and_confirm_remembers_whose(tmp_path, monkeypatch, capsys):
+    """4.2.0-F8: the build step repeats the times only for a changed list."""
+    run = _plan_run(tmp_path, monkeypatch)
+    run.bs.record("foo", "1", "1", "0", "foo", tmp_path, build_mode="source_built",
+                  build_seconds=150)
+    run.to_build = [_result("foo", action="NEEDS_REBUILD")]
+    run.plan = update._build_run_plan(run)
+    monkeypatch.setattr("builtins.input", lambda *a: "")
+    assert update._phase_confirm(run) is None
+    assert "Estimated build time: ~2m" in "".join(capsys.readouterr())
+    assert run.timed_bases == {"foo"}
+    run.install_only = True  # nothing compiles
+    assert update._build_run_plan(run).rows[0].seconds is None
+
+
 def test_confirm_no_ends_with_nothing_changed(tmp_path, monkeypatch, capsys):
     run = _plan_run(tmp_path, monkeypatch)
     monkeypatch.setattr("builtins.input", lambda *a: "n")

@@ -14,6 +14,8 @@ counted as unknown, never guessed — the number never overstates history.
 Public API:
     estimate_seconds(names, build_state) -> (est_seconds, n_known, n_unknown)
     per_target_seconds(targets, build_state) -> list[int | None]
+    format_duration(seconds) -> str
+    format_total(seconds, *, unknown_mark="") -> str | None
     format_estimate(names, build_state) -> str | None
     format_estimate_vs_actual(estimated_s, actual_s) -> str
 """
@@ -21,8 +23,8 @@ from __future__ import annotations
 
 from statistics import median
 
-__all__ = ["estimate_seconds", "format_estimate", "format_estimate_vs_actual",
-           "per_target_seconds"]
+__all__ = ["estimate_seconds", "format_duration", "format_estimate",
+           "format_estimate_vs_actual", "format_total", "per_target_seconds"]
 
 
 def _fmt_hms(seconds: int) -> str:
@@ -34,6 +36,11 @@ def _fmt_hms(seconds: int) -> str:
     if mins < 60:
         return f"~{mins}m"
     return f"~{mins // 60}h {mins % 60:02d}m"
+
+
+def format_duration(seconds: int | None) -> str:
+    """One build's time for a list, ``?`` when it has no history (4.2.0-F8)."""
+    return "?" if seconds is None else _fmt_hms(seconds)
 
 
 def _median_seconds(entry) -> int | None:
@@ -67,27 +74,39 @@ def per_target_seconds(targets, build_state) -> list[int | None]:
 def estimate_seconds(names, build_state) -> tuple[int, int, int]:
     """Sum per-pkgbase median durations. Returns
     (estimated_seconds, n_with_history, n_unknown), both counts by distinct
-    pkgbase over the requested names."""
-    seen_base_median: dict[str, int | None] = {}
+    pkgbase over the requested names. Any member's history counts for the
+    pkgbase, not only the first one's (4.2.0-B17)."""
+    return _total(_per_base_seconds(names, build_state))
+
+
+def _per_base_seconds(names, build_state) -> list[int | None]:
+    members: dict[str, list[str]] = {}
     for name in names:
-        entry = build_state.get(name)
-        base = (entry or {}).get("pkgbase", name)
-        if base in seen_base_median:
-            continue
-        seen_base_median[base] = _median_seconds(entry)
-    est = sum(v for v in seen_base_median.values() if v is not None)
-    known = sum(1 for v in seen_base_median.values() if v is not None)
-    unknown = sum(1 for v in seen_base_median.values() if v is None)
-    return est, known, unknown
+        base = (build_state.get(name) or {}).get("pkgbase", name)
+        members.setdefault(base, []).append(name)
+    return per_target_seconds(members.values(), build_state)
+
+
+def _total(seconds) -> tuple[int, int, int]:
+    known = [s for s in seconds if s is not None]
+    return sum(known), len(known), len(seconds) - len(known)
+
+
+def format_total(seconds, *, unknown_mark: str = "") -> str | None:
+    """The total of :func:`per_target_seconds`'s answer, or None when no
+    target has history. ``unknown_mark`` explains the ``?`` of a list above."""
+    est, known, unknown = _total(seconds)
+    if known == 0:
+        return None
+    tail = ""
+    if unknown:
+        tail = (f", plus {unknown} package{'s' if unknown != 1 else ''} with no history"
+                f"{f' ({unknown_mark})' if unknown_mark else ''}")
+    return f"Estimated build time: {_fmt_hms(est)}{tail}"
 
 
 def format_estimate(names, build_state) -> str | None:
-    est, known, unknown = estimate_seconds(names, build_state)
-    if known == 0:
-        return None
-    total = known + unknown
-    tail = f" ({known} of {total} packages have history; {unknown} unknown)"
-    return f"Estimated build time: {_fmt_hms(est)}{tail}"
+    return format_total(_per_base_seconds(names, build_state))
 
 
 def format_estimate_vs_actual(estimated_s: int, actual_s: int) -> str:

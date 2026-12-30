@@ -157,13 +157,13 @@ each entry clears as its package builds. With nothing recorded it does nothing. 
 usual follow-up to an unattended `update`.
 
 At a terminal, `update` asks its questions before it changes anything. It shows each changed
-source for review, then prints its plan (what it will rebuild and why, the libraries each
-rebuild links that the system upgrade changes, what it will upgrade, and the protections in
-force) and asks `Proceed? [Y/n]`. One question can come later: when the system upgrade turns out
-to need a rebuild the plan didn't foresee, and you haven't reviewed that package's source, it
-asks before building it. `--yes`, or
-`confirm_plan = false` in `packages.toml`, skips the question. `sysforge setup` asks about
-these choices (confirmation, review, AUR, build sandbox) and saves the ones you change.
+source for review, then prints its plan (what it will rebuild and why, how long each build
+should take going by earlier ones, the total, the libraries each rebuild links that the system
+upgrade changes, what it will upgrade, and the protections in force) and asks `Proceed? [Y/n]`.
+One question can come later: when the system upgrade turns out to need a rebuild the plan didn't
+foresee, and you haven't reviewed that package's source, it asks before building it. `--yes`, or
+`confirm_plan = false` in `packages.toml`, skips the question. `sysforge setup` asks about these
+choices (confirmation, review, AUR, build sandbox) and saves the ones you change.
 
 ![Update previews the system upgrade, syncs sources, compares versions, asks for review and then for confirmation. Only after that does it upgrade the system, check again for packages that now need a rebuild, build and install. A package found by that second check can still ask for review.](../assets/update.svg)
 

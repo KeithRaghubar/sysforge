@@ -97,7 +97,7 @@ from sysforge.primitives.llvm_state import (
     render_preflight as render_llvm_preflight,
 )
 from sysforge.build.makepkg_wrapper import expand_makepkg_flags
-from sysforge.primitives import json_out, pager
+from sysforge.primitives import build_estimate, json_out, pager
 from sysforge.primitives.opt_out import OptOutError, OptOutList
 from sysforge.primitives.pacman import (
     checkupdates_map,
@@ -895,6 +895,8 @@ class UpdateRun:
     early_review: build_core.BuildOutcome = field(default_factory=build_core.BuildOutcome)
     # What this run is about to change (3.1.0-F4); built by _phase_plan.
     plan: "update_plan.Plan | None" = None
+    # The pkgbases whose build times the confirmed plan listed (4.2.0-F8).
+    timed_bases: frozenset[str] = frozenset()
     # Phase 5: build
     to_build: list[_UpdateResult] = field(default_factory=list)
     pending_pacman_upgrade: list[_UpdateResult] = field(default_factory=list)
@@ -1667,17 +1669,29 @@ def _phase_flag_drift(run: UpdateRun) -> int | None:
     run.timer.stop()
 
 
+def _build_seconds(run: UpdateRun) -> dict[str, int | None]:
+    """The expected build time of each package this run compiles (4.2.0-F8)."""
+    if run.install_only:
+        return {}
+    seconds = build_estimate.per_target_seconds([r.pkgnames for r in run.to_build], run.bs)
+    return {r.pkgbase: s for r, s in zip(run.to_build, seconds, strict=True)}
+
+
 def _dry_run_document(run: UpdateRun) -> dict:
     """The ``update --dry-run --json`` body (3.4.0-F7), built from the same
     ``run.results`` and drift lists the human summary and advisories read.
     ``rebuild`` on a drift axis says whether this run's flags would promote it.
+    ``estimated_build_seconds`` is null for a package with no build history,
+    and for one the run doesn't build.
     """
+    build_seconds = _build_seconds(run)
     return {
         "offline": bool(run.offline),
         "packages": [
             {"pkgbase": r.pkgbase, "pkgnames": list(r.pkgnames), "action": r.action,
              "installed": r.installed_ver, "available": r.pkgbuild_ver,
              "source": r.source, "has_build_record": r.has_build_record,
+             "estimated_build_seconds": build_seconds.get(r.pkgbase),
              "library_changes": [
                  {"library": c.stem, "from": c.old, "to": c.new}
                  for c in update_plan.changes_for(r, run.lib_changes)]}
@@ -1801,6 +1815,7 @@ def _build_run_plan(run: UpdateRun) -> update_plan.Plan:
         sysupgrade_names=run.sysupgrade_names, lib_changes=run.lib_changes,
         review_marks=review_marks,
         sandbox_marks=sandbox_marks,
+        build_seconds=_build_seconds(run),
         posture=update_plan.posture_line(pol, sandbox, net_policy.get_policy()),
     )
 
@@ -2014,6 +2029,7 @@ def _phase_confirm(run: UpdateRun) -> int | None:
     answer = prompt_choice(":: Proceed? [Y/n] ", ("y", "yes", "n", "no"),
                            default="y", eof_default="n")
     if answer in ("y", "yes"):
+        run.timed_bases = frozenset(r.pkgbase for r in run.to_build)
         return None
     print("[SYSFORGE] Nothing changed.")
     _emit_timings(run.timer, run.args)
@@ -2103,6 +2119,10 @@ def _phase_build(run: UpdateRun) -> int | None:
         # passes sync_source=False because Phase 2 already synced sources via
         # the scheduler. `to_build` elements (_UpdateResult) are duck-typed as
         # BuildTargets (pkgbase / pkgnames / pkgbuild_path / source / ...).
+        # The plan already gave the build times, unless the check after the
+        # system upgrade changed the list since.
+        show_estimate = run.timed_bases != {r.pkgbase for r in run.to_build}
+
         def _build(targets, fingerprint):
             return build_core.build_and_install(
                 targets,
@@ -2131,6 +2151,7 @@ def _phase_build(run: UpdateRun) -> int | None:
                 review=run.review_policy.mode,
                 review_trusted=run.review_policy.trusted,
                 timer=run.timer,
+                show_estimate=show_estimate,
             )
 
         # 3.1.0-B12: a toolchain package in the batch (only reachable via

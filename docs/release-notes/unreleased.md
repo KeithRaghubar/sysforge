@@ -113,6 +113,17 @@ https://keepachangelog.com/en/1.1.0/
   - **Now:** a first install says that AUR packages are checked after every `pacman` transaction, and names
     `sysforge repair` and the setup for building packages. An upgrade prints nothing.
 
+---
+
+- **`4.2.0-F8` — `update` and `repair` say how long each build should take before they ask.**
+  - **Before:** only the total was shown, after you had confirmed, and the plan marked an unreviewed source
+    `(review)`.
+  - **Now:** the plan `update` shows, `update --dry-run`, and the list `repair` shows give each package they
+    compile its usual build time and the total. A package never built before shows `?` and is not in the total.
+    `build` with several packages lists the times too. `update --dry-run --json` adds `estimated_build_seconds`
+    to each package. The plan's notes now come last, in square brackets, and an unreviewed source reads
+    `[PKGBUILD to review]`.
+
 ## Changed
 
 - **`3.5.0-DEV32` — an end-to-end scenario covers package PGO (`build --pgo`).**
@@ -413,6 +424,13 @@ https://keepachangelog.com/en/1.1.0/
     an optional dependency has the library. With no database, or one older than the library, it is still
     reported. `doctor pkg` also no longer calls a library optional when the package that used to have it is
     installed without it, as after an upgrade newer than the database.
+
+---
+
+- **`4.2.0-B17` — the build-time estimate finds a split package's history under any of its names.**
+  - **Before:** it looked only at the first name, so a package whose first member had no recorded time was left
+    out of the total and counted as having no history.
+  - **Now:** the time of any member counts.
 
 ---
 

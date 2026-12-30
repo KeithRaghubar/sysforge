@@ -61,7 +61,23 @@ def test_format_estimate_line():
     state = _FakeState({"a": {"pkgbase": "a", "build_seconds": "8100"}})  # 2h15m
     line = be.format_estimate(["a", "b"], state)
     assert "~2h 15m" in line
-    assert "1 of 2" in line and "1 unknown" in line
+    assert line.endswith(", plus 1 package with no history")
+
+
+def test_any_member_s_history_counts_for_a_split_package():
+    """4.2.0-B17: the first member's empty history hid the second's."""
+    state = _FakeState({
+        "foo": {"pkgbase": "foo"},
+        "foo-libs": {"pkgbase": "foo", "build_seconds": "300"},
+    })
+    assert be.estimate_seconds(["foo", "foo-libs"], state) == (300, 1, 0)
+
+
+def test_format_total():
+    assert be.format_total([None, None]) is None
+    assert be.format_total([60, 120]) == "Estimated build time: ~3m"
+    assert be.format_total([60, None, None], unknown_mark="?") == (
+        "Estimated build time: ~1m, plus 2 packages with no history (?)")
 
 
 def test_format_estimate_vs_actual_signed_percent():

@@ -782,9 +782,11 @@ def test_build_and_install_empty_targets_skips_snapshot(monkeypatch):
     assert seen["snap"] == 0
 
 
-def test_build_and_install_invokes_snapshot_and_estimate(tmp_path, monkeypatch):
+@pytest.mark.parametrize("show", [True, False])
+def test_build_and_install_invokes_snapshot_and_estimate(tmp_path, monkeypatch, show):
     """A non-empty target list must trigger exactly one pre-build snapshot
-    call and emit the estimate line via ``_log.ui``."""
+    call and emit the estimate line via ``_log.ui``, unless the caller's own
+    list gave the times (4.2.0-F8)."""
     from sysforge.primitives import snapshot, build_estimate
 
     target = _make_target(tmp_path)
@@ -797,10 +799,7 @@ def test_build_and_install_invokes_snapshot_and_estimate(tmp_path, monkeypatch):
         lambda *a, **k: seen.__setitem__("snap", seen["snap"] + 1),
     )
     monkeypatch.setattr(
-        build_estimate, "format_estimate", lambda names, bs: "estimate: ~1m"
-    )
-    monkeypatch.setattr(
-        build_estimate, "estimate_seconds", lambda names, bs: (60, 1, 1)
+        build_estimate, "per_target_seconds", lambda targets, bs: [60]
     )
     monkeypatch.setattr(
         build_estimate, "format_estimate_vs_actual",
@@ -819,12 +818,12 @@ def test_build_and_install_invokes_snapshot_and_estimate(tmp_path, monkeypatch):
                                    side_effect=lambda tag, msg: ui_lines.append(msg)))
         outcome = build_core.build_and_install(
             [target], config={"build": {}}, sync_source=False,
-            review="off", state_dir=tmp_path / "state",
+            review="off", state_dir=tmp_path / "state", show_estimate=show,
         )
 
     assert seen["snap"] == 1
     assert outcome.built_pkgs == ["foo"]
-    assert any("estimate: ~1m" in line for line in ui_lines)
+    assert any("Estimated build time: ~1m" in line for line in ui_lines) is show
     assert any("est 60 actual" in line for line in ui_lines)
 
 
