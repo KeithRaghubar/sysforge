@@ -505,7 +505,7 @@ def test_review_all_continues_past_a_failed_adopt(tmp_path, monkeypatch, capsys)
 
     rc = ArtifactReviewVerb().execute(_review_args(tmp_path, all=True), None)
 
-    assert rc.exit_code == 0
+    assert rc.exit_code == 1, "a file that was not adopted fails the run (4.2.0-B25)"
     names = artifacts.ArtifactRegistry(state_dir=tmp_path / "state").load()
     assert "good.sh" in names
     assert "bad.sh" not in names
@@ -552,14 +552,17 @@ def test_list_prints_a_row_per_artifact_and_the_unmanaged_candidates(
     from sysforge.verbs.artifact import ArtifactListVerb
 
     monkeypatch.setattr(artifacts, "unified_rows", lambda reg: [
-        {"status": "ok", "owner": "user", "cls": "script", "name": "a.sh"}])
+        {"status": "ok", "owner": "user", "cls": "script", "name": "a.sh",
+         "dest": Path("/live/a.sh")}])
+    monkeypatch.setattr(artifacts, "roots_from_config", lambda: (("~/tools", "script"),))
     monkeypatch.setattr(artifacts, "script_root_on_path", lambda: True)
     monkeypatch.setattr(artifacts, "iter_offerable", lambda reg: [
         artifacts.Candidate(Path("/x/b.sh"), "script", artifacts.OWNER_UNKNOWN)])
     res = ArtifactListVerb().execute(argparse.Namespace(unmanaged=True, state_dir=None), None)
     out = _out(capsys)
     assert res.exit_code == 0
-    assert "STATUS" in out and "a.sh" in out
+    assert "STATUS" in out and "/live/a.sh" in out
+    assert f"script        {Path.home()}/tools" in out, "the scanned directories"
     assert "Unmanaged candidates (1)" in out and "[ownership unknown]" in out
 
 
@@ -641,6 +644,7 @@ def test_edit_verb_refusals(fake_registry, monkeypatch, capsys, entries, editor_
     fake_registry.entries = entries
     monkeypatch.setattr(editor, "resolve_editor", lambda: (editor_bin, "env"))
     monkeypatch.setattr(editor, "run_tty_argv", lambda argv: rc)
+    monkeypatch.setattr(artifacts, "status_of", lambda reg, art: artifacts.STATUS_OK)
     monkeypatch.setattr(artifacts, "rehash",
                         lambda reg, name: pytest.fail("re-hashed after a refusal"))
     assert ArtifactEditVerb().execute(argparse.Namespace(name="a.sh"), None).exit_code == 1
@@ -705,3 +709,124 @@ def test_remove_verb_refusals_and_hook_warning(fake_registry, monkeypatch, capsy
     monkeypatch.setattr(artifacts, "remove", lambda reg, name, **kw: None)
     assert ArtifactRemoveVerb().execute(args, None).exit_code == 0
     assert "Removed x.hook (purged)" in _out(capsys)
+
+
+# --- 4.2.0-B20..B25, F10, F11: the verbs over a real registry ---
+
+@pytest.fixture
+def managed(tmp_path):
+    """One adopted script: (registry, live path, args factory)."""
+    live = tmp_path / "bin" / "s.sh"
+    live.parent.mkdir()
+    live.write_text("v1\n")
+    reg = artifacts.ArtifactRegistry(state_dir=tmp_path / "state")
+    artifacts.adopt(reg, live, cls=artifacts.CLASS_SCRIPT)
+
+    def args(**kw):
+        base = dict(name="s.sh", all=False, force=False, adopt_live=False,
+                    purge=False, unmanaged=False, state_dir=tmp_path / "state")
+        return argparse.Namespace(**{**base, **kw})
+    return reg, live, args
+
+
+def test_the_default_registry_writes_nowhere_near_the_real_data_dir(tmp_path):
+    """4.2.0-DEV6: isolating only state_dir put test files over real ones."""
+    reg = artifacts.ArtifactRegistry(state_dir=tmp_path)
+    assert Path.home() / ".local" not in reg.content_dir.parents
+
+
+def test_deploy_force_on_a_matching_file_says_unchanged(managed, capsys):
+    from sysforge.verbs.artifact import ArtifactDeployVerb
+
+    _, _, args = managed
+    assert ArtifactDeployVerb().execute(args(force=True), None).exit_code == 0
+    out = _out(capsys)
+    assert "s.sh: ok (unchanged)" in out and "Deployed" not in out
+
+
+def test_deploy_all_leaves_a_removed_artifact_removed(managed, capsys):
+    from sysforge.verbs.artifact import ArtifactDeployVerb
+
+    reg, live, args = managed
+    artifacts.remove(reg, "s.sh")
+    assert ArtifactDeployVerb().execute(args(name=None, all=True), None).exit_code == 0
+    assert not live.exists() and "skipped, you removed it" in _out(capsys)
+
+    assert ArtifactDeployVerb().execute(args(), None).exit_code == 0
+    assert live.read_text() == "v1\n", "naming it puts it back"
+
+
+def test_deploy_after_remove_says_the_unit_stays_disabled(managed, monkeypatch, capsys):
+    from dataclasses import replace
+
+    from sysforge.verbs.artifact import ArtifactDeployVerb
+
+    reg, _, args = managed
+    artifacts.remove(reg, "s.sh")
+    entries = reg.load()
+    entries["s.sh"] = replace(entries["s.sh"], was_enabled=True)
+    reg.save(entries)
+    ArtifactDeployVerb().execute(args(), None)
+    assert "sudo systemctl enable --now s.sh" in _out(capsys)
+    assert reg.load()["s.sh"].was_enabled is False, "said once, not on every deploy"
+
+
+def test_list_says_what_to_do_about_each_status(managed, monkeypatch, capsys):
+    from sysforge.verbs.artifact import ArtifactListVerb
+
+    _, live, args = managed
+    monkeypatch.setattr(pacman_hooks, "diff_status", lambda: [])
+    ArtifactListVerb().execute(args(), None)
+    assert "sysforge artifact d" not in _out(capsys), "nothing to do, nothing said"
+    live.write_text("changed\n")
+    ArtifactListVerb().execute(args(), None)
+    assert "drifted: the live file changed; see `sysforge artifact diff NAME`" in _out(capsys)
+
+
+def test_every_status_that_needs_something_has_a_next_step():
+    from sysforge.verbs.artifact import _NEXT_STEP
+
+    every = {v for k, v in vars(artifacts).items() if k.startswith("STATUS_")}
+    assert {st for st, _ in _NEXT_STEP} == every - {artifacts.STATUS_OK}
+
+
+def test_edit_refuses_when_the_managed_copy_is_gone(managed, monkeypatch, capsys):
+    from sysforge.primitives import editor
+    from sysforge.verbs.artifact import ArtifactEditVerb
+
+    reg, _, args = managed
+    reg.content_path("s.sh").unlink()
+    monkeypatch.setattr(editor, "run_tty_argv",
+                        lambda argv: pytest.fail("opened an empty file"))
+    assert ArtifactEditVerb().execute(args(), None).exit_code == 1
+    assert "--adopt-live" in _out(capsys)
+
+
+def test_diff_verb(managed, capsys):
+    from sysforge.verbs.artifact import ArtifactDiffVerb
+
+    reg, live, args = managed
+    assert ArtifactDiffVerb.requires_sentinel is False
+    assert ArtifactDiffVerb().execute(args(), None).exit_code == 0
+    assert "matches the managed copy" in _out(capsys)
+    live.write_text("v2\n")
+    for a in (args(), args(name=None)):
+        assert ArtifactDiffVerb().execute(a, None).exit_code == 0
+        out = _out(capsys)
+        assert "-v2" in out and "+v1" in out, "from the live file to the managed copy"
+    assert ArtifactDiffVerb().execute(args(name="nope"), None).exit_code == 1
+
+    artifacts.remove(reg, "s.sh", force=True)
+    ArtifactDiffVerb().execute(args(name=None), None)
+    assert "Every live file matches" in _out(capsys), "a removed one is not a difference"
+
+
+def test_unadopt_verb(managed, capsys):
+    from sysforge.verbs.artifact import ArtifactUnadoptVerb
+
+    reg, live, args = managed
+    assert ArtifactUnadoptVerb.requires_sentinel is False
+    assert ArtifactUnadoptVerb().execute(args(), None).exit_code == 0
+    assert live.read_text() == "v1\n" and reg.load() == {}
+    assert "is no longer managed" in _out(capsys)
+    assert ArtifactUnadoptVerb().execute(args(), None).exit_code == 1

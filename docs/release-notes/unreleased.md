@@ -124,6 +124,28 @@ https://keepachangelog.com/en/1.1.0/
     to each package. The plan's notes now come last, in square brackets, and an unreviewed source reads
     `[PKGBUILD to review]`.
 
+---
+
+- **`4.2.0-F10` — `sysforge artifact diff` shows what deploying an artifact would change.**
+  - **Before:** `deploy` asked you to choose `--force` or `--adopt-live` without showing what had changed.
+  - **Now:** `artifact diff NAME` prints the difference between the live file and the managed copy, and without
+    a name does so for every artifact that differs.
+
+---
+
+- **`4.2.0-F11` — `sysforge artifact unadopt` stops managing a file and leaves it in place.**
+  - **Before:** the only way to stop was `remove --purge`, which deletes the live file.
+  - **Now:** `artifact unadopt NAME` deletes the managed copy only. It refuses if that copy differs from the
+    live file, unless you pass `--force`, and `artifact review` doesn't offer the file again until it changes.
+
+---
+
+- **`4.2.0-F12` — `artifact list` shows where each file lives and what to do about it.**
+  - **Before:** it showed names only, so you couldn't tell which directory a file was in or would be deployed
+    to.
+  - **Now:** it has a `PATH` column, a line on what to do for each status that needs something, and the
+    directories it scans for new files.
+
 ## Changed
 
 - **`3.5.0-DEV32` — an end-to-end scenario covers package PGO (`build --pgo`).**
@@ -227,6 +249,14 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
+- **`4.2.0-DEV6` — the tests don't write to your own artifact copies.**
+  - **Before:** `make test` wrote files such as `hello.sh` to `~/.local/share/sysforge/artifacts`, over a
+    managed copy of the same name.
+  - **Now:** every test gets its own data directory. Files left by earlier runs (`batch.sh`, `good.sh`,
+    `hello.sh`, `keep.sh`, `mine.sh`, `mystery.sh`, `one.sh`, `two.sh`) can be deleted if you didn't adopt them.
+
+---
+
 - **`4.2.0-DOC1` — the README and drift guide show `doctor` finding a dropped symbol.**
   - **Before:** no recording or diagram covered a library that loses a symbol while its version and soname stay
     the same, and the drift guide said the symbol check covers programs.
@@ -266,6 +296,13 @@ https://keepachangelog.com/en/1.1.0/
     repair` fixing it, and says what the automatic check doesn't do. Then come the commands for when something
     is wrong, building with sysforge, and links to the guides for the rest. The Quick start and Getting started
     separate installing, which is all the check needs, from the setup for building packages.
+
+---
+
+- **`4.2.0-DOC5` — a guide covers managing your own scripts, units and hooks.**
+  - **Before:** the docs listed some of the `artifact` commands without saying what they are for.
+  - **Now:** `docs/guides/own-files.md` explains why you would use them, what each status means, and how to
+    change, remove or stop managing a file.
 
 ## Fixed
 
@@ -446,3 +483,46 @@ https://keepachangelog.com/en/1.1.0/
   - **Before:** a dependency written the way `makepkg` records such a library, `librtosc.so=librtosc.so-64`, was
     reported as missing although it was installed. Of the repo packages, `gimp` and `zynaddsubfx` have one.
   - **Now:** it is looked up by that name.
+
+---
+
+- **`4.2.0-B20` — `artifact` notices when a managed copy is deleted or edited directly.**
+  - **Before:** both read `ok`. Deploying a deleted one ended in a traceback, and a direct edit was never
+    deployed.
+  - **Now:** a deleted copy reads `lost`, and `deploy NAME --adopt-live` makes a new one from the live file. A
+    direct edit reads `pending` and deploys like any other.
+
+---
+
+- **`4.2.0-B21` — `update` names the command that shows a changed artifact.**
+  - **Before:** it said to run `artifact review`, which only offers new files.
+  - **Now:** it names `artifact list` for managed files that changed, and `artifact review` for new ones.
+
+---
+
+- **`4.2.0-B22` — an artifact you removed stays removed.**
+  - **Before:** after `artifact remove`, it was listed as `missing`, `update` counted it as changed, and `deploy
+    --all` put it back.
+  - **Now:** it is listed as `removed`, `update` doesn't mention it, and only `deploy NAME` puts it back.
+
+---
+
+- **`4.2.0-B23` — `artifact` says when a unit you put back is still disabled.**
+  - **Before:** `remove` disabled an enabled unit, and deploying it again left it disabled without saying so.
+    systemd also kept the removed unit loaded.
+  - **Now:** `deploy` prints the command that enables it again, and `remove` reloads systemd.
+
+---
+
+- **`4.2.0-B24` — `artifact deploy` keeps a file's permissions, and can write a script that root owns.**
+  - **Before:** every script became `755`, so a private one became readable by everyone, and one in a directory
+    such as `/usr/local/bin` ended in a traceback.
+  - **Now:** the file keeps the permissions it has, or had when it was removed, and `sudo` is used where the
+    directory needs it.
+
+---
+
+- **`4.2.0-B25` — `artifact` reports what it did.**
+  - **Before:** `deploy --force` said `Deployed` for a file that already matched, and `review --all` exited 0
+    when some files could not be adopted.
+  - **Now:** the first says `unchanged`, and the second exits 1.

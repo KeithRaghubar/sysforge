@@ -99,6 +99,8 @@ One guide each:
   AutoFDO and Propeller, with `sysforge bench` to measure what it gained.
 - [Sandboxed builds](docs/guides/sandbox.md) in a clean chroot, and
   [freezing sources](docs/guides/freeze.md) so nothing new is fetched without your say.
+- [Your own scripts, units and hooks](docs/guides/own-files.md): notice when one changes, and put it
+  back.
 - [Custom kernels](docs/guides/kernel.md) and [boot entries](docs/guides/boot-entries.md).
 - [A fresh install from the Arch ISO](docs/guides/fresh-install.md), with your package list built from
   source.

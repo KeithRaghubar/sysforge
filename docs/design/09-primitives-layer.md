@@ -695,8 +695,8 @@ roles: `USER_DATA_DIR/artifacts/` (see `paths.py`'s fourth XDG root, `$XDG_DATA_
 holds the **authoritative** content — irreplaceable, the one copy sysforge treats as truth;
 `<state_dir>/artifacts.toml` (`ArtifactRegistry`, same state-dir chain as `build_state.py`:
 explicit arg > `SYSFORGE_STATE_DIR` > `/var/lib/sysforge`) holds **metadata only, never
-content** — regenerable by re-hashing, so the authoritative copy has exactly one home and the
-two cannot silently diverge; the **live filesystem** is the deploy target, owned by the OS.
+content**, so the authoritative copy has exactly one home (the hashes can be recomputed; `dest` and
+`class` are recorded nowhere else); the **live filesystem** is the deploy target, owned by the OS.
 `ArtifactRegistry.load()` raises `ArtifactRegistryError` on a corrupt/unreadable
 `artifacts.toml` rather than folding it into "empty" — this file is the sole record of managed
 artifacts, and a subsequent `save()` writes the complete entry set, so silently returning `{}`
@@ -732,18 +732,23 @@ roots` from `sysforge.toml`, falling back to `DEFAULT_ROOTS` — `~/scripts`,
    as `owner = "sysforge"` candidates instead of hiding them.
 
 **Status (`status_of()`) is computed, never stored** — the filesystem is the untrusted side; it
-must be read, not remembered. It is a three-way comparison of `auth_hash` (the authoritative
-copy's hash, stored in the registry), `deployed_hash` (what sysforge last wrote to `dest`, also
+must be read, not remembered, and so must the managed copy (`4.2.0-B20`: comparing the registry's
+`auth_hash` instead called a deleted or hand-edited copy `ok`). It is a three-way comparison of the
+authoritative copy's hash (read fresh from `content_path`), `deployed_hash` (what sysforge last wrote to `dest`, also
 stored), and the live file's hash (read fresh every call via `hash_file()`, which folds
 unreadable into `None` — a root-owned file we can't read is indistinguishable from absent for
 status purposes). `deployed_hash` is what makes a difference *attributable*: with only
 authoritative-vs-live there is one bit of information ("same or different") and no way to tell
-which side moved. Five states result: `ok` (neither moved), `pending` (authoritative moved, live
+which side moved. Seven states result: `ok` (neither moved), `pending` (authoritative moved, live
 didn't — the managed copy was edited but not yet deployed), `drifted` (live moved, authoritative
 didn't — something changed the deployed file outside sysforge), `conflict` (both moved, or
-nothing was ever deployed but `dest` already holds unrelated content), `missing` (no live file).
-A later slice makes `deploy` **refuse** on `drifted`/`conflict` rather than overwrite — sound
-only because these two states are distinguishable from each other and from `pending`.
+nothing was ever deployed but `dest` already holds unrelated content), `missing` (no live file),
+`removed` (no live file because `remove` took it: only `remove` clears `deployed_hash`), and `lost` (no
+managed copy, whatever the live side holds). `deploy` **refuses** on `drifted`/`conflict` rather than
+overwrite — sound only because these two states are distinguishable from each other and from `pending`.
+`iter_drifted()`, which `update`'s reminder counts, reports `drifted`, `conflict`, `missing` and `lost`; a
+`removed` one is where the user put it (`4.2.0-B22`). The reminder names `artifact list` for those and
+`artifact review` for new candidates, which is all `review` shows (`4.2.0-B21`).
 
 **Unified view, not unified registry.** `unified_rows()` — backing `sysforge artifact list` — is
 the join point for the CLI: it emits one row per registry entry (`status_of()` against each) plus
@@ -776,7 +781,16 @@ a sysforge-owned hook by name is rejected with a pointer to `sysforge setup` / `
 mirroring the same one-authority rule `unified_rows()` enforces for display. **`deployed_hash` is
 seeded equal to `auth_hash`** (both hashes of the just-copied bytes): at the moment of adoption the
 live file *is* the last-deployed state by definition, so a fresh entry reads `ok` rather than a
-false `pending`. A name already present in the registry raises rather than silently overwriting.
+false `pending`. A name already present in the registry raises, naming the file that holds it, rather than
+silently overwriting. The live file's permission bits are recorded (`mode`), and the managed copy is no
+more readable than it (`_write_managed`).
+
+**Unadopting (`unadopt(registry, ignore, name, *, force=False)`)** deletes the managed copy and the entry
+and leaves the live file. It records the live file in `ignore`, or `iter_offerable` would offer it back.
+It raises unless `force` when the managed copy differs from the live file or there is no live file.
+
+**Comparing (`diff(registry, name)`)** returns unified-diff lines from the live file to the managed copy;
+files that aren't UTF-8 get one line saying they differ. An absent live file diffs as empty.
 
 **Editing (`rehash(registry, name)`)** re-hashes the managed copy after `artifact edit` has handed
 it to an external editor (`primitives/editor.py::resolve_editor()` / `run_tty_argv()`) and persists
@@ -797,16 +811,19 @@ never the live filesystem, so they carry none of the privileged/destructive surf
 the live system" and "remove from the live system" mean per `class`, so a class's behaviour is a
 table entry, not a branch scattered across `deploy`/`remove`:
 
-- **`_LIVE_MODE`** — the mode written at the live destination: `CLASS_SCRIPT` 0755 (executable,
-  user-owned), `CLASS_UNIT`/`CLASS_HOOK` 0644 (data files root reads, doesn't execute directly).
+- **`_deploy_mode(art)`** — the mode written at the live destination (`4.2.0-B24`): the live file's own,
+  else the `mode` recorded at adoption or removal, else **`_LIVE_MODE`**, the class default for rows that
+  predate the record: `CLASS_SCRIPT` 0755, `CLASS_UNIT`/`CLASS_HOOK` 0644.
 - **`_PRIVILEGED_CLASSES`** (`CLASS_UNIT`, `CLASS_HOOK`) — destinations under root-owned system
-  dirs. `write_live()` branches on membership: `CLASS_SCRIPT` writes directly (`mkdir` + `write_bytes`
-  + `chmod`, no escalation — it's the user's own tree); a privileged class stages the content through
+  dirs. `write_live()` writes a `CLASS_SCRIPT` directly when the user can write the file or replace it
+  (`_user_can_replace`: its directory is writable), with no escalation; a privileged class, or a script in a
+  root-owned directory such as `/usr/local/bin`, stages the content through
   a `NamedTemporaryFile` (mode 0600, owned by the invoking user — readable by root, not by other
   unprivileged users) and installs it via `run_privileged(["install", "-Dm<mode>", tmp, dest])`, then
   unlinks the temp file in a `finally`.
-- **`post_deploy(art)`** — class post-write action. `CLASS_UNIT` runs `systemctl daemon-reload`
-  (privileged) so systemd picks up a new/changed unit file immediately; the other two classes have
+- **`reload_after_change(art)`** — runs after a deploy or a remove, once the registry is saved, since it fails
+  where systemd isn't running although the file has changed. `CLASS_UNIT` runs `systemctl daemon-reload`
+  (privileged) so systemd picks up a written or deleted unit file immediately; the other two classes have
   no post-action (a hook is read fresh by pacman's own hook loader on the next transaction; a script
   needs nothing).
 - **`unit_is_enabled(unit)`** — unprivileged, non-raising `systemctl is-enabled --quiet` probe;
@@ -818,8 +835,11 @@ table entry, not a branch scattered across `deploy`/`remove`:
   no systemd-equivalent quiesce step — the verb layer (`ArtifactRemoveVerb`) instead emits a warning
   that removing a hook changes what happens on the next pacman transaction, since there is nothing to
   "stop" about a hook.
-- **`remove_live(art)`** — unlinks the live file, `run_privileged(["rm", "-f", dest])` for the two
-  privileged classes, a direct `unlink(missing_ok=True)` for `CLASS_SCRIPT`.
+- **`unit_was_enabled(unit)`** — whether someone ran `systemctl enable`, which `is-enabled`'s exit status
+  doesn't say (it is also 0 for a `static` unit). `remove` records it (`was_enabled`) so the next deploy can
+  say the unit stays disabled, and clears it once said (`4.2.0-B23`).
+- **`remove_live(art)`** — unlinks the live file, directly where `write_live` would write directly, else
+  `run_privileged(["rm", "-f", dest])`.
 
 **`deploy(registry, name, *, force=False, adopt_live=False) -> str`** pushes the managed copy to
 `dest`. `force` and `adopt_live` are mutually exclusive (`ArtifactError` if both are set). On
@@ -830,16 +850,18 @@ isn't the live file's own unrelated content. On `STATUS_DRIFTED`/`STATUS_CONFLIC
 default**, because silently picking a side is data loss in the other direction:
 
 - **`--force`** — managed copy wins; the live edit that caused the drift is discarded on write.
-- **`--adopt-live`** — live file wins first: its bytes are read and written back into the managed
-  copy (`registry.content_path(name)`), `rehash()` recomputes `auth_hash` from them, and *then* the
-  (now-matching) content is written to `dest` and `post_deploy` runs — so the managed copy absorbs
-  what the live file already had rather than sysforge overwriting a live edit it didn't author.
+- **`--adopt-live`** — live file wins: its bytes and mode become the managed copy's. The live file isn't
+  written and `reload_after_change` doesn't run, so it needs no sudo.
   Because it overwrites the authoritative copy, `--adopt-live` is **fenced** to the states where
-  that is the intent: `drifted`/`conflict` (the drift it resolves) and `ok` (a harmless no-op). It
+  that is the intent: `drifted`/`conflict` (the drift it resolves), `lost` (there is nothing to overwrite;
+  this is how a managed copy is made again) and `ok` (a no-op). It
   **refuses** (`ArtifactError`, nothing written) on `STATUS_PENDING` — where it would silently
-  discard an undeployed managed edit with older live content — and on `STATUS_MISSING` — where
+  discard an undeployed managed edit with older live content — and on `STATUS_MISSING`/`STATUS_REMOVED` — where
   there is no live file to adopt (this also fences the read, so a missing live file never surfaces
   as an unguarded traceback).
+
+On `STATUS_LOST` anything but `--adopt-live` raises (`_refuse_lost`), `--force` included: there is no managed
+copy to write. `remove` raises there too without `force`, since the live file is the only copy left.
 
 A successful, non-no-op deploy re-hashes the written bytes and persists `auth_hash == deployed_hash`
 (both the freshly-hashed content) plus `deployed_at = now`, so the artifact reads back `ok`

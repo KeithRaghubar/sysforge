@@ -235,7 +235,11 @@ def test_artifact_sentinel_drift_warns_with_counts(tmp_path):
     msg = mock_log.warn.call_args[0][0]
     assert "2 managed artifact" in msg
     assert "1 new adoptable candidate" in msg
-    assert "sysforge artifact review" in msg
+    # Each part names the command that shows it (4.2.0-B21): `review` offers
+    # new files only, so it had nothing to say about a drifted one.
+    drift, new = msg.split("; ")
+    assert "sysforge artifact list" in drift and "review" not in drift
+    assert "sysforge artifact review" in new
     assert not (sentinels / "artifacts").exists()
 
 

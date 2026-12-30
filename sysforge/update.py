@@ -465,12 +465,15 @@ def _consume_artifact_sentinel(silent: bool = False) -> None:
             parts: list[str] = []
             if drifted:
                 parts.append(
-                    f"{len(drifted)} managed artifact(s) changed on disk "
-                    "since the last transaction"
+                    f"{len(drifted)} managed artifact(s) no longer match what "
+                    "you deployed: see `sysforge artifact list`"
                 )
             if new_cands:
-                parts.append(f"{len(new_cands)} new adoptable candidate(s)")
-            _log.warn("; ".join(parts) + ": run `sysforge artifact review`.")
+                parts.append(
+                    f"{len(new_cands)} new adoptable candidate(s): run "
+                    "`sysforge artifact review`"
+                )
+            _log.warn("; ".join(parts))
     with contextlib.suppress(OSError):
         path.unlink()
 

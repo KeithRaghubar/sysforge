@@ -62,7 +62,8 @@ running `make e2e`.
 | `67-sysupgrade-order` | `update --sysupgrade` upgrades a repo library before it builds the program that links it; a repo package needing a newer version of a sysforge build waits for the run's own build instead of taking the repo's |
 | `75-config-merge` | a `.sfnew` beside an edited config merged by the `[ui] merge` tool, the user's edit kept, the `.sfnew` removed |
 | `80-inspect` | the read-only commands (`state` reports, `doctor`, `env`, `fetch`) change nothing |
-| `85-artifacts` | a user script discovered, adopted, reviewed, edited, deployed and removed |
+| `85-artifacts` | user-authored scripts under management: found, adopted, edited, compared, deployed (one with `sudo`, keeping its permissions), removed, and unadopted with the live file left in place |
+| `86-artifact-units` | an adopted systemd unit in the VM (`make vm-e2e`): `remove` unloads it, `deploy --all` leaves it removed, `deploy NAME` puts it back and says it was enabled |
 | `90-source-policy` | `[aur] enabled = false` and `freeze_sources` refuse before any checkout; `--frozen`, `--no-frozen` and `--thaw` for one run; `search` with the AUR off; a PKGBUILD directory of your own still builds with the AUR off |
 | `95-stage-dry-run` | `run toolchain`/`run kernel --dry-run` with non-default configs change nothing, and the kernel's shows its plan |
 | `96-toolchain-kernel-handoff` | the compiler `run toolchain` registers (`skip_build`, llvm then gcc) is the one `run kernel --dry-run` plans with |

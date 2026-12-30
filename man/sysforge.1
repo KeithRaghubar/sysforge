@@ -5,7 +5,7 @@
 .nh
 .ad l
 .\" Begin generated content:
-.TH "sysforge" "1" "2026\-12\-28"
+.TH "sysforge" "1" "2026\-12\-30"
 .PP
 .PP
 .SH NAME
@@ -1194,6 +1194,22 @@ Path to the artifact to adopt.\&
 Artifact class (inferred from the scan root if omitted).\&
 .PP
 .RE
+.SS artifact unadopt
+.PP
+\fBsysforge artifact unadopt\fR [\fIOPTIONS\fR] \fINAME\fR
+.PP
+Stop managing an artifact, leaving the live file in place.\&
+.PP
+\fBNAME\fR
+.RS 4
+Registry name of the artifact.\&
+.PP
+.RE
+\fB\-\-force\fR
+.RS 4
+Discard a managed copy that differs from the live file.\&
+.PP
+.RE
 .SS artifact edit
 .PP
 \fBsysforge artifact edit\fR \fINAME\fR
@@ -1203,6 +1219,17 @@ Edit the managed copy of an artifact.\&
 \fBNAME\fR
 .RS 4
 Registry name of the artifact.\&
+.PP
+.RE
+.SS artifact diff
+.PP
+\fBsysforge artifact diff\fR \fI[NAME]\fR
+.PP
+Show what deploying an artifact would change.\&
+.PP
+\fBNAME\fR
+.RS 4
+Registry name of the artifact (default: every one that differs).\&
 .PP
 .RE
 .SS artifact deploy

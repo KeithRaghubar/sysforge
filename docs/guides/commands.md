@@ -150,14 +150,16 @@ sysforge config clean           # rewrite the retired ones (--unknown: drop unkn
 sysforge config reset FILE [KEY]  # back to the shipped default (whole file: keeps a backup)
 sysforge config merge           # adopt shipped config-default drift (.sfnew)
 sysforge setup                  # pacman integration (IgnoreGroup + hooks), a preset, update preferences
-sysforge artifact list          # inventory your scripts, systemd units, pacman hooks
-sysforge artifact review        # offer newly-discovered ones for adoption
-sysforge artifact deploy NAME   # push a managed artifact to the live system
+sysforge artifact review        # adopt scripts, systemd units and pacman hooks you wrote
+sysforge artifact list          # where each one lives, and whether it changed
+sysforge artifact diff NAME     # what deploying it would change
+sysforge artifact deploy NAME   # write the managed copy to the live path
+sysforge artifact unadopt NAME  # stop managing it; the live file stays
 ```
 
-Adopted artifacts are drift-tracked: `deploy` and `remove` both refuse when the live copy
-changed outside SysForge, until you pick a winner (`--force`, or `--adopt-live` to fold the
-live copy back in).
+`artifact` keeps a copy of files you wrote yourself, so you notice when one changes and can put it
+back. `deploy` and `remove` refuse when the live copy changed outside SysForge, until you pick a
+winner. See [your own scripts, units and hooks](own-files.md).
 
 To override system defaults without touching `/etc/sysforge/`, create user copies in
 `~/.config/sysforge/`.

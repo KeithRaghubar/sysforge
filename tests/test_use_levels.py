@@ -63,9 +63,11 @@ COMMAND_LEVELS: dict[str, int | None] = {
 
     "artifact-adopt": None,
     "artifact-deploy": None,
+    "artifact-diff": None,
     "artifact-edit": None,
     "artifact-list": None,
     "artifact-remove": None,
+    "artifact-unadopt": None,
     "artifact-review": None,
     "completions": None,
     "config-check": None,
