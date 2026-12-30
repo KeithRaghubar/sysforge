@@ -60,6 +60,7 @@ from sysforge.primitives.pacman import (
     filter_missing_deps,
     batch_install_makedeps,
     get_all_installed_packages,
+    get_all_package_fields,
     get_pkgdest,
     read_pkgname_from_file,
 )
@@ -544,14 +545,22 @@ def _restore_reverted_state(state_dir: Path | None, files: list[Path]) -> None:
 
     A rerun reuses an "already built" artifact without recording it, so once
     pacman installs that artifact this is the only place its record returns.
-    A no-op for a fresh build, whose record was never reverted. Best-effort,
-    like :func:`_revert_uninstalled_state`.
+    A no-op for a fresh build, whose record was never reverted. A member of a
+    split package installed later than its siblings takes their record, since
+    its own was dropped when it wasn't installed (4.2.0-B15). Best-effort, like
+    :func:`_revert_uninstalled_state`.
     """
     if not files:
         return
     try:
         bs = BuildState(_state_dir_path(state_dir))
         restored = [pn for f in files if (pn := bs.restore_reverted(f.name))]
+        if undescribed := [f for f in files if not bs.describes(f.name)]:
+            bases = get_all_package_fields("%BASE%")
+            for f in undescribed:
+                base = bases.get(read_pkgname_from_file(f) or "", {}).get("%BASE%")
+                if base and (pn := bs.copy_sibling_record(f.name, base[0])):
+                    restored.append(pn)
         if restored:
             bs.save()
             _log.info(

@@ -40,6 +40,7 @@ from sysforge.primitives import diagnostics as diag
 from sysforge.primitives import graphics_stack
 from sysforge.primitives import json_out
 from sysforge.primitives import linkage
+from sysforge.primitives import optional_libs
 from sysforge.primitives import pacman
 from sysforge.primitives import pkgfiles_probe
 from sysforge.primitives import restart_probe
@@ -623,14 +624,31 @@ class AbiWalk:
                                     for p in files})
             return _names_memo[0]
 
+        optional = optional_libs.OptionalLibraries(_installed_names)
         from sysforge.ui import progress
         audit = self._auditor(targets, ldconfig_set, file_root, _installed_names)
-        for done, (pkgname, (checked, benign, deep)) in enumerate(
-                deep_scan.in_parallel(audit, targets), 1):
+        audited = []
+        for done, result in enumerate(deep_scan.in_parallel(audit, targets), 1):
             # B11: surface the progress instead of a static "starting…".
             progress.phase(f"doctor: auditing packages, {done}/{len(targets)}")
+            audited.append(result)
+        optional.look_up((name, m[1]) for name, (checked, _, _) in audited for issue in checked[1]
+                         if (m := _ABI_NEEDED_ISSUE_RE.search(issue)))
+        for pkgname, (checked, benign, deep) in audited:
             dep_issues, abi_issues, so_paths, abi_skipped = checked
             self.benign += benign
+            # A library only an optional dependency brings: nothing is broken
+            # and no repair applies, so it counts as no issue (4.2.0-B14).
+            optional_issues = set()
+            optional_by_file: dict[tuple[str, optional_libs.OptionalSource], list[str]] = {}
+            for issue in abi_issues:
+                if (m := _ABI_NEEDED_ISSUE_RE.search(issue)) and (
+                        src := optional.source(pkgname, m[1],
+                                               guess=pkgname not in self.rebuildable)):
+                    optional_issues.add(issue)
+                    optional_by_file.setdefault(
+                        (issue.partition(": NEEDED lib ")[0], src), []).append(m[1])
+            abi_issues = [i for i in abi_issues if i not in optional_issues]
             deep_issues = [i for i in deep if i not in abi_issues]
             abi_issues += deep_issues
             version = installed.get(pkgname)
@@ -682,6 +700,13 @@ class AbiWalk:
                 findings.append(diag.Finding(
                     "abi", diag.SEV_WARN, f"abi:linkage:{pkgname}",
                     issue, remediation=_remediation(issue), subject=subject))
+            for (file_name, src), sonames in optional_by_file.items():
+                findings.append(diag.Finding(
+                    "abi", diag.SEV_INFO, f"abi:optional:{pkgname}",
+                    src.message(file_name, sonames),
+                    remediation=(f"to use it, `sudo pacman -S {src.packages[0]}`"
+                                 if src.certain else ""),
+                    subject=subject))
             if abi_skipped:
                 findings.append(diag.Finding(
                     "abi", diag.SEV_INFO, f"abi:skipped:{pkgname}",

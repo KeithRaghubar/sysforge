@@ -90,6 +90,14 @@ When any pattern matches and the process exits non-zero, `invoke_makepkg` raises
 
 `AlreadyBuilt` (carries the offending pkgbuild path) is raised when the makepkg run exits 13 (`E_ALREADY_BUILT`) or its stdout contains `"A package has already been built"` — covers chroot wrappers that may rewrite the exit code. Distinct from `CalledProcessError` so callers can act on it instead of marking the build failed.
 
+**A package file without a record is not used again (`4.2.0-B15`).** `_run_build` puts the names of the
+existing files on the exception (`exc.artifacts`, from `makepkg --packagelist`). When no record describes any of
+them (`BuildState.describes`: the package was uninstalled or forgotten since, or another tool built the file),
+`run` says so and builds once more with `-f`, so a package it hands on always has a record; `run` is the seam
+`build`, `update`, AUR dependencies and the packages stage all cross. The kernel and toolchain stages
+(`owner_stage`, `pgo_managed`) and builds with `adopt=False` are left to the rules below, as is a file makepkg
+could not name.
+
 Interpretation is centralized (2.5.1-F2): every catch site routes its decision
 through `primitives/already_built.resolve_already_built` — a decide-only policy
 seam with two postures. `"reuse"` (build_core's batch loop, the toolchain

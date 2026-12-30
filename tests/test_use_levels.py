@@ -103,10 +103,12 @@ _HOOK_MODULES = frozenset({
     "sysforge.primitives.dep_spec",
     "sysforge.primitives.linkage",
     "sysforge.primitives.makepkg_flags",
+    "sysforge.primitives.optional_libs",  # only once something is missing
     "sysforge.primitives.pacman",
     "sysforge.primitives.privilege",
     "sysforge.primitives.progress_hooks",
     "sysforge.primitives.prompt",
+    "sysforge.primitives.provides_lookup",  # with optional_libs
     "sysforge.primitives.pty_runner",
     "sysforge.primitives.resource_guard",
     "sysforge.primitives.run",
@@ -222,14 +224,14 @@ def test_linkage_hook_loads_only_its_own_modules():
     """The hook runs as root in every transaction: each module it loads is one
     more that can fail there. A new one is added here on purpose."""
     seen: set[str] = set()
-    queue = ["sysforge.primitives.linkage", "sysforge"]
+    # The scan's own deferred imports run in the hook too, with what they load.
+    queue = ["sysforge.primitives.linkage", "sysforge",
+             *_imports("sysforge.primitives.linkage")]
     while queue:
         module = queue.pop()
         if module not in seen:
             seen.add(module)
             queue += _imports(module, at_load_only=True)
-    # The scan's own deferred imports run in the hook too.
-    seen |= _imports("sysforge.primitives.linkage")
     assert seen == _HOOK_MODULES
 
 

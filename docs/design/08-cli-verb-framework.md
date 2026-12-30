@@ -129,7 +129,7 @@ Level 2 (`4.2.0-F3`, `RepairVerb` in `repair_cmd.py`, Everyday tier): rebuild wh
 
 The operation is `repair_core.py` (`4.2.0-F6`), also behind `doctor pkg --apply`; it never loads `update`:
 
-- `find_broken(names)` is the one check: `deep_scan.broken_packages`, missing libraries plus everything `doctor pkg --deep` looks for.
+- `find_broken(names)` is the one check: `deep_scan.broken_packages`, missing libraries plus everything `doctor pkg --deep` looks for. A library that only an uninstalled optional dependency brings is not a break (`4.2.0-B16`).
 - `plan(names)` makes one target per pkgbase, with only the members installed. A package with a source-build record uses the checkout it was built from, keeps its profile and stays a SysForge build. Any other **stays with the tool that installed it**: `BuildTarget.adopt = False` builds it with the plain `makepkg.conf` flags, no `sf-build` group, no host-specific patch and no `build_state` record, a failure included, and so are its AUR dependencies when every target is like that. A stage-owned package is left to `sysforge run <stage>`.
 - `run_plan` builds through `build_core.build_and_install`, always with makepkg's `-f` because the version is unchanged, then checks again and settles the queue. `report` exits 1 when anything is still broken, failed, refused or without a PKGBUILD.
 

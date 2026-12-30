@@ -26,10 +26,20 @@ git_e2e() { git -c user.name=e2e -c user.email=e2e@localhost "$@"; }
 dir=$(stage_pkg e2e-hello)
 (cd "$dir" && git init -q && git_e2e add -A && git_e2e commit -qm init)
 
+# makepkg's own -debug package, installed by another tool from a directory that
+# is gone since: sysforge reinstalls it with the build, and must not record it,
+# or the update below could read that directory (4.2.0-B15).
+helper=$(mktemp -d)
+cp "$dir"/PKGBUILD "$dir"/hello.c "$helper"/
+(cd "$helper" && makepkg -fsi --noconfirm </dev/null >/dev/null 2>&1)
+assert_installed e2e-hello-debug
+rm -rf "$helper"
+
 step "a reviewed, installed build"
 answer 'a\]ccept' 'a' -- sysforge build "$dir" -si
 assert_installed e2e-hello
 assert_recorded e2e-hello
+[[ $(state_get e2e-hello-debug build_mode) != source_built ]] || fail "the -debug package was recorded as a build"
 
 step "a change that waits for review"
 sed -i 's/^pkgrel=.*/pkgrel=2/' "$dir/PKGBUILD"

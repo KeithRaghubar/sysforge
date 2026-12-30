@@ -365,7 +365,8 @@ https://keepachangelog.com/en/1.1.0/
 - **`4.2.0-B11` — the linkage hook loads only the code it uses.**
   - **Before:** the check that runs as root after every pacman transaction also loaded the AUR, git,
     network-policy and configuration code.
-  - **Now:** it loads 13 modules instead of 20, none of them from that code, so less can go wrong in it.
+  - **Now:** it loads 13 modules instead of 20, none of them from that code, so less can go wrong in it. Two
+    more load only when a library is missing.
 
 ---
 
@@ -382,6 +383,36 @@ https://keepachangelog.com/en/1.1.0/
     since only the loader's own path was searched.
   - **Now:** it is reported only when no installed package ships the library, the rule that already applied to
     programs.
+
+---
+
+- **`4.2.0-B14` — `doctor pkg` lists a library that only an optional dependency brings as information.**
+  - **Before:** on a fresh system it warned that glibc's `memusagestat` could not find `libgd.so.3`, although
+    nothing was broken.
+  - **Now:** it says which optional dependency has the library (`gd`), once for each program or plugin, and the
+    package counts as healthy. Without pacman's file database (`sudo pacman -Fy` downloads it) that is a guess,
+    worded as one, and made only for repo packages when no version of the library is installed. Anything else is
+    still a warning.
+
+---
+
+- **`4.2.0-B15` — a package installed by `build` or `update` always has a build record.**
+  - **Before:** when the package file for the version already existed but its record was gone, because the
+    package was uninstalled or forgotten or another tool built the file, `sysforge` installed that file and did
+    not track it.
+  - **Now:** it says so and compiles the package again. A member of a split package installed later than the
+    others takes their record.
+
+---
+
+- **`4.2.0-B16` — `repair`, the linkage hook and `update` leave alone a library that only an optional dependency
+  brings.**
+  - **Before:** an AUR or source-built package with a plugin for an optional library that isn't installed was
+    named after every transaction and offered for a rebuild, which can't bring the library.
+  - **Now:** it doesn't count as broken when pacman's file database (`sudo pacman -Fy` downloads it) shows that
+    an optional dependency has the library. With no database, or one older than the library, it is still
+    reported. `doctor pkg` also no longer calls a library optional when the package that used to have it is
+    installed without it, as after an upgrade newer than the database.
 
 ---
 

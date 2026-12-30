@@ -210,8 +210,9 @@ Mechanism lives in the cited §DESIGN section.
   `build_diag.py` (`_MATCHERS`, on `strip_ansi`-cleaned lines). §Build failures.
 - **Refused-install revert/restore**: `build_core._revert_uninstalled_state` stashes the undone entry
   in the reserved `[reverted]` namespace (keyed by artifact filename); `install_built` restores it via
-  `_restore_reverted_state` when that file installs. That is the only record a reused (`AlreadyBuilt`)
-  artifact gets, so every `install_built` caller passes `state_dir` (`3.3.0-B2`).
+  `_restore_reverted_state` when that file installs, so every `install_built` caller passes `state_dir`
+  (`3.3.0-B2`). A file no record describes is never reused: `makepkg_wrapper.run` compiles it again
+  (`4.2.0-B15`), except for the kernel and toolchain stages (`owner_stage`, `pgo_managed`).
 - **First-install notice**: `init_notice.maybe_emit_init_notice` (reads/deletes only; marker created
   solely by the PKGBUILD `post_install` scriptlet). §`init_notice.py`.
 - **Report-block presentation**: `primitives/render.py` (`arrow`, `version_pair`, `tag_header`) —
@@ -249,7 +250,9 @@ Mechanism lives in the cited §DESIGN section.
 - **"Is this package broken?"**: `linkage.broken_packages` (missing libraries, fast, all the hook may
   import) or `primitives/deep_scan.py` `broken_packages` (that plus `Scanner`'s checks, for named packages
   and `doctor pkg --deep`). A new check goes in `Scanner`, reads files only, and first proves itself
-  quiet on a full healthy system. §doctor.
+  quiet on a full healthy system. A library only an optional dependency brings is
+  `primitives/optional_libs.py`: `doctor pkg` reports it as information (`4.2.0-B14`), and
+  `linkage.broken_packages` drops it only when the files db proves it, never on a guess (`4.2.0-B16`). §doctor.
 - **`doctor pkg`'s walk looks nothing up per package** (`4.2.0-B18`): add it to `doctor._Shared`; a check runs
   in `AbiWalk._auditor`, on several threads. §doctor.
 - **Toolchain preflight assumes rustup**: `toolchain_preflight._probe_cc` reads `$RUSTUP_TOOLCHAIN`;

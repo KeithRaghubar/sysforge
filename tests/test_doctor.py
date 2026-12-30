@@ -2398,3 +2398,34 @@ def test_a_walk_looks_things_up_once_for_all_its_packages(tmp_path, monkeypatch)
     assert [r.pkgname for r in walk.results] == names
     # One nm per package: the symlink is the same library.
     assert calls == {"pacman": 1, "ldconfig map": 1, "nm": len(names)}
+
+
+@pytest.mark.parametrize("foreign", [False, True])
+def test_a_library_from_an_optional_dependency_is_information(monkeypatch, capsys, foreign):
+    """4.2.0-B14: glibc's memusagestat needs gd, which nobody installed. That
+    is no issue: it isn't counted, queued for a repair, or an exit code. The
+    guess is only for repo packages: rebuilding can fix one built here."""
+    issue = ("memusagestat: NEEDED lib 'libgd.so.3' not found in ldconfig cache; "
+             "may not be installed or ldconfig not yet run")
+    args = argparse.Namespace(packages=["glibc"], graphics=False, all=False,
+                              repo=False, shallow=True, findings_only=False)
+    monkeypatch.setattr(doctor.pacman, "get_all_installed_packages", lambda: {"glibc": "2"})
+    monkeypatch.setattr(doctor.pacman, "get_foreign_packages",
+                        lambda: {"glibc": "2"} if foreign else {})
+    monkeypatch.setattr(doctor.pacman, "get_group_members", lambda group: set())
+    monkeypatch.setattr(doctor.pacman, "get_all_package_files", lambda **k: {})
+    monkeypatch.setattr(doctor.pacman, "get_all_package_depends", dict)
+    monkeypatch.setattr(doctor.pacman, "get_all_package_fields", lambda *s: {
+        "glibc": {"%OPTDEPENDS%": ["gd: for memusagestat"], "%PROVIDES%": []}})
+    monkeypatch.setattr(doctor.optional_libs, "files_db_present", lambda: False)
+    monkeypatch.setattr(doctor, "_walk_closure", lambda roots, shallow: ["glibc"])
+    monkeypatch.setattr(doctor, "_parse_ldconfig", lambda fn: set())
+    monkeypatch.setattr(doctor, "_check_one", lambda *a, **k: ([], [issue], [], False))
+    walk = doctor.AbiWalk(args, {})
+    [finding] = walk.run()
+    if foreign:
+        assert finding.severity == doctor.diag.SEV_WARN and walk.total_issues == 1
+        return
+    assert finding.severity == doctor.diag.SEV_INFO
+    assert finding.message.startswith("memusagestat: libgd.so.3") and "gd" in finding.message
+    assert walk.affected == [] and walk.total_issues == 0

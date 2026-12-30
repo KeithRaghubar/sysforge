@@ -19,6 +19,7 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
+from collections.abc import Iterable
 from pathlib import Path
 
 from sysforge import log
@@ -145,3 +146,25 @@ def suggest_for_soname(entry: str, *, lib32: bool = False,
             continue
         out.append(line)
     return out
+
+
+def packages_with_libraries(wanted: Iterable[tuple[str, bool]]) -> dict[tuple[str, bool], set[str]]:
+    """The repo packages that have each ``(soname, lib32)``, from one search:
+    ``pacman -F`` reads the whole files db however few names it gets. A package
+    with the library in the lib dir itself comes before one that keeps it in a
+    private directory. Callers gate on :func:`files_db_present`."""
+    names = sorted({soname for soname, _ in wanted})
+    if not names:
+        return {}
+    # The names come from ELF files, so one could look like an option.
+    r = run.probe(["pacman", "-F", "--machinereadable", "--", *names])
+    found: dict[tuple[str, bool], dict[bool, set[str]]] = {}
+    for line in r.stdout.splitlines():
+        fields = line.split("\0")
+        if len(fields) != 4:
+            continue
+        _repo, pkgname, _version, path = fields
+        folder, _, soname = path.rpartition("/")
+        by_place = found.setdefault((soname, folder.startswith("usr/lib32")), {})
+        by_place.setdefault(folder in ("usr/lib", "usr/lib32"), set()).add(pkgname)
+    return {key: by_place.get(True) or by_place[False] for key, by_place in found.items()}

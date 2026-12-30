@@ -53,6 +53,60 @@ def test_broken_packages_skips_vendored_binary_packages(tmp_path, no_ldcache):
                                    file_root=tmp_path) == {}
 
 
+@pytest.fixture
+def plugin(tmp_path, no_ldcache, monkeypatch):
+    """viewer-git, whose plugin needs libgd-sf.so.3 and whose program needs
+    *program_needs*. Returns the scan of it."""
+    from sysforge.primitives import optional_libs
+
+    def scan(*, installed=(), program_needs=(), owners=("gd-sf",), files_db=True):
+        fields = {"viewer-git": {"%OPTDEPENDS%": ["gd-sf: thumbnails"], "%PROVIDES%": []},
+                  **{n: {"%OPTDEPENDS%": [], "%PROVIDES%": []} for n in installed}}
+        monkeypatch.setattr(pacman, "get_all_package_fields", lambda *keys: fields)
+        monkeypatch.setattr(optional_libs, "files_db_present", lambda: files_db)
+        monkeypatch.setattr(optional_libs, "packages_with_libraries", lambda wanted: {
+            key: set(owners) for key in wanted if key[0] == "libgd-sf.so.3"})
+        monkeypatch.setattr(optional_libs.run, "probe", lambda argv: subprocess.CompletedProcess(
+            argv, 0, f"{argv[-1]}\nfoo-sf\n", ""))
+        write_elf(tmp_path / "usr/lib/viewer/thumb.so", needed=["libgd-sf.so.3"],
+                  executable=False)
+        write_elf(tmp_path / "usr/bin/viewer", needed=list(program_needs))
+        found = linkage.broken_packages(
+            {"viewer-git"}, file_root=tmp_path,
+            files_by_pkg={"viewer-git": ["usr/lib/viewer/thumb.so", "usr/bin/viewer"]})
+        return {n: [f.soname for f in fs] for n, fs in found.items()}
+    return scan
+
+
+def test_a_library_only_an_optional_dependency_brings_is_not_a_break(plugin):
+    """Rebuilding the package can't bring it (4.2.0-B16)."""
+    assert plugin() == {}
+
+
+def test_a_real_break_beside_an_optional_library_is_still_reported(plugin):
+    assert plugin(program_needs=["libgone-sf.so.1"]) == {"viewer-git": ["libgone-sf.so.1"]}
+
+
+def test_without_a_files_database_the_library_counts_as_missing(plugin):
+    """A guess is not enough to call a package healthy here."""
+    assert plugin(files_db=False) == {"viewer-git": ["libgd-sf.so.3"]}
+
+
+def test_a_library_an_installed_package_used_to_have_is_a_break(plugin):
+    """A files database older than the upgrade still lists the old soname, and
+    the optional dependency would pull in the package that had it."""
+    assert plugin(installed=["foo-sf"], owners=["foo-sf"]) == {"viewer-git": ["libgd-sf.so.3"]}
+
+
+def test_a_failed_lookup_hides_no_break(plugin, monkeypatch):
+    from sysforge.primitives import optional_libs
+
+    def boom(self, needs):
+        raise OSError("local db unreadable")
+    monkeypatch.setattr(optional_libs.OptionalLibraries, "look_up", boom)
+    assert plugin() == {"viewer-git": ["libgd-sf.so.3"]}
+
+
 def test_scope_is_foreign_packages_and_the_sf_build_group(monkeypatch):
     monkeypatch.setattr(pacman, "get_foreign_packages", lambda: {"aur-git": "1"})
     monkeypatch.setattr(pacman, "get_group_members",

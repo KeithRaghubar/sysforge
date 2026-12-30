@@ -30,7 +30,7 @@ import os
 import subprocess
 import sys
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TypedDict
 
@@ -511,6 +511,21 @@ def _post_build_layout_check(pkgbuild_dir) -> None:
     report_payload_layout(_artifacts_for_pkgbuild(pkgbuild_dir))
 
 
+def _packagelist(pkgbuild_path) -> list[str]:
+    """The package file names *pkgbuild_path* makes (``makepkg --packagelist``),
+    or an empty list when makepkg can't say. It only sources the PKGBUILD's
+    header (no prepare()/build()), so it is cheap and safe for a kernel."""
+    path = Path(pkgbuild_path)
+    try:
+        r = run_seam.probe(["makepkg", "-p", path.name, "--packagelist"],
+                           cwd=str(path.parent), timeout=60)
+    except (subprocess.SubprocessError, OSError):
+        return []
+    if r.returncode != 0:
+        return []
+    return [Path(ln.strip()).name for ln in r.stdout.splitlines() if ln.strip()]
+
+
 def _capture_built_manifest(patched_pkgbuild_path) -> None:
     """Record the exact package basenames this build emits into the sidecar.
 
@@ -518,18 +533,10 @@ def _capture_built_manifest(patched_pkgbuild_path) -> None:
     dropped subpackages applied), so the recorded set matches what actually
     lands in PKGDEST. Called on build success, before the patched PKGBUILD is
     cleaned up. Best-effort: any failure leaves no sidecar and the install step
-    falls back to pkgname scoping. ``--packagelist`` only sources the PKGBUILD
-    header (no prepare()/build()), so it is cheap and safe for a kernel.
+    falls back to pkgname scoping.
     """
     patched = Path(patched_pkgbuild_path)
-    try:
-        r = run_seam.probe(["makepkg", "-p", patched.name, "--packagelist"],
-                           cwd=str(patched.parent), timeout=60)
-    except (subprocess.SubprocessError, OSError):
-        return
-    if r.returncode != 0:
-        return
-    names = [Path(ln.strip()).name for ln in r.stdout.splitlines() if ln.strip()]
+    names = _packagelist(patched)
     if not names:
         return
     with suppress(OSError):
@@ -1263,6 +1270,7 @@ def _run_build(pkgbuild_path, resolved_profile, config, groups,
         # build reports (profile BUILDDIR, post-rename pkgbase), so the kernel
         # gates can find it instead of guessing (3.3.0-B11). Whether it still
         # matches the artifact is the caller's check.
+        exc.artifacts = _packagelist(pkgbuild_path)
         exc.build_dir = build_root(
             resolved_profile, _built_pkgbase(pkgmeta, rename or local_rename, pkgbuild_path))
         raise
@@ -1620,10 +1628,46 @@ def _record_build_state(pkgbuild_path, pkgmeta, resolved_profile, options,
 # Entry point
 # ---------------------------------------------------------------------------
 
-def run(pkgbuild_path, options: BuildOptions | None = None) -> Path | None:
-    if options is None:
-        options = BuildOptions()
+def _reuse_is_untracked(exc: AlreadyBuilt, options: BuildOptions) -> bool:
+    """Whether installing the package files makepkg found would leave a package
+    sysforge has no record of (4.2.0-B15).
 
+    The record is written when a package is built, so it is gone once the
+    package was uninstalled or forgotten, and never existed for a file another
+    tool built. The kernel and toolchain stages decide about their own
+    packages (``pgo_managed`` marks every toolchain pass, ``owner_stage`` only
+    the installing ones), and a package built without adopting it gets no
+    record anyway.
+    """
+    if (not options.adopt or options.owner_stage or options.pgo_managed
+            or not exc.artifacts):
+        return False
+    if "-f" in (options.extra_flags or ()):
+        return False
+    from sysforge.primitives.build_state import BuildState
+    from sysforge.primitives.paths import resolve_state_dir
+    bs = BuildState(resolve_state_dir(options.state_dir)[0])
+    return not any(bs.describes(name) for name in exc.artifacts)
+
+
+def run(pkgbuild_path, options: BuildOptions | None = None) -> Path | None:
+    """Build one PKGBUILD. Raises ``AlreadyBuilt`` when its package files exist
+    and sysforge's record describes them; without a record it compiles them
+    again, since nothing says how they were built (4.2.0-B15)."""
+    options = options if options is not None else BuildOptions()
+    try:
+        return _run_once(pkgbuild_path, options)
+    except AlreadyBuilt as exc:
+        if not _reuse_is_untracked(exc, options):
+            raise
+        _build_log.ui(f"{Path(exc.pkgbuild_path).parent.name}: compiling again: a package file "
+                      "exists, but sysforge has no record of how it was built")
+    return _run_once(pkgbuild_path, replace(
+        options, update=False, init_session=False,
+        extra_flags=[*(options.extra_flags or ()), "-f"]))
+
+
+def _run_once(pkgbuild_path, options: BuildOptions) -> Path | None:
     config_paths = [Path(options.profile_conf)] if options.profile_conf is not None else None
     config = load_config(config_paths=config_paths)
     # [failure_handling] is a sysforge.toml table; every reader below takes it
