@@ -10,6 +10,7 @@ import argparse
 import sys
 from pathlib import Path
 
+import pytest
 
 sys.path.insert(0, str(Path(__file__).parent / ".."))
 
@@ -79,3 +80,26 @@ def test_help_matches_the_dash_dash_help_flag(capsys):
     sub = next(a for a in parser._actions
                if isinstance(a, argparse._SubParsersAction))
     assert out.out == sub.choices["resolve"].format_help()
+
+
+# --- 4.2.0-F16: a top-level usage error points at the help ---
+
+@pytest.mark.parametrize("argv, error", [
+    ([], "no command given"),
+    (["-v"], "no command given"),
+    (["nope"], "invalid choice: 'nope'"),
+    (["state", "list", "--nope"], "unrecognized arguments: --nope"),
+])
+def test_a_top_level_usage_error_points_at_help(argv, error, capsys):
+    with pytest.raises(SystemExit) as exc:
+        _build_parser().parse_args(argv)
+    assert exc.value.code == 2
+    out, err = capsys.readouterr()
+    assert out == "" and error in err and "`sysforge help`" in err
+    assert "--inhibit-sleep" not in err
+
+
+def test_a_subcommand_error_keeps_its_own_usage(capsys):
+    with pytest.raises(SystemExit):
+        _build_parser().parse_args(["log", "--verb"])
+    assert "usage: sysforge log " in capsys.readouterr().err

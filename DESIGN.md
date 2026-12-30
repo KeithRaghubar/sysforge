@@ -1860,6 +1860,10 @@ topic is a usage error (exit 2) naming the offending word and listing the valid 
 not a traceback. Help text goes to stdout via `print_help()` rather than `log.ui`, so it stays
 identical to the flag and never accumulates in the log files.
 
+A usage error at the top level (no command, an unknown one, a stray flag) prints a one-line usage, the
+error and a pointer to `sysforge help`, not the global flags (`verbs.registry._TopLevelParser`,
+`4.2.0-F16`); it still exits 2. A subcommand's error keeps argparse's usage line, which is short.
+
 `-h/--help` itself is argparse-supplied at every level and always worked; what was missing was
 discoverability in the hand-written completions. Both files now advertise it from a **single**
 dispatch point — zsh appends it with `_describe -o` after the per-verb handler runs

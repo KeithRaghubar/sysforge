@@ -17,6 +17,7 @@ Verb modules must not import this module at load time: it imports all of them.
 from __future__ import annotations
 
 import argparse
+from typing import NoReturn
 
 from sysforge.bench_cmd import BENCH_GROUP
 from sysforge.build_cmd import BuildVerb
@@ -140,13 +141,29 @@ class _TieredHelpFormatter(argparse.HelpFormatter):
         return self._join_parts(parts)
 
 
+class _TopLevelParser(argparse.ArgumentParser):
+    """The ``sysforge`` parser, whose errors point at the help instead of
+    listing every global flag (4.2.0-F16).
+
+    Plain text: parsing fails before the colour setting is known.
+    """
+
+    def error(self, message: str) -> NoReturn:
+        if message.endswith("arguments are required: COMMAND"):
+            message = "no command given"
+        self.exit(2, f"usage: {self.prog} [OPTIONS] COMMAND ...\n"
+                     f"{self.prog}: error: {message}\n"
+                     f"Try `{self.prog} help` for the list of commands, or "
+                     f"`{self.prog} help COMMAND` for one of them.\n")
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Return the top-level ArgumentParser: the global flags, then one subparser
     per ``COMMANDS`` entry. Called by ``cli.main`` (as ``cli._build_parser``),
     ``help_cmd``, tools/gen_options.py (man-page COMMANDS generation) and
     tools/check_shipped.py (completions parity)."""
     from sysforge import __version__
-    parser = argparse.ArgumentParser(
+    parser = _TopLevelParser(
         prog="sysforge",
         # Kept equal to pyproject.toml's description (tests/test_run_cmd.py).
         description=("Package health checker and AUR helper that finds and "
@@ -284,7 +301,10 @@ def build_parser() -> argparse.ArgumentParser:
             "Run-scoped only: there is no persistent trust list."
         ),
     )
-    sub = parser.add_subparsers(dest="command", metavar="COMMAND")
+    # A subcommand's own usage line is short and says what it takes, so those
+    # parsers keep argparse's error.
+    sub = parser.add_subparsers(dest="command", metavar="COMMAND",
+                                parser_class=argparse.ArgumentParser)
     sub.required = True
     for entry in COMMANDS:
         if isinstance(entry, VerbGroup):

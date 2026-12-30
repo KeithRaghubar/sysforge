@@ -154,6 +154,12 @@ https://keepachangelog.com/en/1.1.0/
     `drifted` or `failed` has the same colour in every report. Table headers and diffs are coloured too.
     `color = "never"` under `[ui]` in `sysforge.toml`, `--color=never` or `NO_COLOR` turns it all off, as before.
 
+---
+
+- **`4.2.0-F16` — `sysforge` on its own points to `sysforge help`.**
+  - **Before:** running it without a command, or with a mistyped one, printed every global flag and an error.
+  - **Now:** it prints a one-line usage, what was wrong, and how to list the commands.
+
 ## Changed
 
 - **`3.5.0-DEV32` — an end-to-end scenario covers package PGO (`build --pgo`).**
