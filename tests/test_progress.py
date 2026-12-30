@@ -307,7 +307,7 @@ def test_paint_reestablishes_after_clear(monkeypatch):
     progress.phase("y")
     written = buf.getvalue()
     assert "\x1b[1;" in written  # region re-established
-    assert "[SYSFORGE][PROGRESS] y" in written
+    assert f"{progress._TTY_PREFIX_COLORED}y" in written
 
 
 def test_clear_leaves_state_untouched(monkeypatch):
@@ -328,7 +328,7 @@ def test_phase_paints_uncounted_status_tty(monkeypatch):
     progress.phase("loading state")
     written = buf.getvalue()
     assert "\x1b[1;" in written  # region established
-    assert "[SYSFORGE][PROGRESS] loading state" in written
+    assert f"{progress._TTY_PREFIX_COLORED}loading state" in written
     assert "[0/" not in written  # no counter
 
 
@@ -417,7 +417,7 @@ def test_prompt_yield_repaints_on_exit(monkeypatch):
     progress.phase("building")
     with progress.yield_terminal("prompt"):
         buf.reset()
-    assert "[SYSFORGE][PROGRESS] building" in buf.getvalue()
+    assert f"{progress._TTY_PREFIX_COLORED}building" in buf.getvalue()
 
 
 def test_prompt_yield_safe_without_region(monkeypatch):
@@ -464,7 +464,7 @@ def test_nothing_draws_while_yielded(monkeypatch):
         progress.refresh()
         progress._ticker_step()
         assert buf.writes == []
-    assert "[SYSFORGE][PROGRESS] b" in buf.getvalue()
+    assert f"{progress._TTY_PREFIX_COLORED}b" in buf.getvalue()
 
 
 def test_nested_yield_strongest_kind_applies(monkeypatch):
@@ -647,7 +647,7 @@ def test_each_frame_is_exactly_one_write(monkeypatch):
     progress.init()
     progress.phase("x")
     assert len(buf.writes) == 1
-    assert "\x1b[1;" in buf.writes[0] and "[SYSFORGE][PROGRESS] x" in buf.writes[0]
+    assert "\x1b[1;" in buf.writes[0] and f"{progress._TTY_PREFIX_COLORED}x" in buf.writes[0]
     progress.phase("y")
     assert len(buf.writes) == 2
 
@@ -676,7 +676,7 @@ def test_sigwinch_only_flags_and_next_frame_applies(monkeypatch):
     progress._ticker_step()
     assert len(buf.writes) == 1
     assert "\x1b[1;39r" in buf.writes[0]     # region re-established at new size
-    assert "[SYSFORGE][PROGRESS] x" in buf.writes[0]
+    assert f"{progress._TTY_PREFIX_COLORED}x" in buf.writes[0]
     assert progress._bar.resize_pending is False
 
 

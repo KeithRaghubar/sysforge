@@ -370,19 +370,19 @@ def _repair_checksum_mismatch(pkgbuild_dir: Path, info: MatchInfo) -> None:
     earlier and never reaches this path.
     """
     failed = info.detail.get("failed_sources", [])
-    print()
-    print("=" * 70, flush=True)
-    print(" CHECKSUM MISMATCH detected in PKGBUILD source verification.", flush=True)
-    print(" Files that failed validity check:", flush=True)
+    log.result()
+    log.result("=" * 70, flush=True)
+    log.result(" CHECKSUM MISMATCH detected in PKGBUILD source verification.", flush=True)
+    log.result(" Files that failed validity check:", flush=True)
     for name in failed:
-        print(f"   - {name}", flush=True)
-    print(
+        log.result(f"   - {name}", flush=True)
+    log.result(
         " Updating sums silently would mask supply-chain compromise.\n"
         " If you trust the new upstream content, accept here to run\n"
         " `updpkgsums` and rebuild. Otherwise abort and investigate.",
         flush=True,
     )
-    print("=" * 70, flush=True)
+    log.result("=" * 70, flush=True)
     answer = prompt_choice(
         "Run updpkgsums and retry? [y/N] ", ["y", "yes"],
         default="", retry_on_invalid=False,

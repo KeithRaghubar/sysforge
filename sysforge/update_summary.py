@@ -124,7 +124,7 @@ def _partial_replacement_notes(r: _UpdateResult) -> list[str]:
 
 def _print_summary(results: list[_UpdateResult], args) -> None:
     if not results:
-        print("[SYSFORGE] No packages to check.")
+        log.result("[SYSFORGE] No packages to check.")
         return
 
     verbose = bool(getattr(args, "verbose", 0))
@@ -145,8 +145,8 @@ def _print_summary(results: list[_UpdateResult], args) -> None:
     if no_record_count:
         parts.append(f"{no_record_count} no build record")
 
-    print(f"\n  Checking {', '.join(parts)}")
-    print()
+    log.result(f"\n  Checking {', '.join(parts)}")
+    log.result()
 
     for r in results:
         if not _shown_by_default(r) and not verbose:
@@ -162,15 +162,15 @@ def _print_summary(results: list[_UpdateResult], args) -> None:
             pkgbuild_ver=r.pkgbuild_ver,
             star=star,
         )
-        print(f"{render.tag_header(tag, color=_ACTION_COLORS.get(r.action))}{line}")
+        log.result(f"{render.tag_header(tag, color=_ACTION_COLORS.get(r.action))}{line}")
         for note in _partial_replacement_notes(r):
-            print(f"      {note}")
+            log.result(f"      {note}")
 
     if not verbose and any(not _shown_by_default(r) for r in results):
-        print("  (run with -v to list each skipped/up-to-date package)")
+        log.result("  (run with -v to list each skipped/up-to-date package)")
     if no_record_count:
-        print("\n  * = no build record")
-    print()
+        log.result("\n  * = no build record")
+    log.result()
 
 
 # Owner-stage → advisory verb hint. kernel → "run kernel", toolchain →

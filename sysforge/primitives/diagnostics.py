@@ -34,6 +34,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 from sysforge import log
+from sysforge.primitives import render
 
 _log = log.get_logger("DIAG")
 
@@ -401,7 +402,7 @@ def render_axis(
             ),
         ):
             if subject:
-                logger.ui(f"  {subject}")
+                logger.ui(f"  {log.bold(subject)}")
             for f in sorted(groups[subject],
                             key=lambda f: severity_rank(f.severity),
                             reverse=True):
@@ -418,12 +419,13 @@ def render_axis(
             for reason in dict.fromkeys(r for _, r in roster.skipped):
                 logger.ui(f"  skipped: {reason}")
         else:
-            logger.ui(f"  {clean_msg}")
+            logger.ui(f"  {log.green(clean_msg)}")
     if roster is not None:
         for check_id, detail in roster.passed:
             logger.ui(f"  [{log.green('OK')}] {check_id}: {detail}")
     _emit_roster(logger, roster)
     counts = (f"{len(roster.ran)} check(s) ran, {len(roster.skipped)} skipped; "
               if roster is not None else "")
-    logger.ui(f"{label}: {counts}{warnings} warning(s), {errors} error(s).")
+    logger.ui(f"{label}: {counts}{render.count(warnings, 'warning(s)', 'yellow')}, "
+              f"{render.count(errors, 'error(s)', 'red')}.")
     return errors

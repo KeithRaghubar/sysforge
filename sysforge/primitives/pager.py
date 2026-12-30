@@ -23,6 +23,7 @@ import sys
 from contextlib import contextmanager
 from pathlib import Path
 
+from sysforge import log
 from sysforge.primitives.resource_guard import lift_for_child
 
 _PAGER_KEYS = ("PAGER", "LESS")
@@ -177,7 +178,7 @@ def maybe_pager(use_pager: bool):
         except (FileNotFoundError, OSError):
             continue
         old_stdout = sys.stdout
-        with progress_hooks.hooks().yield_terminal("child"):
+        with log.paged_stdout(), progress_hooks.hooks().yield_terminal("child"):
             try:
                 sys.stdout = proc.stdin  # type: ignore[assignment]
                 yield

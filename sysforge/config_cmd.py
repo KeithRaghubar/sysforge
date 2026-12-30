@@ -43,7 +43,7 @@ import time
 from pathlib import Path
 
 from sysforge import log
-from sysforge.primitives import atomic_write, config_schema, json_out, paths, prompt
+from sysforge.primitives import atomic_write, config_schema, json_out, paths, prompt, render
 from sysforge.primitives.editor import resolve_merge_tool, run_tty_argv
 from sysforge.primitives.pager import maybe_pager
 from sysforge.primitives.privilege import run_privileged
@@ -160,13 +160,17 @@ def _merge_one(target: Path, new_path: Path, use_pager: bool) -> str:
                 tag="CONFIG",
             )
         except (EOFError, KeyboardInterrupt):
-            print()
+            log.result()
             return "aborted"
 
         if ans == "v":
             text = _diff_text(target, new_path)
             with maybe_pager(use_pager):
-                print(text if text else f"{label}: live file is identical.")
+                if text:
+                    log.result("\n".join(map(render.diff_line, text.splitlines())),
+                               verbatim=True)
+                else:
+                    log.result(f"{label}: live file is identical.")
         elif ans == "m":
             argv, source = resolve_merge_tool()
             if not argv:
@@ -219,7 +223,7 @@ def cmd_config_merge(args) -> int:
         _log.ui(f"{len(pairs)} companion(s) in {config_dir}:")
         for new_path, target in pairs:
             state = "live present" if target.exists() else "no live target"
-            print(f"  {new_path.name}  ->  {target.name}  ({state})")
+            log.result(f"  {new_path.name}  ->  {target.name}  ({state})")
         return 0
 
     counts: dict[str, int] = {}
@@ -281,7 +285,7 @@ def cmd_config_check(args) -> int:
 def _show_diff(path: Path, old: str, new: str) -> None:
     for line in difflib.unified_diff(old.splitlines(), new.splitlines(),
                                      f"{path} (now)", f"{path} (after)", lineterm=""):
-        _log.ui(line)
+        _log.ui(render.diff_line(line))
 
 
 def _consent(args, question: str) -> bool | None:

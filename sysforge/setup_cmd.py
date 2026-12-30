@@ -50,9 +50,10 @@ import sys
 import tomllib
 from pathlib import Path
 
+from sysforge import log
 from sysforge.verbs import shared as _shared
 from sysforge.primitives import config as _config
-from sysforge.primitives import atomic_write, config_presets, pacman_hooks
+from sysforge.primitives import atomic_write, config_presets, pacman_hooks, render
 from sysforge.primitives.fs_provision import FsProvisionError
 from sysforge.primitives.paths import (
     CONFIG_PATHS,
@@ -202,12 +203,12 @@ def _setup_ignore_group(conf_path: Path) -> None:
     conf_text = conf_path.read_text(encoding="utf-8")
 
     if _check_ignore_group(conf_text):
-        print(
+        log.result(
             f"[SYSFORGE] Already configured: IgnoreGroup = {_IGNORE_GROUP} "
             f"is present in {conf_path}."
         )
     else:
-        print(
+        log.result(
             f"\n  sysforge stamps every package it builds with the "
             f"'{_IGNORE_GROUP}' pacman group.\n"
             f"  Adding 'IgnoreGroup = {_IGNORE_GROUP}' to {conf_path} prevents 'pacman -Syu'\n"
@@ -225,7 +226,7 @@ def _setup_ignore_group(conf_path: Path) -> None:
         else:
             patched = _patch_conf_text(conf_text)
             if _write_conf(conf_path, patched):
-                print(f"[SYSFORGE] Added 'IgnoreGroup = {_IGNORE_GROUP}' to {conf_path}.")
+                log.result(f"[SYSFORGE] Added 'IgnoreGroup = {_IGNORE_GROUP}' to {conf_path}.")
             else:
                 print(_MANUAL_INSTRUCTION.format(path=conf_path), file=sys.stderr)
 
@@ -274,7 +275,7 @@ def _setup_preferences() -> None:
     ``config.set_toml_key`` (the one runtime TOML writer).
     """
     if not _has_terminal():
-        print(f"[SYSFORGE] preferences: skipped ({no_prompt_reason()})")
+        log.result(f"[SYSFORGE] preferences: skipped ({no_prompt_reason()})")
         return
     from sysforge.primitives.build_sandbox import resolve_sandbox
 
@@ -290,7 +291,7 @@ def _setup_preferences() -> None:
     sandbox = resolve_sandbox(sysforge_cfg.get("security", {}) or {})
     writes: list[tuple] = []
 
-    print("\n  Preferences (Enter keeps the current answer):")
+    log.result("\n  Preferences (Enter keeps the current answer):")
     confirm_now = build_cfg.get("confirm_plan", True) is not False
     confirm_new = _yes_no("Ask before each update changes anything?", confirm_now)
     if confirm_new != confirm_now:
@@ -303,9 +304,9 @@ def _setup_preferences() -> None:
         ("r", "a", "o"), default=letter)
     mode_new = {"r": MODE_PROMPT, "a": MODE_ACCEPT, "o": MODE_OFF}[answer]
     if mode_new == MODE_ACCEPT:
-        print(_ACCEPT_RISK)
+        log.result(_ACCEPT_RISK)
         if not sandbox.enabled:
-            print(_ACCEPT_SANDBOX_NOTE)
+            log.result(_ACCEPT_SANDBOX_NOTE)
     if mode_new != mode_now:
         writes.append((packages_path, "build", "review", _REVIEW_VALUE[mode_new]))
 
@@ -319,7 +320,7 @@ def _setup_preferences() -> None:
         if sb_new != sandbox.enabled:
             writes.append((SYSFORGE_TOML_PATH, "security", "sandbox_builds", sb_new))
     else:
-        print(_sandbox_hint(sandbox))
+        log.result(_sandbox_hint(sandbox))
 
     _write_rows(writes)
 
@@ -353,8 +354,8 @@ def _write_rows(writes) -> None:
             print(f"[SYSFORGE] could not write {path} ({e}); set it by hand:\n"
                   f"{header}  {key} = {literal}", file=sys.stderr)
         else:
-            print(f"[SYSFORGE] set {_config.toml_location(section, key)} = {literal} "
-                  f"in {path}")
+            log.result(f"[SYSFORGE] set {_config.toml_location(section, key)} = {literal} "
+                       f"in {path}")
 
 
 # ---------------------------------------------------------------------------
@@ -461,9 +462,9 @@ def _display(value) -> str:
 def _choose_preset() -> str:
     letters = {name[0]: name for name in config_presets.PRESET_NAMES}
     menu = " / ".join(f"[{n[0]}]{n[1:]}" for n in config_presets.PRESET_NAMES)
-    print("\n  Presets set several related options at once:")
+    log.result("\n  Presets set several related options at once:")
     for p in config_presets.PRESETS.values():
-        print(f"    {p.name:<13} {p.summary}")
+        log.result(f"    {p.name:<13} {p.summary}")
     answer = prompt_choice(f"  Preset: {menu}? [d] ", tuple(letters), default="d")
     return letters[answer]
 
@@ -479,7 +480,7 @@ def _setup_preset(name: str | None) -> None:
     explicit = name is not None
     if not explicit:
         if not _has_terminal():
-            print(f"[SYSFORGE] preset: skipped ({no_prompt_reason()})")
+            log.result(f"[SYSFORGE] preset: skipped ({no_prompt_reason()})")
             return
         name = _choose_preset()
     preset = config_presets.PRESETS[name]
@@ -519,21 +520,21 @@ def _setup_preset(name: str | None) -> None:
             notes.append(_TOOLCHAIN_RESET_NOTE.format(
                 compiler=_config.toml_literal(compiler) if isinstance(compiler, str)
                 else repr(compiler)))
-    print(f"\n  Preset {name}:")
+    log.result(f"\n  Preset {name}:")
     for row, path, old in plan:
-        print(f"    {_config.toml_location(row.section, row.key)}: "
-              f"{_display(old)} {arrow()} {_config.toml_literal(row.value)}"
-              f"  ({path.name})")
+        log.result(f"    {_config.toml_location(row.section, row.key)}: "
+                   f"{_display(old)} {arrow()} {_config.toml_literal(row.value)}"
+                   f"  ({path.name})")
     if not plan:
-        print("    nothing to change")
+        log.result("    nothing to change")
     for note in notes:
-        print(note)
+        log.result(note)
     if not plan:
         return
     if not explicit:
         answer = prompt_choice("  Apply? [y/N] ", ("y", "yes", "n"), default="n")
         if answer not in ("y", "yes"):
-            print("[SYSFORGE] preset not applied.")
+            log.result("[SYSFORGE] preset not applied.")
             return
     _write_rows([(path, row.section, row.key, row.value) for row, path, _ in plan])
 
@@ -547,14 +548,14 @@ def _setup_pacman_hooks() -> None:
     pending = [(art, state) for art, state in status if state != pacman_hooks.STATE_OK]
 
     if not pending:
-        print("[SYSFORGE] pacman hooks up to date.")
+        log.result("[SYSFORGE] pacman hooks up to date.")
         return
 
-    print("\n  sysforge ships pacman hooks that record kernel/toolchain/build-state")
-    print("  changes for `sysforge update`. The following are out of sync:")
+    log.result("\n  sysforge ships pacman hooks that record kernel/toolchain/build-state")
+    log.result("  changes for `sysforge update`. The following are out of sync:")
     for art, state in pending:
-        print(f"    {state:>7}  {art.dest}")
-    print()
+        log.result(f"    {' ' * (7 - len(state))}{render.status(state)}  {art.dest}")
+    log.result()
 
     answer = prompt_choice(
         "  Install/refresh these pacman hooks? [y/N] ",
@@ -573,7 +574,7 @@ def _setup_pacman_hooks() -> None:
 
     for dest, state in written:
         action = "installed" if state == pacman_hooks.STATE_MISSING else "refreshed"
-        print(f"[SYSFORGE] {action} {dest}.")
+        log.result(f"[SYSFORGE] {action} {dest}.")
 
 
 # ---------------------------------------------------------------------------

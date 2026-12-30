@@ -111,6 +111,9 @@ _SGR_RED = _ESC + "[31m"
 _SGR_RESET = _ESC + "[0m"
 
 _TTY_PREFIX = "[SYSFORGE][PROGRESS] "
+# The log lines' colours (log.prompt_prefix). Ungated: the bar is drawn only
+# where colour is on.
+_TTY_PREFIX_COLORED = f"{_ESC}[2m[SYSFORGE]{_SGR_RESET}{_ESC}[36m[PROGRESS]{_SGR_RESET} "
 _PLAIN_PREFIX = "[PROGRESS] "
 
 # yield_terminal kinds, by strength: a child yield (region released) subsumes
@@ -535,6 +538,9 @@ def _blank_seq() -> str:
 def _paint_seq(line: str) -> str:
     """Write *line*, already laid out by :func:`_layout`, on the bar row."""
     _trace(f"paint row={_bar.rows} text={line!r}")
+    if line.startswith(_TTY_PREFIX):
+        # Coloured last: the layout counts columns on the plain text.
+        line = _TTY_PREFIX_COLORED + line[len(_TTY_PREFIX):]
     return f"{_SAVE}{_ESC}[{_bar.rows};1H{_CLEAR_LINE}{line}{_RESTORE}"
 
 

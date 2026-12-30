@@ -1643,29 +1643,29 @@ def _phase_flag_drift(run: UpdateRun) -> int | None:
 
     if getattr(run.args, "explain_drift", False):
         if not run.drifted:
-            print(
+            log.result(
                 f"[SYSFORGE] No toolchain drift. Active variant: "
                 f"{run.active_variant}."
             )
         else:
-            print(
+            log.result(
                 f"[SYSFORGE] {len(run.drifted)} package(s) built under a "
                 f"different toolchain than active "
                 f"({run.active_variant}):"
             )
             for pkgbase, rec_variant, reason in sorted(run.drifted):
-                print(f"  {pkgbase:<40}  recorded={rec_variant}  ({reason})")
+                log.result(f"  {pkgbase:<40}  recorded={rec_variant}  ({reason})")
         if not flag_drifted:
-            print("[SYSFORGE] No flag drift.")
+            log.result("[SYSFORGE] No flag drift.")
         else:
-            print(
+            log.result(
                 f"[SYSFORGE] {len(flag_drifted)} package(s) resolve to "
                 "different flags than when built:"
             )
             for pkgbase, diffs in sorted(flag_drifted):
-                print(f"  {pkgbase}")
+                log.result(f"  {pkgbase}")
                 for line in diffs:
-                    print(line)
+                    log.result(line)
         _emit_timings(run.timer, run.args)
         return 0
 
@@ -2034,7 +2034,7 @@ def _phase_confirm(run: UpdateRun) -> int | None:
     if answer in ("y", "yes"):
         run.timed_bases = frozenset(r.pkgbase for r in run.to_build)
         return None
-    print("[SYSFORGE] Nothing changed.")
+    log.result("[SYSFORGE] Nothing changed.")
     _emit_timings(run.timer, run.args)
     return 0
 
@@ -2049,7 +2049,7 @@ def _phase_build(run: UpdateRun) -> int | None:
             and not run.cleansrc_failures and not run.sysupgrade_pending
             and not run.sysupgrade_early and not run.review_refused):
         _ui_progress.phase(None)
-        print("[SYSFORGE] Nothing to rebuild.")
+        log.result("[SYSFORGE] Nothing to rebuild.")
         _emit_timings(run.timer, run.args)
         _raise_if_frozen(run.frozen_sync_pkgs)
         return 0

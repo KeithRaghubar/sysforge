@@ -52,10 +52,10 @@ def _collect(stacks: tuple[str, ...], data: extras.PackageData,
 
 
 def _group(title: str, rows: tuple[Extra, ...]) -> None:
-    _log.ui(title)
+    _log.ui(log.bold(title))
     width = max(len(r.name) for r in rows)
     for row in rows:
-        _log.ui(f"  {row.name.ljust(width)}  {row.reason}")
+        _log.ui(f"  {row.name.ljust(width)}  {log.dim(row.reason)}")
 
 
 def _render(found: StackExtras, removal: Removal | None) -> None:
@@ -68,7 +68,7 @@ def _render(found: StackExtras, removal: Removal | None) -> None:
             _log.ui(f"  pacman would not remove these together: {removal.blocked}")
         else:
             _log.ui(f"  Frees {removal.size / 1024 ** 2:.0f} MiB:  "
-                    f"{shlex.join(_removal_argv(removal))}")
+                    f"{log.cyan(shlex.join(_removal_argv(removal)))}")
             if removal.also_removed:
                 _log.ui("  That also removes, as nothing else needs them: "
                         f"{', '.join(removal.also_removed)}")

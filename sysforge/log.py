@@ -84,12 +84,13 @@ _ANSI_DIM    = "\033[2m"
 _ANSI_RED    = "\033[31m"
 _ANSI_GREEN  = "\033[32m"
 _ANSI_YELLOW = "\033[33m"
+_ANSI_BLUE   = "\033[34m"
 _ANSI_CYAN   = "\033[36m"
 
 _LEVEL_SGR = {
     "ERROR": _ANSI_BOLD + _ANSI_RED,
     "WARN":  _ANSI_YELLOW,
-    "INFO":  "",
+    "INFO":  _ANSI_BLUE,
     "DEBUG": _ANSI_DIM,
 }
 
@@ -312,20 +313,56 @@ def downgrade_glyphs(text: str) -> str:
     return text.translate(_GLYPH_TABLE)
 
 
+# What decorate() colours, tried in this order at each point of a line. Shapes
+# the text already has, never a word's meaning: "failed" in a sentence stays plain.
+_SHAPE_RE = re.compile(
+    r"(?P<sgr>\x1b\[[0-9;]*m)"
+    r"|(?P<own>^\[SYSFORGE\])"
+    r"|(?P<heading>^(?:== [^\x1b\n]+ ==|─── [^\x1b\n]+)$)"
+    r"|(?P<command>`[^`\x1b\n]+`)"
+    r"|(?P<good>✓)|(?P<bad>✗)|(?P<caution>⚠)",
+    re.MULTILINE,
+)
+_SHAPE_SGR = {
+    "own": _ANSI_DIM,
+    "heading": _ANSI_BOLD,
+    "command": _ANSI_CYAN,
+    "good": _ANSI_GREEN,
+    "bad": _ANSI_RED,
+    "caution": _ANSI_YELLOW,
+}
+
+
+def decorate(text: str) -> str:
+    """Colour the shapes every message shares: a `` `command` ``, a status mark
+    (``✓ ✗ ⚠``), a section heading and a leading ``[SYSFORGE]`` (4.2.0-F15).
+
+    Ungated: each output function calls it for a stream that takes colour, so
+    no call site has to. Text a caller already coloured is left alone, since a
+    reset inside it would end the caller's colour early.
+    """
+    active = False
+
+    def paint(m: re.Match) -> str:
+        nonlocal active
+        kind = m.lastgroup or ""
+        if kind == "sgr":
+            active = m.group() != _ANSI_RESET
+            return m.group()
+        return m.group() if active else f"{_SHAPE_SGR[kind]}{m.group()}{_ANSI_RESET}"
+
+    return _SHAPE_RE.sub(paint, text)
+
+
 def _format_line(level: str, tag: str, message: str) -> str:
     """Return a ``[SYSFORGE][LEVEL]<tag> <message>\\n`` line, with ANSI colour
     applied when the output stream is a colour-capable TTY."""
     # Terminal-only path: downgrade decorative glyphs the console can't render.
     # The UTF-8 file logs are written separately from the caller's own `plain`.
-    message = downgrade_glyphs(message)
-    plain = f"[SYSFORGE][{level}]{tag} {message}\n"
-    if not use_color():
-        return plain
-    r = _ANSI_RESET
-    sgr = _LEVEL_SGR.get(level, "")
-    lvl_fmt = f"{sgr}{level}{r}" if sgr else level
-    tag_fmt = f"{_ANSI_CYAN}{tag}{r}" if tag else ""
-    return f"[SYSFORGE][{lvl_fmt}]{tag_fmt} {message}\n"
+    # A DEBUG body is often a dumped file, whose backticks are not commands.
+    if level != "DEBUG" and use_color():
+        message = decorate(message)
+    return f"{prompt_prefix(level, tag)}{downgrade_glyphs(message)}\n"
 
 
 # ---------------------------------------------------------------------------
@@ -441,16 +478,15 @@ def _write_to_files(line: str, raw: bool = False) -> None:
 def prompt_prefix(level: str, tag: str) -> str:
     """Return a formatted '[SYSFORGE][LEVEL][TAG] ' prefix for use in input() prompts.
 
-    Applies the same ANSI coloring as :func:`_format_line` when the output
-    stream is a colour-capable TTY so prompts match surrounding log lines.
+    The one home of the prefix, for log lines too. In colour the level carries
+    its severity and the tag is cyan; the program's name and the brackets,
+    which are the same on every line, are dimmed.
     """
     if not use_color():
         return f"[SYSFORGE][{level}]{tag} "
-    r = _ANSI_RESET
-    sgr = _LEVEL_SGR.get(level, "")
-    lvl_fmt = f"{sgr}{level}{r}" if sgr else level
+    d, r = _ANSI_DIM, _ANSI_RESET
     tag_fmt = f"{_ANSI_CYAN}{tag}{r}" if tag else ""
-    return f"[SYSFORGE][{lvl_fmt}]{tag_fmt} "
+    return f"{d}[SYSFORGE][{r}{_LEVEL_SGR.get(level, '')}{level}{r}{d}]{r}{tag_fmt} "
 
 
 # ---------------------------------------------------------------------------
@@ -535,8 +571,44 @@ def ui(tag: str, message: str) -> None:
     The file copy is stripped of colour (3.5.0-B1): ``ui()`` is the surface
     colour is allowed on, and its mirror into the run log must stay plain.
     """
-    print(downgrade_glyphs(message), file=_out())
+    shown = decorate(message) if use_color() else message
+    print(downgrade_glyphs(shown), file=_out())
     _write_to_files(f"[SYSFORGE][UI]{tag} {_SGR_RE.sub('', message)}\n")
+
+
+# Whether the pager that has taken stdout's place takes colour; None when stdout
+# is itself.
+_PAGED_COLOR: bool | None = None
+
+
+@contextlib.contextmanager
+def paged_stdout():
+    """While the body runs, :func:`result` colours for the stdout there is now,
+    although a pager's pipe is about to take its place."""
+    global _PAGED_COLOR
+    before, _PAGED_COLOR = _PAGED_COLOR, use_color(sys.stdout)
+    try:
+        yield
+    finally:
+        _PAGED_COLOR = before
+
+
+def result(message: str = "", *, verbatim: bool = False, flush: bool = False) -> None:
+    """Print an answer on stdout, where a pipe can read it. Never logged.
+
+    :func:`ui`'s counterpart for a command whose output is its product (a table
+    of `state list`). The colour helpers ask about the log's stream, which is
+    stderr, so colour they added is removed here when stdout itself is not a
+    terminal: `state list | grep` must not match escape codes (4.2.0-B26).
+
+    ``verbatim`` leaves the text as it is, for content that isn't sysforge's own
+    words, such as a patch.
+    """
+    if not (use_color(sys.stdout) if _PAGED_COLOR is None else _PAGED_COLOR):
+        message = _SGR_RE.sub("", message)
+    elif not verbatim:
+        message = decorate(message)
+    print(message if verbatim else downgrade_glyphs(message), flush=flush)
 
 
 def transcript(tag: str, line: str) -> None:

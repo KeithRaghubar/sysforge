@@ -29,6 +29,7 @@ from sysforge.primitives.config import (
 )
 from sysforge.primitives.pkgbuild_meta import parse_pkgbuild
 from sysforge import log
+from sysforge.primitives import render
 _log = log.get_logger("RESOLVE")
 from sysforge.primitives.profile import (
     SYSFORGE_KEYS,
@@ -104,48 +105,51 @@ def _print_resolve(
 
     W = 16  # label column width
 
-    print(f"{'Package:':<{W}} {pkgname}")
-    print(f"{'PKGBUILD:':<{W}} {pkgbuild_path}")
-    print()
+    log.result(f"{render.cell('Package:', W, color='cyan')} {pkgname}")
+    log.result(f"{render.cell('PKGBUILD:', W, color='cyan')} {pkgbuild_path}")
+    log.result()
 
     # Matched rules
     if matched_rules:
-        print("Matched rules:")
+        log.result(log.cyan("Matched rules:"))
         for rule in sorted(matched_rules, key=lambda r: -r.get("priority", 0)):
             pri = rule.get("priority", 0)
             profile = rule.get("profile", "(no profile)")
             conditions = _format_conditions(rule)
             marker = "  ← winner" if rule is winner else ""
-            print(f"  [priority {pri:>3}]  {conditions}  →  {profile}{marker}")
+            log.result(f"  [priority {pri:>3}]  {conditions}  →  {profile}{marker}")
     else:
         default_profile = config.get("defaults", {}).get("profile", "bare")
-        print(f"Matched rules:   (none; using default profile: {default_profile!r})")
+        log.result(f"{log.cyan('Matched rules:')}   "
+                   f"(none; using default profile: {default_profile!r})")
 
-    print()
-    print(f"{'Profile chain:':<{W}} {' → '.join(chain)}")
+    log.result()
+    log.result(f"{render.cell('Profile chain:', W, color='cyan')} {' → '.join(chain)}")
 
     build_mode = resolved_profile.get("build_mode")
     if build_mode:
-        print(f"{'Build mode:':<{W}} {build_mode}")
+        log.result(f"{render.cell('Build mode:', W, color='cyan')} {build_mode}")
 
-    print(f"{'Consumes:':<{W}} {', '.join(sorted(consumes)) if consumes else '(none)'}")
-    print(f"{'Groups:':<{W}} {', '.join(groups) if groups else '(none)'}")
+    log.result(f"{render.cell('Consumes:', W, color='cyan')} "
+               f"{', '.join(sorted(consumes)) if consumes else '(none)'}")
+    log.result(f"{render.cell('Groups:', W, color='cyan')} "
+               f"{', '.join(groups) if groups else '(none)'}")
 
     if show_flags:
-        print()
-        print("Resolved profile:")
+        log.result()
+        log.result(log.cyan("Resolved profile:"))
         normal = {k: v for k, v in resolved_profile.items() if k not in SYSFORGE_KEYS}
         internal = {k: v for k, v in resolved_profile.items() if k in SYSFORGE_KEYS}
         for k, v in sorted(normal.items()):
-            print(f"  {k:<26} = {v!r}")
+            log.result(f"  {k:<26} = {v!r}")
         if internal:
-            print()
-            print("  # sysforge-internal keys:")
+            log.result()
+            log.result("  # sysforge-internal keys:")
             for k, v in sorted(internal.items()):
-                print(f"  {k:<26} = {v!r}")
+                log.result(f"  {k:<26} = {v!r}")
     else:
         flag_count = len([k for k in resolved_profile if k not in SYSFORGE_KEYS])
-        print(f"\n  ({flag_count} flag key(s): use --show-flags to expand)")
+        log.result(f"\n  ({flag_count} flag key(s): use --show-flags to expand)")
 
 
 # ---------------------------------------------------------------------------
@@ -159,9 +163,9 @@ def _print_deps(pkgbuild_path: Path, pkgmeta: dict, deps: list) -> None:
     if isinstance(pkgname, list):
         pkgname = pkgname[0] if pkgname else "(unknown)"
 
-    print(f"Package:   {pkgname}")
-    print(f"PKGBUILD:  {pkgbuild_path}")
-    print()
+    log.result(f"Package:   {pkgname}")
+    log.result(f"PKGBUILD:  {pkgbuild_path}")
+    log.result()
 
     aur_deps = [d for d in deps if d.source == "aur"]
     repo_deps = [d for d in deps if d.source == "repo"]
@@ -169,34 +173,34 @@ def _print_deps(pkgbuild_path: Path, pkgmeta: dict, deps: list) -> None:
     unknown = [d for d in deps if d.source == "unknown"]
 
     if aur_deps:
-        print(f"AUR dependencies ({len(aur_deps)}); build order:")
+        log.result(f"AUR dependencies ({len(aur_deps)}); build order:")
         for i, dep in enumerate(aur_deps, 1):
             req = ", ".join(dep.required_by)
             path_str = f"  {dep.pkgbuild_path}" if dep.pkgbuild_path else ""
-            print(f"  {i:>3}. {dep.name}  (depth {dep.depth}, required by {req}){path_str}")
+            log.result(f"  {i:>3}. {dep.name}  (depth {dep.depth}, required by {req}){path_str}")
     else:
-        print("AUR dependencies: (none)")
+        log.result("AUR dependencies: (none)")
 
     if repo_deps:
-        print(f"\nRepo dependencies ({len(repo_deps)}); installed via pacman:")
+        log.result(f"\nRepo dependencies ({len(repo_deps)}); installed via pacman:")
         for dep in sorted(repo_deps, key=lambda d: d.name):
             req = ", ".join(dep.required_by)
-            print(f"       {dep.name}  (required by {req})")
+            log.result(f"       {dep.name}  (required by {req})")
 
     if unknown:
-        print(f"\nUnresolved ({len(unknown)}); not found in repos or AUR:")
+        log.result(f"\nUnresolved ({len(unknown)}); not found in repos or AUR:")
         for dep in unknown:
             req = ", ".join(dep.required_by)
-            print(f"    !  {dep.name}  (required by {req})")
+            log.result(f"    !  {dep.name}  (required by {req})")
 
     if installed:
-        print(f"\nInstalled ({len(installed)}); already satisfied:")
+        log.result(f"\nInstalled ({len(installed)}); already satisfied:")
         for dep in sorted(installed, key=lambda d: d.name):
             req = ", ".join(dep.required_by)
-            print(f"       {dep.name}  (required by {req})")
+            log.result(f"       {dep.name}  (required by {req})")
 
-    print(f"\nSummary: {len(aur_deps)} AUR | {len(repo_deps)} repo | "
-          f"{len(installed)} installed | {len(unknown)} unknown")
+    log.result(f"\nSummary: {len(aur_deps)} AUR | {len(repo_deps)} repo | "
+               f"{len(installed)} installed | {len(unknown)} unknown")
 
 
 def cmd_resolve(args) -> None:

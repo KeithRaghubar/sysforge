@@ -222,6 +222,54 @@ _TAG_COLORS = {
 }
 
 
+# The one colour a status word has everywhere (4.2.0-F15). The word is always
+# printed too, so nothing depends on seeing the colour. A word not here is plain.
+_STATUS_COLORS = {
+    "ok": "green",
+    "pending": "yellow",
+    "drifted": "yellow",
+    "stale": "yellow",
+    "conflict": "red",
+    "missing": "red",
+    "lost": "red",
+    "failed": "red",
+    # Not sysforge's doing, or put aside on purpose: there, but not the point.
+    "removed": "dim",
+    "stock": "dim",
+    "pacman": "dim",
+}
+
+
+def cell(text: str, width: int = 0, *, color: str | None = None) -> str:
+    """*text* padded to *width*, in a :data:`_TAG_COLORS` colour. The padding is
+    outside the colour, so a column lines up by what is seen."""
+    painter = _TAG_COLORS.get(color) if color else None
+    return (painter(text) if painter and text else text) + " " * (width - len(text))
+
+
+def status(word: str, width: int = 0) -> str:
+    """A status word in its colour, padded to *width* like :func:`cell`."""
+    return cell(word, width, color=_STATUS_COLORS.get(word))
+
+
+def count(n: int, noun: str, color: str) -> str:
+    """``n noun``, coloured only when there are any."""
+    return cell(f"{n} {noun}", color=color if n else None)
+
+
+def diff_line(line: str) -> str:
+    """One unified-diff line: removed red, added green, the rest dimmed."""
+    if line.startswith(("---", "+++")):
+        return log.bold(line)
+    if line.startswith("@@"):
+        return log.cyan(line)
+    if line.startswith("-"):
+        return log.red(line)
+    if line.startswith("+"):
+        return log.green(line)
+    return log.dim(line) if line.strip() else line
+
+
 def tag_header(tag: str, *, color: str | None = None) -> str:
     """Return the ``  [TAG]`` prefix padded to the shared gutter width.
 

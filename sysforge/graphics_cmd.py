@@ -28,7 +28,7 @@ from pathlib import Path
 
 from sysforge import doctor, log
 from sysforge.primitives.paths import resolve_state_dir
-from sysforge.primitives import config, journal, json_out, mesa_drivers, pacman
+from sysforge.primitives import config, journal, json_out, mesa_drivers, pacman, render
 from sysforge.primitives.build_state import BuildState
 from sysforge.primitives.graphics_stack import GraphicsPackage, graphics_packages, sort_key
 from sysforge.primitives.paths import SYSFORGE_TOML_PATH
@@ -84,8 +84,13 @@ def cmd_graphics_list(args) -> int:
     table += [(p.name, p.version, mode, ", ".join(p.roles)) for p, mode in rows]
     widths = [max(len(r[i]) for r in table) for i in range(3)]
     for i, row in enumerate(table):
-        line = "  ".join(c.ljust(widths[j]) if j < 3 else c for j, c in enumerate(row))
-        _log.ui(log.bold(line) if i == 0 else line)
+        if i == 0:
+            _log.ui(log.bold("  ".join(
+                c.ljust(widths[j]) if j < 3 else c for j, c in enumerate(row))))
+            continue
+        name, version, mode, roles = row
+        _log.ui(f"{name:<{widths[0]}}  {version:<{widths[1]}}  "
+                f"{render.status(mode, widths[2])}  {roles}")
     footer = f"graphics: {len(pkgs)} package(s), {built} source-built."
     if built:
         footer += " `sysforge graphics revert-to-stock` reverts the source-built ones."

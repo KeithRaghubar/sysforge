@@ -13,6 +13,9 @@ Covers:
 
 import pytest
 
+from sysforge import log
+from sysforge.primitives import render
+
 from sysforge.primitives.render import arrow, tag_header, version_pair
 
 
@@ -200,3 +203,34 @@ def test_update_summary_row_is_tinted_under_colour(monkeypatch):
     summary = SimpleNamespace(labels={}, versions={"mesa": ("24.1.0-1", "25.0.0-1")})
     row = update_summary._fmt_pkg(summary, "mesa")
     assert row == "mesa: \x1b[33m24.1.0-1 → 25.0.0-1\x1b[0m"
+
+
+# --- 4.2.0-F15: status words, counts and diffs ---
+
+def test_a_status_word_is_padded_outside_its_colour(monkeypatch):
+    monkeypatch.setattr(log, "_COLOR_MODE", "always")
+    assert render.status("ok", 5) == f"{log._ANSI_GREEN}ok{log._ANSI_RESET}   "
+    assert render.status("source_built", 13) == "source_built "
+    assert render.status("", 3) == "   "
+
+
+def test_a_count_is_coloured_only_when_there_are_any(monkeypatch):
+    monkeypatch.setattr(log, "_COLOR_MODE", "always")
+    assert render.count(0, "error(s)", "red") == "0 error(s)"
+    assert render.count(2, "error(s)", "red") == f"{log._ANSI_RED}2 error(s){log._ANSI_RESET}"
+
+
+def test_diff_line(monkeypatch):
+    monkeypatch.setattr(log, "_COLOR_MODE", "always")
+    for line, sgr in (("--- a", log._ANSI_BOLD), ("+++ b", log._ANSI_BOLD),
+                      ("@@ -1 +1 @@", log._ANSI_CYAN), ("-x", log._ANSI_RED),
+                      ("+x", log._ANSI_GREEN), (" x", log._ANSI_DIM)):
+        assert render.diff_line(line) == f"{sgr}{line}{log._ANSI_RESET}"
+    monkeypatch.setattr(log, "_COLOR_MODE", "never")
+    assert render.diff_line("-x") == "-x"
+
+
+def test_every_artifact_status_has_a_colour():
+    from sysforge.primitives import artifacts
+    every = {v for k, v in vars(artifacts).items() if k.startswith("STATUS_")}
+    assert every <= render._STATUS_COLORS.keys()

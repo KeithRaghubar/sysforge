@@ -14,7 +14,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from sysforge import log
-from sysforge.primitives import artifacts, editor, prompt
+from sysforge.primitives import artifacts, editor, prompt, render
 from sysforge.verbs.base import ExecResult, PreCheckResult, Verb, VerbGroup
 
 _log = log.get_logger("ARTIFACT")
@@ -74,11 +74,12 @@ class ArtifactListVerb(Verb):
             _log.ui("No managed artifacts.")
         else:
             width = max(4, *(len(row["name"]) for row in rows))
-            _log.ui(f"{'STATUS':<9} {'OWNER':<9} {'CLASS':<13} {'NAME':<{width}} PATH")
+            _log.ui(log.bold(
+                f"{'STATUS':<9} {'OWNER':<9} {'CLASS':<13} {'NAME':<{width}} PATH"))
             for row in rows:
                 _log.ui(
-                    f"{row['status']:<9} {row['owner']:<9} "
-                    f"{row['cls']:<13} {row['name']:<{width}} {row['dest']}"
+                    f"{render.status(row['status'], 9)} {row['owner']:<9} "
+                    f"{row['cls']:<13} {row['name']:<{width}} {log.dim(str(row['dest']))}"
                 )
             mine = {row["status"] for row in rows
                     if row["owner"] != artifacts.OWNER_SYSFORGE}
@@ -86,7 +87,7 @@ class ArtifactListVerb(Verb):
             if hints:
                 _log.ui("")
             for st, text in hints:
-                _log.ui(f"{st}: {text}")
+                _log.ui(f"{render.status(st)}: {text}")
 
         # The rows show where each managed file lives; this is where a new one
         # is looked for, managed files in it or not.
@@ -378,7 +379,7 @@ class ArtifactDiffVerb(Verb):
                 continue
             shown += bool(lines)
             for line in lines:
-                _log.ui(line)
+                _log.ui(render.diff_line(line))
         if not shown and not failed:
             _log.ui(f"{args.name}: the live file matches the managed copy." if args.name
                     else "Every live file matches its managed copy.")
