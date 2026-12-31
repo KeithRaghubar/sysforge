@@ -48,7 +48,7 @@ backup=(
 validpgpkeys=('23774499080F9288FEFB49CE7AAE22E6E1B4B22C')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz"
         "$pkgname-$pkgver.tar.gz.asc::$url/releases/download/v$pkgver/sysforge-$pkgver.tar.gz.asc")
-sha256sums=('9aea4d394585d894ed6bc36d9ddf610b8d9b16f15e4aaca1d5f29c41d0f64fd3'
+sha256sums=('f7f8089e311153f7cce4a1dafa9686d32e45726480978e35290c4c1e97917814'
             'SKIP')
 
 build() {
