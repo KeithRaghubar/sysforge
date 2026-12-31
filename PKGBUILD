@@ -1,7 +1,7 @@
 # Maintainer: Keith Raghubar <aur.archlinux.org.buckskin000@passmail.net>
 
 pkgname=sysforge
-pkgver=4.2.0
+pkgver=4.3.0
 pkgrel=1
 pkgdesc="Package health checker and AUR helper that finds and repairs what library updates break"
 arch=('any')
