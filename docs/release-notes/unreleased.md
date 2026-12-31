@@ -131,5 +131,6 @@ https://keepachangelog.com/en/1.1.0/
 ---
 
 - **`4.2.0-B30` — nothing of the removed PGO and BOLT toolchain build is left behind.**
-  - **Before:** six internal helpers that only their own tests called, and comments and design pages, still described it.
-  - **Now:** they are gone. No behaviour changes.
+  - **Before:** the note before a first `run toolchain` named the removed setting `[pgo] enabled`. Six internal helpers
+    that only their own tests called, and comments and design pages, still described the build too.
+  - **Now:** the note names settings that exist, and the rest is gone.

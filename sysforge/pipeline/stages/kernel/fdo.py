@@ -447,8 +447,3 @@ def run_fdo_capture(pkgname, propeller, dry_run):
         _log.ui(f"  {line}")
     _log.ui("Then build the optimized kernel: "
             f"sysforge run kernel --autofdo=use{' --propeller' if propeller else ''}")
-
-
-# ---------------------------------------------------------------------------
-# kernel.toml loading
-# ---------------------------------------------------------------------------

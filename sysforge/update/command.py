@@ -2553,8 +2553,8 @@ class UpdateVerb(Verb):
                  "the kernel's `linux-sysforge`). Skipped by default; the owning "
                  "command (`sysforge run kernel`) is the canonical update path.")
         # --versions and --explain-drift are both list-and-exit reports; the
-        # group makes argparse reject the combination instead of update.py
-        # silently picking a winner at its early-exit seam.
+        # group makes argparse reject the combination instead of
+        # `update` silently picking a winner at its early-exit seam.
         _report = p.add_mutually_exclusive_group()
         _report.add_argument("--versions", action="store_true", dest="versions",
             help="List packages with a newer version available and exit. Read-only: "

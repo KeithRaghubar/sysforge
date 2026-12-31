@@ -6,9 +6,8 @@
 kernel_fdo.py — kernel AutoFDO / Propeller orchestration (sample-based FDO)
 
 The one home for sysforge's *sample*-based kernel optimization (`run kernel
---autofdo=…` / `--propeller`). It is the third optimization method on the shared
-profile-store rails, and the first that is **sample**-based rather than
-*instrumentation*-based:
+--autofdo=…` / `--propeller`). It keeps its profiles in the same store as package
+PGO, but is **sample**-based rather than *instrumentation*-based:
 
   * Package PGO (``package_pgo``, ``build --pgo``) instruments the binary
     (``-fprofile-generate``) — the program counts its own executions.

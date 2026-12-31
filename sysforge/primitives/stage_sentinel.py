@@ -467,7 +467,7 @@ class StageSentinel:
         """Record that ``stage`` has begun a system-mutating operation.
 
         ``started_at`` is set to the current UTC time in ISO-8601. Extra
-        ``metadata`` keys (e.g. ``compiler="llvm"``, ``pgo=True``) are
+        ``metadata`` keys (e.g. ``compiler="llvm"``) are
         serialised verbatim and surfaced in the recovery prompt so the
         user knows what was in flight.
         """
@@ -597,7 +597,7 @@ def sentinel_scope(
             run to refuse on. The lock is still taken on entry. The stages
             keep the default: they open their scope around the install itself.
         **metadata: extra fields persisted in the sentinel (e.g.
-            ``compiler="llvm"``, ``pgo=True``).
+            ``compiler="llvm"``).
 
     Raises:
         RuntimeError: when another sysforge run already holds the stage lock

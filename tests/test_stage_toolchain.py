@@ -480,8 +480,8 @@ def test_gate1_dry_run_previews_bootstrap_install(tmp_path, monkeypatch):
     install_mock.assert_not_called()
 
 def test_single_pass_builds_without_install_then_batches(tmp_path, monkeypatch):
-    """The non-PGO path builds with install=False, audits (Gate 2), then
-    installs via pgo_install inside the sentinel — no per-package install."""
+    """The stage builds with install=False, audits (Gate 2), then installs the
+    suite in one step inside the sentinel: no per-package install."""
     toml_path, state, config, options = _source_build_setup(tmp_path)
 
     build_calls = []

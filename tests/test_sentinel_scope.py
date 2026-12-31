@@ -64,13 +64,13 @@ def test_metadata_round_trips_through_sentinel_file(tmp_path):
         "toolchain",
         recovery=Recovery.pacman_sync(['llvm']),
         compiler="llvm",
-        pgo=True,
+        from_source=True,
     ):
         raise RuntimeError("boom")
     record = StageSentinel(tmp_path).get_active()
     assert record is not None
     assert record["compiler"] == "llvm"
-    assert record["pgo"] is True
+    assert record["from_source"] is True
     assert (record["recovery_kind"], record["recovery_args"]) == ("pacman_sync", ["llvm"])
 
 

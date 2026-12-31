@@ -5,9 +5,8 @@ This section is about building the stack (level 3, §Philosophy). `graphics list
 Build in this order to satisfy dependencies correctly:
 
 1. **Stage 1 — LLVM**
-   * PGO (64-bit): `llvm`, `llvm-libs`, `clang`, `lld`
-   * Non-PGO (64-bit): `polly`, `compiler-rt`, `openmp`, `spirv-llvm-translator`
-   * Non-PGO (lib32): `lib32-llvm`, `lib32-llvm-libs`, `lib32-clang`, `lib32-spirv-llvm-translator`
+   * 64-bit: `llvm`, `llvm-libs`, `clang`, `lld`, `polly`, `compiler-rt`, `openmp`, `spirv-llvm-translator`
+   * lib32: `lib32-llvm`, `lib32-llvm-libs`, `lib32-clang`, `lib32-spirv-llvm-translator`
 2. `vulkan-headers-git`
 3. `vulkan-icd-loader-git`, `lib32-vulkan-icd-loader`
 4. `mesa-git`, `lib32-mesa-git`
@@ -45,7 +44,7 @@ toolchain; that cost is accepted over missing a linked dependency. `build` runs 
 install, `update` once at the end of the run, on what its builds and its `pacman -Syu` changed,
 whether the upgrade ran before the builds or after them (`4.1.0-F5`; a before/after local-DB
 snapshot is taken whenever pacman runs, independent of the summary's change report). Advisory: failures are
-`error()` lines naming the rollback: `sysforge graphics revert-to-stock` when a source-built member has a graphics role (`graphics_stack.py`), plus `sysforge revert-to-stock <names>` for any source-built member without one (a PGO `llvm-libs`), or, when none is source-built, a repo reinstall (`4.1.0-F2`); the exit code and install are unchanged. A `-sysforge`-renamed (`--pgo=use`) mesa counts as mesa-family (`profile.is_mesa_family`). A hardware ICD (RADV, ANV) that enumerates no device is a failure when `lspci` shows its GPU, and a skip only when no installed mesa ICD matches a GPU present.
+`error()` lines naming the rollback: `sysforge graphics revert-to-stock` when a source-built member has a graphics role (`graphics_stack.py`), plus `sysforge revert-to-stock <names>` for any source-built member without one (`llvm-libs`), or, when none is source-built, a repo reinstall (`4.1.0-F2`); the exit code and install are unchanged. A `-sysforge`-renamed (`--pgo=use`) mesa counts as mesa-family (`profile.is_mesa_family`). A hardware ICD (RADV, ANV) that enumerates no device is a failure when `lspci` shows its GPU, and a skip only when no installed mesa ICD matches a GPU present.
 `doctor --graphics` runs the same probes whenever a mesa-family package is installed.
 
 **Tested-hardware scope:** exercised on Nvidia/x86_64 only, where mesa binds no hardware driver —

@@ -1577,7 +1577,7 @@ def test_provision_toolchain_installs_the_conf_named_linker(tmp_path):
 
 
 def test_host_profile_data_finds_the_referenced_profdata(tmp_path):
-    """The exact 3.2.0-B10 failure. The PGO stage injects
+    """The exact 3.2.0-B10 failure. A PGO build injects
     ``-fprofile-use=/var/cache/sysforge/pgo/mesa/mesa.profdata`` into the
     flags, that path exists only on the host, and clang treats an unreadable
     profile as a hard error — which meson reports as ``Compiler clang cannot

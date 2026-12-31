@@ -1332,8 +1332,8 @@ def test_steps_show_a_counter_only_when_it_counts_more_than_one(monkeypatch):
             for name in ["a", "b", "lldb"]:
                 tick(name)
             assert _composed() == "[SYSFORGE][PROGRESS] toolchain 1/1 · audit · [3/18] lldb"
-            tick.note("BOLT")
-            assert _composed().endswith("· audit · [3/18] BOLT")
+            tick.note("linking")
+            assert _composed().endswith("· audit · [3/18] linking")
 
 
 def test_step_drops_planned_steps_the_run_skipped(monkeypatch):
@@ -1543,7 +1543,7 @@ def test_a_phase_change_forgets_ninja_totals(monkeypatch):
 
 
 def test_a_second_build_in_one_step_reads_its_own_percentage(monkeypatch):
-    """3.5.0-B91: the --bolt-only repackage runs with no tick or phase change."""
+    """3.5.0-B91: a repackage can run with no tick or phase change."""
     _fake_tty_stderr(monkeypatch)
     progress.init()
     _detail_after("[9000/10023] x")

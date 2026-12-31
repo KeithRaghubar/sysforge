@@ -305,24 +305,6 @@ def test_patch_empty_targets_is_noop(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Composition: targets + dir injected on the same cmake invocation must stay
-# on one logical command (both injectors run on the toolchain non-pgo passes).
-# ---------------------------------------------------------------------------
-
-def _logical_lines(text: str) -> list[str]:
-    """Join bash line-continuations (`\\` + newline) into single logical lines."""
-    return text.replace("\\\n", " ").splitlines()
-
-
-def _assert_no_orphaned_cmake_arg(text: str):
-    """Every `-D` arg must ride a `cmake` command, not stand alone (which bash
-    would run as a command -> 'command not found', exit 4)."""
-    logical = _logical_lines(text)
-    orphans = [ln for ln in logical if ln.strip().startswith("-D")]
-    assert not orphans, f"orphaned -D arg(s) not attached to cmake: {orphans!r}"
-
-
-# ---------------------------------------------------------------------------
 # _maybe_patch_llvm_targets — wiring used by both `update --patch-pkgbuild`
 # and `run toolchain` paths in makepkg_wrapper._run_build.
 # ---------------------------------------------------------------------------

@@ -417,7 +417,7 @@ def get_toolchain_fingerprint(state):
     The finer-grained companion to :func:`get_toolchain_variant`: it fingerprints
     the *active toolchain's compiler* (the ``cc`` recorded in the toolchain stage
     result) under the configured ``[toolchain] drift_detect`` method, so a
-    same-variant toolchain rebuild (fresh PGO codegen, unchanged soname) is
+    same-variant toolchain rebuild (fresh codegen, unchanged soname) is
     detectable. ``None`` when the toolchain stage has never run (variant
     ``"system"``) — nothing built under it, so nothing to stamp or compare.
 

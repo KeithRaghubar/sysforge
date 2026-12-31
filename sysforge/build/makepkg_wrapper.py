@@ -1284,7 +1284,7 @@ class BuildOptions:
     # profile, no host-specific patch, no build_state record. A repair uses it
     # for a package another tool maintains (4.2.0-F6).
     adopt: bool = True
-    # "gcc" | "stock_llvm" | "pgo_llvm" — persisted so `sysforge update` can flag drift
+    # "gcc" | "stock_llvm" | "system" — persisted so `sysforge update` can flag drift
     toolchain_variant: str | None = None
     # Q9: opaque active-toolchain identity — persisted so `sysforge update` flags
     # same-variant rebuilds

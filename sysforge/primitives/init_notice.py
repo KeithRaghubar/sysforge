@@ -63,9 +63,9 @@ _STAGE_CONFIG_ADVICE: dict[str, tuple[str, tuple[str, ...]]] = {
         "toolchain.toml",
         (
             "compiler: gcc or llvm (default gcc)",
-            "[pgo] enabled: a PGO build always builds LLVM from source",
-            "repo_mode: whether stock packages come from the repos or a "
-            "source build",
+            "[packages]: which LLVM packages it installs or builds",
+            "repo_mode (in packages.toml): whether LLVM comes from the repos or "
+            "is built from source",
         ),
     ),
     "kernel": (

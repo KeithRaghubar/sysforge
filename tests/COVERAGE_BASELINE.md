@@ -40,7 +40,7 @@ Suite at baseline: **8229 tests passing**, total **91.5%**.
 | `sysforge/verbs/artifact.py` | 95.2% |
 | `sysforge/primitives/dep_analysis.py` | 81.9% |
 | `sysforge/pipeline/stages/configure.py` | 90.2% |
-| `sysforge/primitives/makepkg_pgo.py` | 99.4% |
+| `sysforge/primitives/package_pgo.py` | 99.4% |
 | `sysforge/pipeline/stages/toolchain/pkgbuilds.py` | 88.5% |
 
 Notes:

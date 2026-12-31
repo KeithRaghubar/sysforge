@@ -28,10 +28,6 @@ def make_options(**kwargs):
         setattr(opts, k, v)
     return opts
 
-def write_toolchain_toml(path: Path, content: str) -> Path:
-    path.write_text(content)
-    return path
-
 def make_pkgbuild(pkgbuild_dir: Path, name: str) -> Path:
     d = pkgbuild_dir / name
     d.mkdir(parents=True, exist_ok=True)

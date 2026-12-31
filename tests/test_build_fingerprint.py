@@ -15,10 +15,6 @@ from sysforge.primitives import build_fingerprint as bf
 
 
 # ---------------------------------------------------------------------------
-# compute_fingerprint — input sensitivity + order independence
-# ---------------------------------------------------------------------------
-
-# ---------------------------------------------------------------------------
 # hash_file / hash_obj
 # ---------------------------------------------------------------------------
 
@@ -40,7 +36,7 @@ def test_hash_obj_order_independent():
 
 
 # ---------------------------------------------------------------------------
-# source_commit / clang_identity — never raise
+# clang_identity — never raises
 # ---------------------------------------------------------------------------
 
 def test_clang_identity_none_for_empty():
@@ -125,23 +121,6 @@ def test_resolve_libllvm_none_when_absent(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# cache_key / load_cache / save_cache
-# ---------------------------------------------------------------------------
-
-# ---------------------------------------------------------------------------
-# record_build / cache_hit — the safety-critical pair
-# ---------------------------------------------------------------------------
-
-# 4.0.1-F3: a miss says why
-
-_INPUTS = {
-    "pkgbuild_sha": "aaa", "profdata_sha": "ppp",
-    "makedep_versions": {"libffi": "3.8.1-1", "xz": "5.8.4-1", "cmake": "4.0-1"},
-    "staged_dep_fps": {"llvm": "f1"},
-}
-
-
-# ---------------------------------------------------------------------------
 # static_identity (3.4.0-B3): a compiler identity that never executes it
 # ---------------------------------------------------------------------------
 
@@ -185,8 +164,3 @@ def test_static_identity_never_executes(tmp_path, monkeypatch):
         raise AssertionError("static_identity executed the compiler")
     monkeypatch.setattr(bf.run, "probe", _boom)
     bf.static_identity(_bin(tmp_path, "usr/bin/clang", b"C", 1))
-
-
-# ---------------------------------------------------------------------------
-# refresh_artifacts: a step that rewrites recorded packages in place (4.0.1-B12)
-# ---------------------------------------------------------------------------

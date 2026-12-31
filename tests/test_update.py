@@ -112,10 +112,6 @@ def test_empty_install_set_exits_cleanly(update_scenario, capsys):
 
 
 # ---------------------------------------------------------------------------
-# cmd_update — version checks
-# ---------------------------------------------------------------------------
-
-# ---------------------------------------------------------------------------
 # Version decision — _check_one_pkgbase called directly with a real PKGBUILD
 # on disk (real parse_pkgbuild + real vercmp; no module-global patching).
 # ---------------------------------------------------------------------------
@@ -3561,10 +3557,6 @@ def _outdated_scenario(scenario):
     """One AUR package whose PKGBUILD is newer than the installed build."""
     scenario.add_pkg("htop", "pkgname=htop\npkgver=3.3.0\npkgrel=1\n")
     return dict(installed={"htop": "3.2.0-1"}, foreign={"htop": "3.2.0-1"})
-
-
-def _syu_index(scenario):
-    return next(i for i, c in enumerate(scenario.fake_run.commands) if "pacman -Syu" in c)
 
 
 def test_sysupgrade_runs_before_the_build(update_scenario):
