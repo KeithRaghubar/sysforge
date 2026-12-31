@@ -113,7 +113,6 @@ canonical ordering.
 | ID | Item | Priority | Effort | Bump |
 |----|------|----------|--------|------|
 | `4.2.0-F9` | doctor system --hardware reports a Bluetooth adapter that has a driver but no controller | med | small | minor |
-| `4.2.0-F18` | mesa_pgo.py is named for what it does: package_pgo.py | low | small | patch |
 | `4.2.0-DEV10` | a gate lists functions that only tests call | low | medium | patch |
 | `4.2.0-F19` | the update modules are one package | low | medium | patch |
 <!-- END roadmap-table -->
@@ -131,14 +130,6 @@ canonical ordering.
   only: no resume service, and no driver is reloaded for the user. First capture what `/sys/class/bluetooth` and `bluetoothctl list` show while an adapter is dead, since
   that decides the test.
   *Priority: med · Effort: small · Bump: minor* — the failure recurs on a real system and no check sees it.
-
-- **`4.2.0-F18` — `mesa_pgo.py` is named for what it does: `package_pgo.py`.** The module runs `build --pgo` for any
-  package, but its name, its `MESAPGO` log tag and `MesaPgoError` still say mesa. Rename all three with their test file, and
-  update the design pages that cite them and `tools/retired_names.toml`. No behaviour changes except the log tag. Land it
-  after `4.0.1-F8`, whose diff it would otherwise make harder to review.
-  *Priority: low · Effort: small · Bump: patch* — it misleads contributors only.
-
----
 
 - **`4.2.0-F19` — the `update` modules are one package.** `update.py` and eight `update_*.py` files sit among the verbs at the
   top of `sysforge/`. Move them to `sysforge/update/`, laid out like the kernel and toolchain stage packages (one-way

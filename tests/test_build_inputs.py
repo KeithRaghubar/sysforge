@@ -149,10 +149,10 @@ def test_llvm_records_targets_but_lib32_never_does(tmp_path, monkeypatch):
 
 @pytest.fixture
 def _store_has_profile(tmp_path, monkeypatch):
-    from sysforge.primitives import mesa_pgo
+    from sysforge.primitives import package_pgo
     prof = tmp_path / "foo.profdata"
     prof.write_text("")
-    monkeypatch.setattr(mesa_pgo, "reuse_profdata",
+    monkeypatch.setattr(package_pgo, "reuse_profdata",
                         lambda tcfg=None, pkgbase=None: prof)
     return prof
 
@@ -230,8 +230,8 @@ def test_buildflags_ignored_package_still_drifts_on_inputs(tmp_path, monkeypatch
 
 
 def test_pgo_mode_entry_is_judged_on_inputs_only(tmp_path, monkeypatch):
-    from sysforge.primitives import mesa_pgo
-    monkeypatch.setattr(mesa_pgo, "reuse_profdata", lambda tcfg=None, pkgbase=None: None)
+    from sysforge.primitives import package_pgo
+    monkeypatch.setattr(package_pgo, "reuse_profdata", lambda tcfg=None, pkgbase=None: None)
     monkeypatch.setenv("CC", "clang")
     d = _pkgbuild(tmp_path, "foo", depends=None)
     # Stale flags_string must NOT drift a PGO entry: only inputs are judged.

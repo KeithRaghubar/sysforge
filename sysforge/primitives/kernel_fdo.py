@@ -10,7 +10,7 @@ The one home for sysforge's *sample*-based kernel optimization (`run kernel
 profile-store rails, and the first that is **sample**-based rather than
 *instrumentation*-based:
 
-  * The LLVM toolchain PGO and mesa PGO (``mesa_pgo``) instrument the binary
+  * Package PGO (``package_pgo``, ``build --pgo``) instruments the binary
     (``-fprofile-generate``) — the program counts its own executions.
   * Kernel AutoFDO never instruments. You build a kernel with
     ``CONFIG_AUTOFDO_CLANG=y`` (which only adds debug info for profiling), boot

@@ -106,8 +106,8 @@ def diff_flags(stored: str, current: str) -> list[str]:
 
 
 def _is_pgo_mode(build_mode: str | None) -> bool:
-    from sysforge.primitives import mesa_pgo
-    return build_mode == mesa_pgo.BUILD_MODE
+    from sysforge.primitives import package_pgo
+    return build_mode == package_pgo.BUILD_MODE
 
 
 def drift_candidate(entry: dict) -> bool:

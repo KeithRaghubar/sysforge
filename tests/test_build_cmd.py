@@ -395,7 +395,7 @@ def test_summary_all_failed(capsys):
 
 
 # ---------------------------------------------------------------------------
-# --pgo LLVM-toolchain gate (mesa instrumentation PGO has no gcc path)
+# --pgo LLVM-toolchain gate (instrumentation PGO has no gcc path)
 # ---------------------------------------------------------------------------
 
 def _pgo_args(pgo_mode):

@@ -16,7 +16,7 @@ settings change what a build produces without passing through the profile:
 * ``llvm_targets`` — ``LLVM_TARGETS_TO_BUILD`` patched into an LLVM PKGBUILD
   (``llvm_targets.resolve_or_detect_llvm_targets``).
 * ``pgo_profile`` — the merged profile a rebuild reuses from the package's PGO
-  store (``mesa_pgo.reuse_profdata``), spliced in via ``compiler_flags_extra``.
+  store (``package_pgo.reuse_profdata``), spliced in via ``compiler_flags_extra``.
 
 :func:`resolve_build_inputs` is the one resolver both sides call (3.2.0-F18):
 ``makepkg_wrapper._record_build_state`` records its result as the
@@ -125,8 +125,8 @@ def resolve_build_inputs(pkgmeta: dict, *, state_dir: Path, cc: str | None,
             inputs["llvm_targets"] = ";".join(targets)
 
     if pkgbase and owner_stage is None and is_llvm_toolchain(cc or ""):
-        from sysforge.primitives import mesa_pgo
-        profile = mesa_pgo.reuse_profdata(pkgbase=pkgbase)
+        from sysforge.primitives import package_pgo
+        profile = package_pgo.reuse_profdata(pkgbase=pkgbase)
         if profile is not None:
             inputs["pgo_profile"] = str(profile)
 

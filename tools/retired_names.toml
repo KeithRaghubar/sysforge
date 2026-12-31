@@ -109,7 +109,7 @@ name = "pgo-mesa"
 id = "3.5.0-F17"
 use = "pgo/mesa"
 allow = [
-    "sysforge/primitives/mesa_pgo.py",
+    "sysforge/primitives/package_pgo.py",
     "sysforge/primitives/state_probe.py",
     "sysforge/state_cmd.py",
     "sysforge/CLAUDE.md",
@@ -119,7 +119,7 @@ allow = [
 [[retired]]
 name = "build_mode_for"
 id = "3.5.0-F17"
-use = "mesa_pgo.BUILD_MODE"
+use = "package_pgo.BUILD_MODE"
 
 # --- 3.5.0-F22: the kernel config review says what it is -------------------
 
@@ -295,3 +295,20 @@ allow = [
     "sysforge/primitives/build_state.py",
     "sysforge/primitives/llvm_state.py",
 ]
+
+# --- 4.2.0-F18: package PGO is not only mesa's -----------------------------
+
+[[retired]]
+name = "mesa_pgo"
+id = "4.2.0-F18"
+use = "package_pgo"
+
+[[retired]]
+name = "MesaPgoError"
+id = "4.2.0-F18"
+use = "PackagePgoError"
+
+[[retired]]
+name = "MESAPGO"
+id = "4.2.0-F18"
+use = "PKGPGO"

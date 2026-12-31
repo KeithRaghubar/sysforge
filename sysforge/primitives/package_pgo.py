@@ -3,14 +3,12 @@
 # SPDX-License-Identifier: MIT
 
 """
-mesa_pgo.py — instrumentation-PGO orchestration (the ``build --pgo`` flow)
+package_pgo.py — instrumentation-PGO orchestration (the ``build --pgo`` flow)
 
-The one home for sysforge's *runtime*-profiled per-package optimization. Mesa is
-the seeded/default target (and the only one with bespoke graphics handling), but
-since PGO is "just a build flag" (the ``compiler_flags_extra`` seam) every
-function here takes a ``pkgbase`` so ``--pgo`` works on any package (F5), each in
-its own ``<root>/pgo/<pkgbase>`` store; mesa has no store or build_mode of its own
-since 4.0.0 (3.5.0-F17). A library only emits profile data when applications
+The one home for sysforge's *runtime*-profiled per-package optimization. PGO is
+"just a build flag" (the ``compiler_flags_extra`` seam), so ``--pgo`` works on any
+package (F5): every function here takes a ``pkgbase``, mesa by default, and each
+has its own ``<root>/pgo/<pkgbase>`` store. A library only emits profile data when applications
 later call into it, so the store path is baked into the build at compile time —
 ``-fprofile-generate=<store>`` in CFLAGS/CXXFLAGS/LDFLAGS — and *any* process that
 loads the instrumented binary appends its ``.profraw`` to the sysforge store with
@@ -20,7 +18,7 @@ Two steps, through the flag-injection seam (``makepkg_wrapper``
 ``compiler_flags_extra`` → emitted ``makepkg.conf``):
 
   * ``record`` — build+install an instrumented package with
-    :func:`generate_flag`; the user then runs their normal graphics workload and
+    :func:`generate_flag`; the user then runs their normal workload and
     ``.profraw`` accumulates in :func:`resolve_store`.
   * ``use`` — :func:`merge_profraw` folds the collected ``.profraw`` into one
     ``<pkgbase>.profdata``; the rebuild consumes it via :func:`use_flags` and earns
@@ -44,7 +42,7 @@ from sysforge.primitives.paths import TOOLCHAIN_PATH
 from sysforge.primitives.version import vercmp
 from sysforge.primitives import run
 
-_log = log.get_logger("MESAPGO")
+_log = log.get_logger("PKGPGO")
 
 # The optimization build_mode a ``--pgo=use`` build records, for every package
 # (see profile.is_optimized_build_mode). The -sysforge package rename it
@@ -57,8 +55,8 @@ def profdata_name(pkgbase: str | None = "mesa") -> str:
     return f"{pkgbase}.profdata"
 
 
-class MesaPgoError(Exception):
-    """A mesa-PGO step could not complete (no profraw collected, ``llvm-profdata``
+class PackagePgoError(Exception):
+    """A PGO step could not complete (no profraw collected, ``llvm-profdata``
     missing/failed). Raised so the build aborts cleanly *before* makepkg runs,
     with an actionable message, rather than silently producing an unprofiled build."""
 
@@ -98,7 +96,7 @@ def legacy_store_moves(tcfg: dict | None = None) -> list[tuple[Path, Path]]:
     ``(source, destination)`` pairs, never touches the disk.
 
     A merged ``<pkgbase>.profdata`` (and its sidecars) goes to that pkgbase's
-    store; everything else, the ``.profraw`` the instrumented mesa wrote, goes
+    store; everything else, the ``.profraw`` the instrumented package wrote, goes
     to ``pgo/mesa``. An entry whose destination already exists is skipped
     rather than overwritten.
     """
@@ -128,7 +126,7 @@ def list_profraw(store: Path) -> list[Path]:
 
 
 def generate_flag(store: Path) -> str:
-    """The compile+link flag that bakes the store path into the instrumented mesa.
+    """The compile+link flag that bakes the store path into the instrumented package.
 
     Returned as a single token appended to ``compiler_flags_extra`` (which
     makepkg_conf injects into CFLAGS, CXXFLAGS *and* LDFLAGS — covering both the
@@ -166,7 +164,7 @@ def reuse_profdata(
     Returns ``None`` when no merged profile exists (never PGO-built, or only
     ``record``-instrumented — bare ``.profraw`` is not consumable), so the
     caller falls back to a normal build. No re-merge happens here: once ``use``
-    swaps the instrumented mesa for the optimized one, no new ``.profraw``
+    swaps the instrumented package for the optimized one, no new ``.profraw``
     accrues between updates. The profile therefore ages as the package moves on;
     :func:`profile_version_verdict` (via :func:`reuse_notice`) says by how much,
     without ever refusing it (3.2.0-B16). Pure — just a path existence check.
@@ -235,9 +233,9 @@ def merge_profraw(
 ) -> Path:
     """Merge every ``.profraw`` in ``store`` into ``store/<pkgbase>.profdata``.
 
-    Returns the profdata path on success. Raises :class:`MesaPgoError` when no
+    Returns the profdata path on success. Raises :class:`PackagePgoError` when no
     profraw was collected (the user ran ``use`` before exercising the
-    instrumented mesa) or when ``llvm-profdata`` is missing or fails — all three
+    instrumented package) or when ``llvm-profdata`` is missing or fails — all three
     are clean aborts with an actionable hint, never a silent unprofiled build.
 
     ``collected_version`` — the installed version of the instrumented package
@@ -256,13 +254,13 @@ def merge_profraw(
         if out.is_file():
             _log.info(f"Reusing existing merged {pkgbase} profile: {out}")
             return out
-        raise MesaPgoError(
+        raise PackagePgoError(
             f"no .profraw files in {store}: build+install the instrumented "
             f"{pkgbase} with `sysforge build {pkgbase} --pgo=record`, run a "
             "representative workload to exercise it, then re-run `--pgo=use`."
         )
     if shutil.which(profdata_tool) is None:
-        raise MesaPgoError(
+        raise PackagePgoError(
             f"{profdata_tool!r} not found on PATH: PGO needs the LLVM "
             "toolchain (llvm-profdata ships with llvm)."
         )
@@ -276,7 +274,7 @@ def merge_profraw(
     result = run.probe([profdata_tool, "merge", "--output", str(tmp), *inputs])
     if result.returncode != 0:
         tmp.unlink(missing_ok=True)
-        raise MesaPgoError(
+        raise PackagePgoError(
             f"{profdata_tool} merge failed (exit {result.returncode}): "
             f"{result.stderr.strip() or result.stdout.strip()}"
         )

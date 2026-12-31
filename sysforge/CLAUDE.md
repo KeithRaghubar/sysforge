@@ -166,7 +166,7 @@ Mechanism lives in the cited §DESIGN section.
   coexist)` — a thin wrapper over `patch_pkgbase_rename` (kernel local-rename via
   `BuildOptions.rename_pkgbase_to`, applied first so layers stack), validated G3; stores via
   `profile_store.resolve_method_store`.
-  - **Instrumentation PGO** (`primitives/mesa_pgo.py`): `--pgo` on any package via the
+  - **Instrumentation PGO** (`primitives/package_pgo.py`): `--pgo` on any package via the
     `compiler_flags_extra` seam (no `-Db_pgo` patch); `record` keeps stock name, `use` earns
     `-sysforge`. Per-package stores `pgo/<pkgbase>` (mesa too since 4.0.0; `state repair` migrates the old `pgo-mesa`); durable reuse via
     `reuse_profdata`. LLVM-only; warn-list `config.pgo_warns_for`.

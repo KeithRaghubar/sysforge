@@ -1289,7 +1289,7 @@ class BuildOptions:
     # Q9: opaque active-toolchain identity — persisted so `sysforge update` flags
     # same-variant rebuilds
     toolchain_fingerprint: str | None = None
-    # "record" | "use" — mesa instrumentation PGO (`build --pgo`); no-op for non-mesa pkgbases
+    # "record" | "use" — instrumentation PGO (`build --pgo`)
     pgo_mode: str | None = None
     # e.g. "autofdo_kernel" — stage-supplied optimization mode; seeds record_build_mode →
     # -sysforge rename + build_state. --pgo=use sets its own ("pgo") internally.
@@ -1305,34 +1305,34 @@ def _arm_pgo_staleness(pkgbase: str, interactive: bool) -> bool:
     Interactive builds inherit the TTY, so no output line reaches
     ``makepkg_invoke``'s classifier; say so instead of reporting a zero.
     """
-    from sysforge.primitives import mesa_pgo
+    from sysforge.primitives import package_pgo
     if interactive:
         _build_log.info(f"PGO profile {pkgbase}: staleness not measured (interactive build)")
         return False
-    mesa_pgo.arm_skew_count()
+    package_pgo.arm_skew_count()
     return True
 
 
 def _disarm_pgo_staleness() -> None:
     """Drop any armed count (a failed build's count is meaningless)."""
-    from sysforge.primitives import mesa_pgo
-    mesa_pgo.take_skew_count()
+    from sysforge.primitives import package_pgo
+    package_pgo.take_skew_count()
 
 
 def _report_pgo_staleness(pkgbase: str, profdata: Path) -> None:
     """After a successful PGO-consuming build: grade how much of the profile
     still matched, print the ``ui()`` staleness line and keep the report for the
     update summary. Observability only — never fails the build."""
-    from sysforge.primitives import mesa_pgo
+    from sysforge.primitives import package_pgo
     from sysforge.primitives.config import load_sysforge_toml, resolve_pgo_skew_warn_ratio
     try:
-        seen = mesa_pgo.take_skew_count()
+        seen = package_pgo.take_skew_count()
         if seen is None:
             return
-        report = mesa_pgo.SkewReport(pkgbase, len(seen),
-                                     mesa_pgo.profile_function_total(profdata))
-        mesa_pgo.record_skew_report(report)
-        _build_log.ui(mesa_pgo.staleness_line(
+        report = package_pgo.SkewReport(pkgbase, len(seen),
+                                     package_pgo.profile_function_total(profdata))
+        package_pgo.record_skew_report(report)
+        _build_log.ui(package_pgo.staleness_line(
             report, resolve_pgo_skew_warn_ratio(load_sysforge_toml())))
     except Exception as exc:  # noqa: BLE001 — observability must not fail a build
         _build_log.warn(f"PGO profile {pkgbase}: could not grade the profile: {exc}")
@@ -1738,8 +1738,8 @@ def _run_once(pkgbuild_path, options: BuildOptions) -> Path | None:
             # package can be profiled. The "not recommended for most packages"
             # warning is emitted once, up front, in BuildVerb.pre_check (it has
             # the config + the allow-list); here we just do the injection.
-            from sysforge.primitives import fs_provision, mesa_pgo
-            _store = mesa_pgo.resolve_store(pkgbase=_pgo_pkgbase)
+            from sysforge.primitives import fs_provision, package_pgo
+            _store = package_pgo.resolve_store(pkgbase=_pgo_pkgbase)
             if options.pgo_mode == "record":
                 try:
                     fs_provision.ensure_writable_dir(_store)
@@ -1749,25 +1749,25 @@ def _run_once(pkgbuild_path, options: BuildOptions) -> Path | None:
                         f"({e}): instrumented {_pgo_pkgbase} may be unable to "
                         "write .profraw there"
                     )
-                _pgo_flag = mesa_pgo.generate_flag(_store)
+                _pgo_flag = package_pgo.generate_flag(_store)
             elif options.pgo_mode == "use":
-                # Raises MesaPgoError (clean pre-build abort) if nothing was
+                # Raises PackagePgoError (clean pre-build abort) if nothing was
                 # collected or llvm-profdata is unavailable.
                 # The installed (instrumented) build produced the .profraw, so
                 # its version is what the profile was collected against — the
                 # sidecar the reuse path grades staleness by (3.2.0-B16).
                 from sysforge.primitives.pacman import get_installed_version
                 _profiled_name = _pgo_names or _pgo_pkgbase
-                _profdata = mesa_pgo.merge_profraw(
+                _profdata = package_pgo.merge_profraw(
                     _store, pkgbase=_pgo_pkgbase,
                     collected_version=(
                         get_installed_version(_profiled_name)
                         if _profiled_name else None
                     ),
                 )
-                _pgo_flag = mesa_pgo.use_flags(_profdata)
+                _pgo_flag = package_pgo.use_flags(_profdata)
                 _staleness_profdata = _profdata
-                record_build_mode = mesa_pgo.BUILD_MODE
+                record_build_mode = package_pgo.BUILD_MODE
             else:
                 raise RuntimeError(f"unknown --pgo mode {options.pgo_mode!r}")
             effective_flags_extra = _pgo_flag
@@ -1782,7 +1782,7 @@ def _run_once(pkgbuild_path, options: BuildOptions) -> Path | None:
             # regressing to a stock build. No re-merge — the optimized build isn't
             # instrumented, so no new .profraw accrues. None ⇒ never PGO-built
             # here ⇒ a normal build. Its staleness is graded after the build (3.2.0-F9).
-            from sysforge.primitives import mesa_pgo
+            from sysforge.primitives import package_pgo
             from sysforge.primitives.profile import is_llvm_toolchain
             # A clang .profdata only feeds a clang build (the BuildVerb.pre_check
             # LLVM gate doesn't run on the update/plain-build path, so guard
@@ -1794,21 +1794,21 @@ def _run_once(pkgbuild_path, options: BuildOptions) -> Path | None:
                 or os.environ.get("CC", "")
             )
             _reuse = (
-                mesa_pgo.reuse_profdata(pkgbase=_pgo_pkgbase)
+                package_pgo.reuse_profdata(pkgbase=_pgo_pkgbase)
                 if is_llvm_toolchain(_reuse_cc)
                 else None
             )
             if _reuse is not None:
-                _pgo_flag = mesa_pgo.use_flags(_reuse)
+                _pgo_flag = package_pgo.use_flags(_reuse)
                 _staleness_profdata = _reuse
-                record_build_mode = mesa_pgo.BUILD_MODE
+                record_build_mode = package_pgo.BUILD_MODE
                 effective_flags_extra = _pgo_flag
                 _ep = _pgo_globals.get("epoch")
                 _target = (
                     f"{_ep + ':' if _ep and _ep != '0' else ''}"
                     f"{_pgo_globals.get('pkgver', '')}-{_pgo_globals.get('pkgrel', '1')}"
                 )
-                _build_log.ui(mesa_pgo.reuse_notice(_reuse, _pgo_pkgbase, _target))
+                _build_log.ui(package_pgo.reuse_notice(_reuse, _pgo_pkgbase, _target))
 
         if options.force_batch and not resolved_profile.get("batch", False):
             resolved_profile = dict(resolved_profile)

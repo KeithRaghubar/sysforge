@@ -184,8 +184,8 @@ def _print_untracked_foreign(tracked: set[str]) -> None:
 def _repair_legacy_pgo_store(dry_run: bool) -> None:
     """Move the pre-4.0.0 ``pgo-mesa`` store's files into their per-package
     ``pgo/<pkgbase>`` stores; remove the old directory once it is empty."""
-    from sysforge.primitives import mesa_pgo
-    moves = mesa_pgo.legacy_store_moves()
+    from sysforge.primitives import package_pgo
+    moves = package_pgo.legacy_store_moves()
     if not moves:
         return
     label = "Would move" if dry_run else "Moving"
@@ -722,7 +722,7 @@ def cmd_state_profiles(args) -> int:
     (default No); a non-interactive run refuses unless ``--yes`` is given,
     because a profile costs a workload to regenerate. Nothing is ever deleted
     implicitly: a merged
-    profile's existence is the durable PGO opt-in (``mesa_pgo.reuse_profdata``).
+    profile's existence is the durable PGO opt-in (``package_pgo.reuse_profdata``).
     """
     import time
 

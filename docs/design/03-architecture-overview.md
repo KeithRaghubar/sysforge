@@ -69,7 +69,7 @@ single-responsibility function (a stage's gate sequence, a PKGBUILD render) is
 more readable whole than fragmented across helpers that are each called once.
 
 **Where extracted code lands:** a cross-cutting fact or operation → `primitives/`
-(its own module if it owns a subsystem — `mesa_pgo.py`, `profile_store.py`, `kernel_fdo.py`
+(its own module if it owns a subsystem — `package_pgo.py`, `profile_store.py`, `kernel_fdo.py`
 — else an existing cohesive one); verb-specific orchestration → the command
 module or `pipeline/stages/`; never a "utils" grab-bag. When adding a new
 single-home concern, record it in `sysforge/CLAUDE.md` so the invariant is

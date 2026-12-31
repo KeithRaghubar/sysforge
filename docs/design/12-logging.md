@@ -161,7 +161,7 @@ emitted the bare names.
 
 **`[FLAG]` coverage (by design, partial).** Emitted for: CLI toolchain overrides (`--cc`, `--cxx`, `--ld`), linker token replacement and injection, linker guard stripping, RUSTFLAGS linker reconciliation, GCC thin-LTO rewrite, GCC+lld LTO disabling. Profile-side append-merge logging — conflict-group firing (group name, evicted tokens, inserted token) and prefix-match token replacement during `merge_extends` — moved to `[PROFILE]` in P3.1. Not emitted for: `apply_patch_pkgbuild` token changes (those use `[PATCH]`).
 
-`[PGO]` was retired in P2b.6c: PGO build narration now logs under `[BUILD]` (build path) and `[TOOLCHAIN]` (toolchain stage), with "PGO"/"profdata" carried in the message text rather than a dedicated tag.
+`[PGO]` was retired in P2b.6c: PGO build narration logs under `[BUILD]`, with "PGO"/"profdata" carried in the message text. `[PKGPGO]` is only the profile store and merge (`primitives/package_pgo.py`).
 
 **Profile / config subsystem:**
 

@@ -1268,8 +1268,8 @@ def build_and_install(
     from sysforge.primitives import payload_layout
     reset_session()
     payload_layout.reset_session()
-    from sysforge.primitives import mesa_pgo
-    mesa_pgo.reset_skew_session()
+    from sysforge.primitives import package_pgo
+    package_pgo.reset_skew_session()
 
     # ── PKGBUILD review gate ──────────────────────────────────────────────
     # For the `build` path (sync_source=True) the wrapper's inline sync hasn't

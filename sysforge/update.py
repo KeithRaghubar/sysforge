@@ -2305,12 +2305,12 @@ def _install_and_report(run: UpdateRun, credentials: contextlib.ExitStack) -> in
         skip_sync_check=run.skip_sync_check,
         offline=run.offline,
     )
-    from sysforge.primitives import mesa_pgo
+    from sysforge.primitives import package_pgo
     from sysforge.primitives.config import load_sysforge_toml, resolve_pgo_skew_warn_ratio
     _threshold = resolve_pgo_skew_warn_ratio(load_sysforge_toml())
-    pgo_staleness_lines = [mesa_pgo.staleness_line(r, _threshold)
-                     for r in mesa_pgo.take_skew_reports()
-                     if mesa_pgo.is_stale(r, _threshold)]
+    pgo_staleness_lines = [package_pgo.staleness_line(r, _threshold)
+                     for r in package_pgo.take_skew_reports()
+                     if package_pgo.is_stale(r, _threshold)]
     summary = _build_result_summary(
         results=run.results,
         built_pkgs=run.built_pkgs,

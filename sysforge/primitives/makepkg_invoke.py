@@ -750,7 +750,7 @@ def invoke_makepkg(pkgbuild_path, conf_path, resolved_profile,
     already_built = False
     captured_lines: list[str] = []
 
-    from sysforge.primitives import mesa_pgo as _mesa_pgo
+    from sysforge.primitives import package_pgo as _package_pgo
     from sysforge.primitives import kbuild_progress as _kbuild_progress
 
     def _on_line(stripped: str) -> None:
@@ -763,7 +763,7 @@ def invoke_makepkg(pkgbuild_path, conf_path, resolved_profile,
         stripped = strip_ansi(stripped)
         captured_lines.append(stripped)
         # 3.2.0-F9: count IR-PGO hash mismatches (a no-op unless the wrapper armed it).
-        _mesa_pgo.observe_line(stripped)
+        _package_pgo.observe_line(stripped)
         # A kernel build's step count for the bar (a no-op unless armed).
         _kbuild_progress.feed(stripped)
         if "A failure occurred in prepare()." in stripped:

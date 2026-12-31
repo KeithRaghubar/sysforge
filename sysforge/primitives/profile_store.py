@@ -14,7 +14,7 @@ reader/reclaimer does too: ``list_profile_stores``, ``resolve_purge_target`` and
 ``stores_for_package`` back ``sysforge state profiles`` and the orphan notice on
 revert/uninstall (3.2.0-F11). Deletion is always an explicit user decision — a
 merged profile's existence is the durable PGO opt-in
-(``mesa_pgo.reuse_profdata``), so nothing here purges on its own.
+(``package_pgo.reuse_profdata``), so nothing here purges on its own.
 
 ``LEFTOVER_METHODS`` are the stores of the PGO and BOLT toolchain build, removed
 in 5.0.0 (4.0.1-F8). Nothing writes or reads a profile there any more; they are
@@ -44,7 +44,7 @@ LEFTOVER_METHODS = frozenset({"instr-pgo", "bolt"})
 # ``"pgo"`` is the per-package instrumentation-PGO method (``build --pgo`` on
 # any package, mesa included since 4.0.0): profiles live in
 # ``<root>/pgo/<pkgbase>`` via the ``target`` namespace; see
-# ``primitives/mesa_pgo.py``.
+# ``primitives/package_pgo.py``.
 PROFILE_METHODS = frozenset({"pgo", "autofdo", "propeller"}) | LEFTOVER_METHODS
 
 

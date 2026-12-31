@@ -50,6 +50,12 @@ https://keepachangelog.com/en/1.1.0/
   - **Now:** drop-ins are found and named with their unit, such as `bluetooth.service.d/override.conf`, and removing one leaves the
     unit enabled. Any other file whose name is taken gets its directory added, such as `bin/backup.sh`. Names you already have don't change.
 
+## Changed
+
+- **`4.2.0-F18` — log lines about package PGO carry the tag `[PKGPGO]`.**
+  - **Before:** they said `[MESAPGO]`, whatever package was built.
+  - **Now:** `[PKGPGO]`, and the module behind `build --pgo` is `package_pgo.py`. Nothing else changes.
+
 ## Removed
 
 - **`4.0.1-F8` — the PGO and BOLT toolchain build is gone: `run toolchain` installs the repos' LLVM, or builds
