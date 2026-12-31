@@ -1462,7 +1462,7 @@ def _phase_toolchain_drift(run: UpdateRun) -> int | None:
                     # present and differ. A missing recorded fingerprint (built
                     # before Q9) is never flagged — compared only when both sides
                     # exist. This is the same-variant, same-soname, different-
-                    # codegen case (e.g. a fresh-profdata PGO rebuild).
+                    # codegen case (e.g. a rebuild with other flags).
                     rec_fp = rec.get("toolchain_fingerprint")
                     if (rec_fp and run.active_fingerprint
                             and rec_fp != run.active_fingerprint):

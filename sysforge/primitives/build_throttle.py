@@ -13,7 +13,7 @@ them into either a command-prefix that wraps the ``makepkg`` invocation
 
 The first channel is the sysforge process itself (4.0.1-F1): a build verb
 calls :func:`apply_to_process` once, before it runs, so ``nice``, ``ionice`` and
-``cpu_quota`` reach every child (makepkg, the BOLT cycle, ``llvm-profdata merge``,
+``cpu_quota`` reach every child (makepkg, ``llvm-profdata merge``,
 ``sudo pacman``) by inheritance rather than by a prefix someone has to remember
 to add. The per-tool channels below then carry only what the process does not:
 ``jobs`` and ``mem_limit``, and a profile's own differing values

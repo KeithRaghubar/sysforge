@@ -932,9 +932,8 @@ class BuildAborted(RuntimeError):
 
     A ``RuntimeError`` subclass carrying the same ``[build_failed]`` message and
     attrs as an ordinary failure, so existing handlers are unchanged — but
-    distinguishable, so best-effort callers that swallow build failures (the
-    toolchain training-corpus pass) re-raise an explicit user abort instead of
-    carrying on."""
+    distinguishable, so a caller that carries on after a build failure stops at
+    an explicit user abort."""
 
 
 def _build_failed_error(

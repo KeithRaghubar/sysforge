@@ -8,7 +8,7 @@ stage_sentinel.py — durable marker for in-progress install-bearing stages.
 The toolchain/kernel/packages stages mutate the live system via
 `sudo pacman -U` / `pacman -S`. If the process is interrupted (SIGINT,
 crash, power loss) partway through, the live system can end up with a
-mismatched set of packages — e.g. a Pass-1 ``llvm-libs`` installed
+mismatched set of packages — e.g. a new ``llvm-libs`` installed
 against the prior ``llvm``/``clang``/``lld`` versions.
 
 This primitive writes a small TOML sentinel into ``<state_dir>/
@@ -31,7 +31,6 @@ Schema (TOML):
     stage         = "toolchain"
     started_at    = "2026-05-14T15:00:00Z"
     compiler      = "llvm"       # optional per-stage metadata
-    pgo           = true
     recovery_kind = "pacman_sync"            # optional, see Recovery
     recovery_args = ["llvm", "llvm-libs"]
     # ... arbitrary additional keys

@@ -927,8 +927,7 @@ def _run_build(pkgbuild_path, resolved_profile, config, groups,
     # -sysforge optimization-provenance rename. Gated on the Phase-1 predicate
     # is_optimized_build_mode (one home for "does this build earn the suffix?"):
     # only an optimization variant the *build verb* drove (e.g. `--pgo=use`,
-    # build_mode pgo) reaches here with optimization_build_mode set — the
-    # toolchain stage's own PGO/BOLT naming is stage-managed and never threads it.
+    # build_mode pgo) reaches here with optimization_build_mode set.
     # patch_package_suffix injects provides/conflicts/replaces (conflict mode) so
     # the renamed build is a validated drop-in; the rename dict rides back to run()
     # for build_state (renamed names + origin_pkgbase). Applied last so it sees the

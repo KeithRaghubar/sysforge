@@ -60,3 +60,16 @@ https://keepachangelog.com/en/1.1.0/
     build. A build that was not installed is no longer picked up later: run the stage again. The `SYSFORGE_PGO_STORE` variable is
     gone, and `state profiles` has no GAIN column; `sysforge bench toolchain` still prints its result. The
     `[packages] pgo` and `non_pgo` lists keep their names and together list the suite.
+
+## Fixed
+
+- **`4.2.0-B29` — the pipeline preview names the toolchain compiler only.**
+  - **Before:** with an old `pgo = true` still in `toolchain.toml`, `sysforge run`'s preview said `llvm + PGO (deprecated)`,
+    though the stage then installs the repos' LLVM.
+  - **Now:** it says `llvm`. The leftover key changes nothing.
+
+---
+
+- **`4.2.0-B30` — nothing of the removed PGO and BOLT toolchain build is left behind.**
+  - **Before:** six internal helpers that only their own tests called, and comments and design pages, still described it.
+  - **Now:** they are gone. No behaviour changes.

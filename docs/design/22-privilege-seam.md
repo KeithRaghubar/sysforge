@@ -168,8 +168,7 @@ Two entry points:
 Why it exists: a stage that builds for hours and then installs with
 `sudo pacman -U` from the same process authenticates at stage entry and finds its
 timestamp long expired by install time, so an unattended run stops on a prompt
-that then goes stale. Three long-building paths use it — the toolchain
-stage's four-pass PGO sequence (tag `PGO`), the kernel stage's
+that then goes stale. Two long-building paths use it: the kernel stage's
 build → audit → install window (tag `KERNEL`), and `build_core.build_and_install`
 (tag `BUILD`, the engine under `build` and `update`, `3.4.0-F1`), which
 authenticates once right before dependency prep and holds the keepalive until it

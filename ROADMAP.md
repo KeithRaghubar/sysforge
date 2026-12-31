@@ -113,12 +113,10 @@ canonical ordering.
 | ID | Item | Priority | Effort | Bump |
 |----|------|----------|--------|------|
 | `4.2.0-F17` | [mirror] age in bootstrap.toml is gone; latest is the only name | high | small | major |
-| `4.2.0-B29` | the pipeline preview announces a PGO toolchain build that no longer exists | med | small | patch |
 | `4.2.0-F9` | doctor system --hardware reports a Bluetooth adapter that has a driver but no controller | med | small | minor |
 | `4.2.0-F13` | adopted artifacts can be restored after a reinstall | med | medium | minor |
 | `4.2.0-F14` | artifact manages systemd drop-ins and files that share a name | med | medium | minor |
 | `4.2.0-B28` | an update leaves git file watchers running when the user's git config turns on core.fsmonitor | low | small | patch |
-| `4.2.0-B30` | code and text of the removed PGO and BOLT build remain | low | small | patch |
 | `4.2.0-F18` | mesa_pgo.py is named for what it does: package_pgo.py | low | small | patch |
 | `4.2.0-DEV10` | a gate lists functions that only tests call | low | medium | patch |
 | `4.2.0-F19` | the update modules are one package | low | medium | patch |
@@ -190,24 +188,6 @@ canonical ordering.
   without touching the user's config; check whether the git that makepkg runs needs it too. A daemon the user already
   had must be left alone.
   *Priority: low · Effort: small · Bump: patch* — nothing breaks, but a finished run looks unfinished.
-
----
-
-- **`4.2.0-B29` — the pipeline preview announces a PGO toolchain build that no longer exists.** `_step_preview` in
-  `pipeline/stages/reconfigure.py` still reads the removed `pgo` key, so with an old `toolchain.toml` it prints
-  `Toolchain: llvm + PGO (deprecated)`, and the stage then installs the repos' LLVM. Print the compiler only, and test
-  it with a leftover key. It appears with `4.0.1-F8`, so fix it before that merges.
-  *Priority: med · Effort: small · Bump: patch* — the preview is what the user approves before a long run.
-
----
-
-- **`4.2.0-B30` — code and text of the removed PGO and BOLT build remain.** `4.0.1-F8` left five helpers that only tests
-  call, or nothing does: `build_state.recorded_builddir`, `fs_provision.empty_dir_contents`,
-  `fs_provision.ensure_private_dir`, `pacman.installed_soname_provides` and `pkgbuild_patcher.llvm_recipe_bootstraps`. Remove
-  them with their tests. Text that still describes the build: `docs/design/22-privilege-seam.md` (the four-pass
-  sequence), `stage_sentinel.py`, `makepkg_invoke.py` (`BuildAborted`), `build_throttle.py`, `makepkg_wrapper.py` (the
-  `-sysforge` rename comment), the `mesa_pgo.py` docstring and `tests/test_env_vars.py`. Fix before `4.0.1-F8` merges.
-  *Priority: low · Effort: small · Bump: patch* — nothing misbehaves, but it sends a reader after code that is gone.
 
 ### Documentation
 

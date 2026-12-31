@@ -1737,11 +1737,6 @@ def _bootstrap_spans(text: str) -> list[tuple[int, int]]:
             for m, build_dir in configures if build_dir != shipped]
 
 
-def llvm_recipe_bootstraps(pkgbuild_path) -> bool:
-    """True when the PKGBUILD compiles its llvm with a clang it builds first."""
-    return bool(_bootstrap_spans(Path(pkgbuild_path).read_text()))
-
-
 def _search_shipped(pattern: re.Pattern, text: str):
     """``pattern.search``, ignoring matches in a bootstrap stage's configure."""
     spans = _bootstrap_spans(text)

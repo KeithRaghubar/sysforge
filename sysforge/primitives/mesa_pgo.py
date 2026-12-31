@@ -10,18 +10,16 @@ the seeded/default target (and the only one with bespoke graphics handling), but
 since PGO is "just a build flag" (the ``compiler_flags_extra`` seam) every
 function here takes a ``pkgbase`` so ``--pgo`` works on any package (F5), each in
 its own ``<root>/pgo/<pkgbase>`` store; mesa has no store or build_mode of its own
-since 4.0.0 (3.5.0-F17). Unlike the LLVM toolchain PGO (where an instrumented
-clang profiles itself while building LLVM in one controlled process), a
-runtime-exercised library only emits profile data when applications later call
-into it. So the store path is baked into the build at compile time —
+since 4.0.0 (3.5.0-F17). A library only emits profile data when applications
+later call into it, so the store path is baked into the build at compile time —
 ``-fprofile-generate=<store>`` in CFLAGS/CXXFLAGS/LDFLAGS — and *any* process that
 loads the instrumented binary appends its ``.profraw`` to the sysforge store with
 no per-session env setup.
 
-Two steps, the same flag-injection seam the toolchain PGO uses
-(``makepkg_wrapper`` ``compiler_flags_extra`` → emitted ``makepkg.conf``):
+Two steps, through the flag-injection seam (``makepkg_wrapper``
+``compiler_flags_extra`` → emitted ``makepkg.conf``):
 
-  * ``record`` — build+install an instrumented mesa with
+  * ``record`` — build+install an instrumented package with
     :func:`generate_flag`; the user then runs their normal graphics workload and
     ``.profraw`` accumulates in :func:`resolve_store`.
   * ``use`` — :func:`merge_profraw` folds the collected ``.profraw`` into one
@@ -179,7 +177,7 @@ def reuse_profdata(
 
 def version_sidecar(profdata: Path) -> Path:
     """``<pkgbase>.profdata.version`` — the version the profile was collected
-    against, mirroring the toolchain store's ``clang.profdata.version``."""
+    against."""
     return profdata.with_name(profdata.name + ".version")
 
 

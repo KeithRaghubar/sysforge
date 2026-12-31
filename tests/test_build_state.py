@@ -1218,24 +1218,6 @@ def test_sandboxed_round_trips_as_a_real_bool(tmp_path, value):
     assert BuildState(tmp_path).get("htop")["sandboxed"] is value
 
 
-# ---------------------------------------------------------------------------
-# 3.5.0-F7: the BUILDDIR a recorded build used
-# ---------------------------------------------------------------------------
-
-def test_recorded_builddir_reads_flags_string(monkeypatch, tmp_path):
-    from sysforge.primitives.build_state import recorded_builddir
-    monkeypatch.setenv("HOME", str(tmp_path))
-    entry = {"flags_string": "AR=llvm-ar\nBUILDDIR=$HOME/builds\nCC=clang"}
-    assert recorded_builddir(entry) == tmp_path / "builds"
-
-
-def test_recorded_builddir_unquotes_and_handles_absence():
-    from sysforge.primitives.build_state import recorded_builddir
-    assert recorded_builddir({"flags_string": 'BUILDDIR="/srv/b"'}) == Path("/srv/b")
-    assert recorded_builddir({"flags_string": "CC=clang"}) is None
-    assert recorded_builddir(None) is None
-
-
 # --- 3.5.0-B31: a recorded bolt_llvm (removed in 5.0.0) is a source build ----
 
 def test_bolt_llvm_counts_as_a_source_build():

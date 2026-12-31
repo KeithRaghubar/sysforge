@@ -399,7 +399,7 @@ class BuildState:
             entry["toolchain_variant"] = prior["toolchain_variant"]
         # ``toolchain_fingerprint`` (Q9): a finer-grained companion to
         # ``toolchain_variant`` that distinguishes a same-variant toolchain
-        # rebuild (e.g. fresh PGO profdata, same soname). Sticky for the same
+        # rebuild (e.g. other flags, same soname). Sticky for the same
         # reason as the variant — a backfill rebuild that doesn't recompute it
         # must not erase it, or the entry would read as "never stamped" and be
         # exempted from the fingerprint drift rule.
@@ -838,24 +838,6 @@ class BuildState:
                 lines.append(f'"{escaped}" = "{_toml_escape(commit)}"')
             lines.append("")
         return "\n".join(lines)
-
-
-def recorded_builddir(entry: dict | None) -> Path | None:
-    """The ``BUILDDIR`` a recorded build used, from its ``flags_string``.
-
-    ``flags_string`` keeps the effective makepkg.conf keys the build ran with,
-    the profile's ``BUILDDIR`` among them, so a later step can find the build
-    tree without re-resolving the profile (3.5.0-F7). ``None`` when the entry
-    carries none (makepkg then built in the PKGBUILD dir, or the system
-    ``makepkg.conf`` decided).
-    """
-    for line in str((entry or {}).get("flags_string", "")).splitlines():
-        key, sep, value = line.partition("=")
-        if sep and key.strip() == "BUILDDIR":
-            value = value.strip().strip("\"'")
-            if value:
-                return Path(os.path.expandvars(value)).expanduser()
-    return None
 
 
 def _built_at(entry) -> str:
