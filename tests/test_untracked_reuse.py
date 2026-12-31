@@ -76,9 +76,8 @@ def test_the_record_a_refused_install_put_aside_counts(build, tmp_path):
 
 
 @pytest.mark.parametrize("opts", [
-    {"owner_stage": "kernel"}, {"pgo_managed": True}, {"adopt": False}])
+    {"owner_stage": "kernel"}, {"owner_stage": "toolchain"}, {"adopt": False}])
 def test_stages_and_unadopted_builds_decide_for_themselves(build, opts):
-    """A toolchain staging pass has no owner_stage: it must not compile LLVM again."""
     with pytest.raises(mw.AlreadyBuilt):
         build(**opts)
 

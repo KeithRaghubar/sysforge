@@ -12,9 +12,9 @@ For the internals (how flags are injected, how renames work, why each gate exist
 
 Every method here follows the same three steps: **record** (build or run something that
 collects data), **exercise** (use it the way you normally do; *this step is yours, and it
-decides the result*), and **use** (rebuild from what was collected). Packages and the LLVM
-toolchain use instrumentation, counters compiled into a special build; the kernel uses
-sampling with `perf`.
+decides the result*), and **use** (rebuild from what was collected). Packages use
+instrumentation, counters compiled into a special build; the kernel uses sampling with
+`perf`.
 
 How the methods differ, what each changes in the program, why the workload matters so much,
 and when none of them pay off are explained in
@@ -28,10 +28,8 @@ covers what to run.
 | Goal | Method | Command | Worth it? |
 |---|---|---|---|
 | Faster graphics driver (shader compile, draw-call overhead) | Package PGO | `sysforge build mesa --pgo=record` / `--pgo=use` | Yes, **if your GPU uses Mesa** (see below) |
-| Faster compiles for *everything* you build | Toolchain PGO | `sysforge run toolchain` with `compiler = "llvm"`, `pgo = true` | No: **deprecated**, the repos' clang is already built this way ([below](#toolchain-pgo-optimized-clang)) |
 | Faster kernel (syscalls, scheduling, I/O paths) | Kernel AutoFDO (+ Propeller) | `sysforge run kernel --autofdo=record\|capture\|use`, then optionally again with `--propeller` | Modest gains; two rounds, each spans a reboot |
 | Some other hot, long-lived library | Package PGO | `sysforge build <pkg> --pgo=…` | Rarely (SysForge warns unless you allow-list it) |
-| Post-link layout of clang | BOLT | `toolchain.toml [bolt]` | No: **deprecated** with toolchain PGO |
 
 All of these require the **LLVM toolchain** (clang + `llvm-profdata`). Under `toolchain = gcc`
 the PGO commands refuse with a hint before doing any work.
@@ -50,12 +48,13 @@ the PGO commands refuse with a hint before doing any work.
   `[[package]]` entry in `packages.toml` so ccache/sccache never mixes profiled and
   unprofiled objects.
 - **Disk and time.** Every record or use pass is a full clean build (SysForge forces this,
-  since stale objects from a differently-instrumented build would corrupt the profile). Toolchain
-  PGO in particular needs ~40 GiB free and several hours.
+  since stale objects from a differently-instrumented build would corrupt the profile).
 
 ---
 
 ## Package PGO (mesa and others)
+
+![sysforge build mesa --pgo=record installs an instrumented build. You use it the way you normally do, and check that .profraw files appear in the store; if none do, check your group and, for Proton games, the launch option. Then --pgo=use builds mesa-sysforge from what was collected, and later updates keep using the profile until it is stale.](../assets/pgo.svg)
 
 ### Step 0: check that the package is actually on your hot path
 
@@ -172,122 +171,44 @@ allow = ["mesa", "your-package"]
 
 ---
 
-## Toolchain PGO (optimized clang)
+## Toolchain PGO and BOLT (removed)
 
-> **Deprecated: this build, and BOLT with it, is removed in 5.0.0.** Arch's own clang is now
-> built with PGO and ThinLTO, so a second PGO build may be no faster, or slower, and it
-> takes hours. Arch's llvm PKGBUILD also can't be trained on any more, so an existing
-> profile works only until the next LLVM major version. A run that uses the PGO build warns.
-> `compiler = "llvm"`, `sysforge bench toolchain`, package PGO and kernel
-> AutoFDO/Propeller are not affected.
+Up to 4.x, `sysforge run toolchain` could build clang with PGO and then BOLT it. **5.0.0
+removed both.** Arch's own clang is now built with PGO and ThinLTO, so a second PGO build
+may be no faster for hours of work, and Arch's llvm PKGBUILD can no longer be trained on.
+`compiler = "llvm"`, `sysforge bench toolchain`, package PGO and kernel AutoFDO/Propeller are
+not affected.
 
-### Going back to the stock clang
-
-In `toolchain.toml`:
-
-```toml
-enabled  = true
-compiler = "llvm"
-pgo      = false
-```
-
-Then run `sysforge run toolchain`. It installs the repos' LLVM packages over the ones
-sysforge built, even at the same version, and stops tracking those builds. (With
-`repo_mode = "build_from_source"` in `packages.toml` it builds LLVM once from source
-instead.) The saved profile stays until you delete it with
-`sysforge state profiles --delete instr-pgo`.
-
-If you leave `pgo` out, sysforge reuses a saved profile when it has one, and otherwise
-treats it as `false` on a PKGBUILD it can't train on.
-
-### Running the PGO build until 5.0.0
-
-Enable it in `toolchain.toml`:
-
-```toml
-enabled  = true
-compiler = "llvm"
-pgo      = true
-```
-
-Then run:
+If you used it, moving to the stock clang takes three commands:
 
 ```sh
-sysforge run toolchain
+sysforge state profiles --delete instr-pgo  # deletes the old training profile
+sysforge config clean                       # drops the old settings, showing the change first
+sysforge run toolchain                      # installs the repos' LLVM over the PGO build
 ```
 
-Unlike package PGO, **the training workload is automatic**: SysForge builds an
-instrumented clang and uses it to compile LLVM itself (pass 3), then rebuilds the final
-toolchain from that profile (pass 4). You don't have to do anything in between. Why a
-compiler is built in passes, and why the installed one is only ever replaced as a whole, is
-explained in [Bootstrapping an optimized compiler](../concepts/compiler-bootstrap.md).
+- Delete the profile first: a custom `pgo_store` path is one of the settings that
+  `config clean` drops.
+- `config clean` removes `pgo`, `[bolt]` and the other settings of the old build from
+  `toolchain.toml`, and joins `[packages] pgo` and `non_pgo` into one list, `suite`; `run
+  toolchain` stops until that is done. In `profiles.toml` it changes a profile's
+  `build_mode = "pgo_llvm_toolchain"` to `source_built`; until then, a build that uses such
+  a profile stops and says so.
+- `run toolchain` needs `enabled = true` and `compiler = "llvm"`. If you no longer want that
+  stage, `sysforge revert-to-stock llvm` puts the repos' LLVM back instead, and `sysforge
+  doctor system --toolchain` lists any package still left from the old build.
+- `sysforge state profiles` also lists a `bolt` store if you have one.
 
-The progress line at the bottom of the terminal says where the run is, for example
-`toolchain 5/8 · optimize · llvm · ninja 74% · 1h34m · ~40m left`: the step out of the
-steps this run takes (preflight, instrument, bootstrap, train, optimize, then the pre-install
-audit, install and verification), the package being built, how far its build has got, the
-time since the stage started and an estimate of what is left. The estimate comes from how
-long each step took on your earlier runs, so it appears from the second run on. Every line of
-the run log (`sysforge log --verb run-toolchain`) also starts with the time it was written, so a finished run
-shows how long each step took.
+To build LLVM yourself, for example with fewer targets, set `repo_mode =
+"build_from_source"` in `packages.toml`. `run toolchain` then builds it once from the repos'
+PKGBUILD.
 
-The pre-install audit checks the new libLLVM against the programs already using it, such as
-mesa's drivers. A symbol one of them needs and the new build no longer exports either stops
-the run before anything is installed or queues that program for a rebuild after the install.
-[Shared libraries and ABI](../concepts/shared-libraries-and-abi.md) explains how a
-rebuilt library can break its users without changing its version.
+---
 
-Best practices:
+## Measuring your clang
 
-- **Broaden the training.** LLVM's own C++ build under-represents C and graphics code. Add
-  mesa to the training corpus so clang is also tuned for it:
-  ```toml
-  [packages]
-  training_corpus = ["llvm", "mesa"]
-  ```
-- **Run it interactively the first time.** PGO asks for confirmation at several points
-  (reusing an existing profile, purging staging, suspicious profile sizes). For unattended
-  runs, pass `--yes`.
-- **The profile is reused** across same-major LLVM rebuilds. After an LLVM *major* version
-  bump it is incompatible and gets regenerated. Force a fresh one any time with
-  `--rebuild-profdata`.
-- **Training does not work on Arch's llvm 23.1.7-2 and later.** That PKGBUILD first builds a
-  clang of its own and compiles llvm with it, so the training pass cannot collect a profile,
-  and sysforge stops before building anything. A profile you already have for the same major
-  version can still be reused. Arch's package now has PGO and ThinLTO too: compare it with
-  your build using `sysforge bench toolchain` (below).
-- **If a late package fails**, rerun with `--reuse-built` to skip re-optimizing the packages
-  that already succeeded. If you set `reuse_unchanged = true` to make that the default,
-  `--no-reuse-built` rebuilds everything for one run.
-- **Reuse survives small library updates only if you ask.** By default a cached build is
-  reused only when every build dependency is at the exact version it was built against, so
-  a routine repo update of a library llvm links (libffi, xz) re-optimizes llvm. To compare
-  those libraries by the shared-library versions they provide instead, which a patch
-  release keeps, set:
-  ```toml
-  reuse_dep_match = "loose"
-  ```
-  Build tools such as cmake still need their exact version. The plan's `reuse:` line shows
-  the mode, and switching it rebuilds the final pass once.
-- **To see why a package was rebuilt** instead of reused, run with `-vv`. The line names what
-  changed since the recorded build, such as
-  `llvm: rebuilding, inputs changed: makedep_versions (libffi 3.8.1-1 → 3.8.3-1)`.
-- **Other LLVM packages are replaced too.** The repos build clang, lld, lldb, libclc and the
-  rest from one `llvm` package, so the toolchain build produces all of them. SysForge
-  installs the ones you configured plus any of the others you already have (lldb, for
-  example), so they all match the new libLLVM. Ones you never installed are left out.
-- **No man pages by default.** The first three passes build only what the next one needs, so
-  they skip LLVM's documentation, its unit-test programs and its test suite. The final pass
-  skips the documentation too unless you ask for it, so the installed clang, llvm, lld, lldb
-  and polly come without man pages (`clang --help` still works). To keep them:
-  ```toml
-  build_docs = true
-  ```
-  or pass `--docs` for one run (`--no-docs` skips them for one run when the key is on).
-
-### Did it help?
-
-`sysforge bench toolchain` compiles the same fixed workload with the stock repo clang and
+When you build LLVM yourself (`repo_mode = "build_from_source"`),
+`sysforge bench toolchain` tells you whether it was worth it. It compiles the same fixed workload with the stock repo clang and
 with your installed clang, alternating between them, and reports each one's median time,
 its spread and the stock/sysforge ratio. A ratio above 1.00x means your build compiled
 the workload faster.
@@ -315,7 +236,7 @@ unpacked, about 260 MB in `$TMPDIR` for the length of the run, and a downloaded 
 a RAM-backed tmpfs; set `TMPDIR` to a disk directory if that is too small. While it runs, the progress line names the step: fetching each stock
 package, unpacking it, the warm-up, then each timed round (`round 3/5`).
 
-By default the workload is a pair of built-in source files that no profile is trained on.
+By default the workload is a pair of built-in source files.
 To measure on your own code, list files or directories in `toolchain.toml`:
 
 ```toml
@@ -342,12 +263,6 @@ It is off by default because right after a long build the machine is at its busi
 makes for a noisier measurement, and the bench may need to download the stock packages. If
 the bench can't run then, the toolchain install is not affected: you get a line saying why,
 and you can run `sysforge bench toolchain` later.
-
-The result is recorded, and `sysforge state profiles` shows it in the GAIN column next to
-the toolchain profile. It is marked `(stale)` once clang is upgraded or rebuilt (even at
-the same version, for example with `--rebuild-profdata`) or the workload changes; run the
-bench again to refresh it. If you ran the bench with `--state-dir`, pass the same
-`--state-dir` to `state profiles` to see it.
 
 If the stock and installed clang versions differ, the report says so, because the ratio
 then includes upstream changes as well as the optimization. Across a major-version gap it
@@ -403,6 +318,8 @@ suffix. With the shipped `pkgname = "linux-sysforge"`:
 | AutoFDO + Propeller (round 2 `use`) | `linux-sysforge-propeller` |
 
 For example, `pkgname = "linux-mine"` gives `linux-mine-sysforge-fdo`.
+
+![Record installs a profiling kernel, and you reboot into it. Capture prints the commands that sample it with perf while you work and convert the samples to a profile. Use installs a kernel optimized with that profile, and you reboot into that. For Propeller, repeat every step with --propeller. Your plain kernel stays installed throughout.](../assets/pgo-kernel.svg)
 
 ### Prerequisites
 
@@ -599,93 +516,10 @@ it starts, and removing kernels you no longer boot keeps that check passing.
 
 ---
 
-## BOLT
-
-BOLT rearranges clang's compiled code so the parts used together sit together, on top of
-PGO. LLVM's [BOLT tutorial for clang](https://github.com/llvm/llvm-project/blob/main/bolt/docs/OptimizingClang.md)
-reports up to 15% faster compiles on top of PGO and LTO, for a clang binary with LLVM linked
-in. sysforge rewrites the shared libraries instead, so measure your own result with
-`sysforge bench toolchain`. It is **deprecated** and goes in 5.0.0 with the
-[PGO toolchain build](#toolchain-pgo-optimized-clang) it runs in. Turn it on
-in `toolchain.toml`:
-
-```toml
-[bolt]
-enabled = true
-```
-
-To try it once without editing the file, pass `sysforge run toolchain --bolt` (and
-`--no-bolt` skips it for one run when it is on). The other `[bolt]` keys apply either way.
-
-It runs during `sysforge run toolchain`, right after the optimized LLVM is built: SysForge
-compiles a sample of LLVM's own source with an instrumented copy of clang's libraries,
-rewrites them from that profile, checks the result still compiles, and packages it. If any
-step fails, you get a warning and the toolchain installs without BOLT. Its working files,
-which can outgrow what `/tmp` lets one user store, go in LLVM's build directory and are
-deleted when it finishes. It rewrites
-`libclang-cpp`; add `libllvm = true` to rewrite `libLLVM` too, which every program that
-uses LLVM loads, so it is off by default. It needs the LLVM packages as the repos build
-them now (one `llvm` package), and it does not need `perf`. The build plan printed before
-the build starts (and by `--dry-run`) has a `bolt:` row showing which libraries it will
-rewrite, or why it won't run. The summary at the end of the run has a `BOLT:` line saying
-whether it applied: rewritten, already applied (a run that reused last run's BOLTed
-packages), or skipped with the reason.
-
-To try BOLT again without rebuilding LLVM (after changing `training_workload`, say, or
-when a run skipped it), run:
-
-```sh
-sysforge run toolchain --bolt-only
-```
-
-It rewrites the build that the last `run toolchain` left in your build directory,
-repackages llvm, and installs through the same checks as a full run, in minutes rather
-than an hour. It needs that build to be exactly as it was built, because repackaging
-rebuilds anything that has changed under it. That holds after a full four-pass run with
-`[bolt] enabled` on or `--bolt`, which keeps the compiler the build was made with. It does not hold after
-a run that reused your existing profile: that build was made by your installed clang, and
-installing the new toolchain replaces it. In that case run
-`sysforge run toolchain --no-reuse-built --bolt`, which rebuilds the
-optimized LLVM and BOLTs it in the same run. `--bolt-only` refuses, saying why, when the
-build would be rebuilt, or isn't the finished optimized build of the version you have
-checked out (for example after an interrupted run). SysForge keeps the original
-libraries next to the build, so running `--bolt-only` again always starts from them. If
-BOLT can't run, nothing is installed.
-
-To see which installed packages are BOLTed, look for `bolt_llvm` in the build-mode
-column of `sysforge state list` (it marks the packages that carry a rewritten library,
-`clang` by default). To check a library directly, look for the section BOLT adds:
-
-```sh
-readelf -SW /usr/lib/libclang-cpp.so.23.1 | grep bolt_info
-```
-
-### Installing a finished build
-
-If a run finishes building but doesn't install (the install step failed, or nobody
-answered its sudo prompt), install what it built without building it again:
-
-```sh
-sysforge run toolchain --install-only
-```
-
-It installs the packages the last run left, BOLTed ones included, through the same
-checks, snapshot and verification as a full run. It refuses when the last build isn't
-the optimized build of the version you have checked out (including a run that stopped
-before its final pass, which leaves instrumented packages behind), or a package is
-missing; run `sysforge run toolchain` then. It also refuses packages that contain stray
-profile data (`.profraw` files, which would make the install fail on a file conflict between
-them); run `sysforge run toolchain` and accept the reuse of the existing profile data, which
-rebuilds only the final pass. A full or `--bolt-only` run asks for your sudo password
-before its long work starts, and stops without changing anything if sudo isn't granted at
-install time, saying to run `--install-only`.
-
----
-
 ## Inspecting and cleaning up profiles
 
 ```sh
-sysforge state profiles                     # every store: method, size, age, collected version, measured gain
+sysforge state profiles                     # every store: method, size, age, collected version
 sysforge state profiles --delete pgo/mesa   # delete one store (asks first)
 sysforge state profiles --delete pgo/htop   # per-package stores are METHOD/TARGET
 ```

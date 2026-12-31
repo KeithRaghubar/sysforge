@@ -310,9 +310,9 @@ SOURCE = '[build]\nrepo_mode = "build_from_source"\n'
 
 @pytest.mark.parametrize(("toolchain", "packages", "state", "builds"), [
     ("", "", "", False),
-    (STAGE, "", "", True),                                     # pgo defaults to true
-    (STAGE + "pgo = false\n", "", "", False),
-    (STAGE + "pgo = false\n", SOURCE, "", True),
+    (STAGE, "", "", False),                                    # the repos' suite
+    (STAGE, SOURCE, "", True),
+    (STAGE + "pgo = true\n", "", "", False),                  # retired, ignored
     (STAGE + "skip_build = true\n", "", "", False),
     ('enabled = true\ncompiler = "gcc"\n', SOURCE, "", False),
     ("", "", '[clang]\npkgbase = "llvm"\nbuild_mode = "source_built"\n', True),

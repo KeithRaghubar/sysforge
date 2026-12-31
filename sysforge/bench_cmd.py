@@ -5,8 +5,8 @@
 """
 bench_cmd.py — ``sysforge bench``: the argparse surface (3.4.0-F6).
 
-The engine lives in ``bench_core.py`` so ``state profiles`` and the toolchain
-stage can reach it without one verb module importing another.
+The engine lives in ``bench_core.py`` so the toolchain stage can
+reach it without importing a verb module.
 """
 from __future__ import annotations
 

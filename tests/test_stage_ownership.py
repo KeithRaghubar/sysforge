@@ -1,7 +1,7 @@
 """Direct unit tests for the stage-ownership registry primitive.
 
-These drive the public API (``load_stage_ownership`` snapshot + ``owner_of`` /
-``owned_pkgbases``) against real on-disk TOML, patching only the config-path
+These drive the public API (``load_stage_ownership`` snapshot + ``owner_of``)
+against real on-disk TOML, patching only the config-path
 constants — the endorsed seam for stage config. They assert the *ownership
 decision*, not implementation detail, so they survive the primitive's internals
 changing.
@@ -14,7 +14,6 @@ from unittest.mock import patch
 from sysforge.primitives import stage_ownership
 from sysforge.primitives.stage_ownership import (
     load_stage_ownership,
-    owned_pkgbases,
     owner_of,
 )
 
@@ -48,7 +47,6 @@ def test_no_configs_owns_nothing(tmp_path):
     assert snap.any_active is False
     assert snap.owner_of("llvm") is None
     assert snap.owner_of("linux-custom") is None
-    assert snap.owned_pkgbases() == set()
 
 
 def test_malformed_toml_treated_as_absent(tmp_path):
@@ -67,7 +65,6 @@ def test_kernel_owns_its_pkgname(tmp_path):
         snap = load_stage_ownership()
     assert snap.any_active is True
     assert snap.owner_of("linux-custom") == "kernel"
-    assert snap.owned_pkgbases() == {"linux-custom"}
 
 
 def test_kernel_owns_via_pkgbase_for_split_member(tmp_path):
@@ -116,11 +113,10 @@ def test_toolchain_owns_split_member_via_pkgbase(tmp_path):
 def test_toolchain_owns_configured_non_prefix_package(tmp_path):
     """spirv-llvm-translator isn't an is_llvm_pkgbase prefix match, but is owned
     when listed in [packages]."""
-    toml = _TC_LLVM + '[packages]\nnon_pgo = ["spirv-llvm-translator"]\n'
+    toml = _TC_LLVM + '[packages]\nsuite = ["spirv-llvm-translator"]\n'
     with _configs(tmp_path, toolchain=toml):
         snap = load_stage_ownership()
     assert snap.owner_of("spirv-llvm-translator") == "toolchain"
-    assert "spirv-llvm-translator" in snap.owned_pkgbases()
 
 
 def test_toolchain_does_not_own_lib32_by_default(tmp_path):
@@ -169,18 +165,6 @@ def test_toolchain_disabled_owns_no_llvm(tmp_path):
     assert snap.owner_of("llvm") is None
 
 
-def test_toolchain_owned_pkgbases_excludes_dynamic_prefix_set(tmp_path):
-    """owned_pkgbases enumerates only configured names, not the unbounded
-    is_llvm_pkgbase prefix set."""
-    toml = _TC_LLVM + '[packages]\npgo = ["llvm"]\nlib32 = ["lib32-llvm"]\n'
-    with _configs(tmp_path, toolchain=toml):
-        snap = load_stage_ownership()
-    assert snap.owned_pkgbases() == {"llvm", "lib32-llvm"}
-    # clang is owned by prefix match but is NOT statically enumerable:
-    assert snap.owner_of("clang") == "toolchain"
-    assert "clang" not in snap.owned_pkgbases()
-
-
 # ---------------------------------------------------------------------------
 # Precedence + combined
 # ---------------------------------------------------------------------------
@@ -207,7 +191,6 @@ def test_both_stages_classify_their_own(tmp_path):
     assert snap.owner_of("linux-custom") == "kernel"
     assert snap.owner_of("clang") == "toolchain"
     assert snap.owner_of("htop") is None
-    assert snap.owned_pkgbases() == {"linux-custom"}
 
 
 # ---------------------------------------------------------------------------
@@ -218,8 +201,3 @@ def test_module_level_owner_of_snapshots_per_call(tmp_path):
     with _configs(tmp_path, kernel='pkgname = "linux-custom"\n'):
         assert owner_of("linux-custom") == "kernel"
         assert owner_of("htop") is None
-
-
-def test_module_level_owned_pkgbases(tmp_path):
-    with _configs(tmp_path, toolchain=_TC_LLVM + '[packages]\npgo = ["llvm"]\n'):
-        assert owned_pkgbases() == {"llvm"}

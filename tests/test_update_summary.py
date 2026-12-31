@@ -3,13 +3,13 @@
 # SPDX-License-Identifier: MIT
 """Tests for the end-of-run result summary renderer (F2/F32/F33/F38)."""
 
-from sysforge.update_summary import ResultSummary, _print_result_summary
+from sysforge.update.summary import ResultSummary, _print_result_summary
 
 
 def _empty(**over) -> ResultSummary:
     base = dict(
         built_pkgs=[], failed_pkgs=[], pacman_upgrade_pkgs=[],
-        installed_deps=[], pgo_skipped_pkgs=[], cleansrc_failures=[],
+        installed_deps=[], cleansrc_failures=[],
         install_only=False, pacman_upgrade_failed=False, skipped=0,
         versions={}, stage_owned_updates=[],
     )
@@ -19,7 +19,7 @@ def _empty(**over) -> ResultSummary:
 
 def test_emit_sink_receives_all_lines(monkeypatch):
     """The renderer routes every line through the injected `emit` sink, so
-    update.py can mirror the summary into the unified log via _log.ui."""
+    update/command.py can mirror the summary into the unified log via _log.ui."""
     monkeypatch.setenv("NO_COLOR", "1")
     monkeypatch.setenv("TERM", "xterm")
     lines: list[str] = []
@@ -319,7 +319,7 @@ def test_not_installed_section_omitted_when_empty(capsys, monkeypatch):
 
 
 def test_summary_prints_pgo_staleness_lines():
-    from sysforge.update_summary import ResultSummary, _print_result_summary
+    from sysforge.update.summary import ResultSummary, _print_result_summary
     lines = []
     _print_result_summary(ResultSummary(pgo_staleness_lines=[
         "PGO profile mesa: 60 of 100 profiled functions no longer match the source (60.0%)"
@@ -331,7 +331,7 @@ def test_summary_prints_pgo_staleness_lines():
 
 
 def test_summary_omits_pgo_staleness_section_when_empty():
-    from sysforge.update_summary import ResultSummary, _print_result_summary
+    from sysforge.update.summary import ResultSummary, _print_result_summary
     lines = []
     _print_result_summary(ResultSummary(), emit=lines.append)
     assert "PGO profile staleness:" not in "\n".join(lines)

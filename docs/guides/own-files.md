@@ -9,6 +9,12 @@ can't tell you when one changes, and nothing puts one back when it's gone.
 two no longer match. Use it if you want to notice an edit you forgot, undo one that went wrong, or
 restore a file that was deleted. It is optional, and nothing else in SysForge depends on it.
 
+![To have a file watched, adopt it, which keeps a managed copy. If the live file changed and you didn't want that, deploy NAME --force writes the copy back; if you did, deploy NAME --adopt-live updates the copy. If the file was deleted, or you reinstalled and kept your home directory, deploy NAME puts it back.](../assets/own-files.svg)
+
+Here, something adds `--delete` to a backup script, and the managed copy undoes it:
+
+![sysforge artifact adopt keeps a copy of backup.sh, a sed command then adds --delete to its rsync line, sysforge artifact diff shows the changed line, and sysforge artifact deploy backup.sh --force writes the managed copy back](../assets/own-files.gif)
+
 For the internals see [DESIGN.md](../../DESIGN.md) (§Primitives Layer, `artifacts.py`). This guide
 only describes how to use it.
 
@@ -34,8 +40,11 @@ sysforge artifact adopt /usr/local/bin/backup.sh --class script
 Adopting only copies the file. The live one isn't touched.
 
 The scanned directories are the `roots` under `[artifacts]` in `sysforge.toml`; add your own there.
-Subdirectories aren't scanned, so a systemd drop-in (`NAME.service.d/override.conf`) isn't found.
-Two managed files can't have the same name.
+Subdirectories aren't scanned, except for systemd drop-ins (`NAME.service.d/override.conf`).
+
+You refer to a managed file by its file name. A drop-in's name includes its unit:
+`bluetooth.service.d/override.conf`. If two files share a name, the second gets its directory too,
+such as `bin/backup.sh`; `list` shows the names.
 
 ## See what you have
 
@@ -54,6 +63,7 @@ files it found that you haven't adopted.
 | `conflict` | both changed | `diff NAME`, then pick one |
 | `missing` | the live file was deleted | `deploy NAME` puts it back |
 | `removed` | you took it away with `remove` | nothing, or `deploy NAME` puts it back |
+| `saved` | a copy kept from before a reinstall; the file isn't on this system | `deploy NAME` puts it back |
 | `lost` | the managed copy is gone | `deploy NAME --adopt-live` makes a new one |
 
 With SysForge's pacman hooks installed, `sysforge update` also tells you when a managed file no
@@ -86,10 +96,28 @@ sysforge artifact deploy backup.sh --force        # undo it
 | `sysforge artifact remove NAME --purge` | deleted | deleted |
 
 Removing an enabled unit stops and disables it first. Deploying it again doesn't enable it; the
-command to do that is printed.
+command to do that is printed. Removing a drop-in leaves its unit running and enabled.
+
+## After a reinstall
+
+If you keep your home directory, the managed copies survive, along with a record of where each one
+belongs. On the new system `sysforge artifact list` shows them as `saved`:
+
+```bash
+sysforge artifact diff backup.sh     # see what is in one
+sysforge artifact deploy backup.sh   # put one back
+sysforge artifact deploy --all       # list them all with their paths, then ask
+```
+
+Nothing is written until you say so. If the new system already has a different file there, the
+status is `conflict` and you pick which to keep. Units come back disabled, and the command to enable
+each one is printed.
+
+If you adopted files with an older version, run `sysforge artifact list` once before you reinstall:
+that writes the record for them.
 
 ## What it doesn't do
 
-It isn't a backup. The managed copies are on the same disk as the live files, and where each one
-belongs is recorded in `/var/lib/sysforge/artifacts.toml`. To move them to another machine, or keep
-them through a reinstall, back up both.
+It isn't a backup. The managed copies are on the same disk as the live files. To keep them safe, or
+move them to another machine, back up `~/.local/share/sysforge`: it holds the copies
+(`artifacts/`) and the record of where they belong (`artifacts.toml`).

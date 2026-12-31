@@ -25,6 +25,7 @@ Public API:
     enumerate_devices(buses=("pci", "usb"), kconfig_map=None) -> list[Device]
     check_unsupported_devices(*, devices=None, ref_dir=None) -> list[DeviceFinding]
     find_reference_modules_dir() -> Path | None
+    check_bluetooth_controller() -> Finding | Skip | None
 """
 from __future__ import annotations
 
@@ -33,6 +34,7 @@ import re
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
+from sysforge.primitives import diagnostics as diag
 from sysforge.primitives import run
 
 SEV_ERROR = "error"
@@ -449,3 +451,54 @@ def check_unsupported_devices(
         ))
 
     return findings
+
+
+# ---------------------------------------------------------------------------
+# Bluetooth: a driver, but no controller
+# ---------------------------------------------------------------------------
+
+_BLUETOOTHCTL_TIMEOUT = 5
+
+
+def _btusb_adapters() -> list[str]:
+    """The USB devices ``btusb`` is bound to (it binds their interfaces, ``1-8:1.0``)."""
+    try:
+        bound = [p.name for p in (_SYS_BUS / "usb" / "drivers" / "btusb").iterdir()]
+    except OSError:
+        return []
+    return sorted({name.split(":")[0] for name in bound if ":" in name})
+
+
+def check_bluetooth_controller() -> diag.Finding | diag.Skip | None:
+    """An adapter with its driver bound that Bluetooth lists no controller for
+    (4.2.0-F9).
+
+    ``btusb`` can fail to set the adapter up, usually after a resume, and
+    leaves everything else looking healthy: the driver stays bound and the
+    service active. A blocked or powered-off controller is still listed, so it
+    is not reported. Reads only.
+    """
+    adapters = _btusb_adapters()
+    if not adapters:
+        return diag.Skip("no USB Bluetooth adapter")
+    # First, because bluetoothctl waits for a service that isn't there.
+    active = _run(["systemctl", "is-active", "bluetooth.service"])
+    if active is None or active.returncode != 0:
+        return diag.Skip("bluetooth.service is not running")
+    try:
+        listed = run.capture(["bluetoothctl", "list"], timeout=_BLUETOOTHCTL_TIMEOUT,
+                             stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return diag.Skip("bluetoothctl did not answer")
+    if listed is None:
+        return diag.Skip("bluetoothctl not installed")
+    if listed.returncode != 0:
+        return diag.Skip("bluetoothctl failed")
+    if "Controller " in listed.stdout:
+        return None
+    return diag.Finding(
+        "hardware", diag.SEV_WARN, "bluetooth_no_controller",
+        f"Bluetooth adapter {', '.join(adapters)} has a driver, but Bluetooth finds no "
+        "controller: the driver could not set it up, which can happen after sleep",
+        remediation="reload the driver: sudo modprobe -r btusb && sudo modprobe btusb "
+                    "(if the machine woke in the last 10 seconds, check again first)")

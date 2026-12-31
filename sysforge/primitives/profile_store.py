@@ -3,102 +3,49 @@
 # SPDX-License-Identifier: MIT
 
 """
-makepkg_pgo.py — profile-store resolution (instrumentation PGO + sample/post-link)
+profile_store.py — where each optimization method keeps its collected profiles
 
-Pure helpers that answer "is a saved clang.profdata present and compatible with
-the LLVM PKGBUILD about to be built?" for the ``pgo_llvm_toolchain`` build mode,
-and — more generally — where each profile-guided/post-link optimization method
-keeps its collected profile data.
+Every method sysforge drives (instrumentation PGO of a package, the kernel's
+AutoFDO and Propeller) shares one shape: *build-for-profiling → collect a
+profile from a workload → rebuild consuming the profile*. They therefore share
+one on-disk root (``/var/cache/sysforge``) so a single
+``fs_provision.ensure_writable_dir`` covers all of them, and one
+reader/reclaimer does too: ``list_profile_stores``, ``resolve_purge_target`` and
+``stores_for_package`` back ``sysforge state profiles`` and the orphan notice on
+revert/uninstall (3.2.0-F11). Deletion is always an explicit user decision — a
+merged profile's existence is the durable PGO opt-in
+(``package_pgo.reuse_profdata``), so nothing here purges on its own.
 
-Every method sysforge grows (instrumentation PGO, AutoFDO, Propeller, BOLT)
-shares one shape: *build-for-profiling → collect a profile from a workload →
-rebuild consuming the profile*. They therefore share one on-disk root
-(``/var/cache/sysforge``) so a single ``fs_provision.ensure_writable_dir``
-covers all of them, and one reader/reclaimer does too: ``list_profile_stores``,
-``resolve_purge_target`` and ``stores_for_package`` back ``sysforge state
-profiles`` and the orphan notice on revert/uninstall (3.2.0-F11). Deletion is
-always an explicit user decision — a merged profile's existence is the durable
-PGO opt-in (``mesa_pgo.reuse_profdata``), so nothing here purges on its own.
-``resolve_pgo_store`` stays the (unchanged) accessor for the original
-instrumentation-PGO store; ``resolve_method_store`` is the general accessor
-that hands out per-method sibling subdirs.
+``LEFTOVER_METHODS`` are the stores of the PGO and BOLT toolchain build, removed
+in 5.0.0 (4.0.1-F8). Nothing writes or reads a profile there any more; they are
+listed only so they can be deleted.
 
-Reads ``toolchain.toml`` (``pgo_store`` / ``profile_store``) and the profdata
-version sidecar; no subprocess, no logging.  The PGO *emission* sites (``[PGO]``
-tag) still live in the build orchestrator's conf/run paths and migrate here when
-those split out.
-
-Consumed by the build orchestrator (``makepkg_wrapper.run``) and the toolchain
-provenance check (``llvm_state``); ``PGOBuildSkipped`` is re-raised up through
-``run`` and caught by ``build_core``/``update``.
+Reads ``toolchain.toml`` (``profile_store``, and an old ``pgo_store`` to find
+what it left); no subprocess, no logging.
 """
 import os
-import re
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from sysforge.primitives.paths import TOOLCHAIN_PATH
+# Where the removed toolchain PGO build kept its profile, unless the retired
+# ``pgo_store`` key moved it.
+_OLD_TOOLCHAIN_STORE = "/var/cache/sysforge/llvm-pgo"
 
-# Regenerable PGO profdata cache. FHS: /var/cache is for regenerable cached
-# data; the profraw/profdata here is always reproducible by re-running the
-# toolchain stage, so it belongs under /var/cache rather than /var/tmp.
-_DEFAULT_PGO_STORE = "/var/cache/sysforge/llvm-pgo"
-
-# Shared root for every profile-method store. ``llvm-pgo`` (instrumentation PGO)
-# is the original tenant; the sample/post-link methods get sibling subdirs here
-# so one provision/purge path covers the lot.
+# Shared root for every profile-method store: one provision/purge path covers
+# the lot.
 _DEFAULT_PROFILE_STORE_ROOT = "/var/cache/sysforge"
 
-# Pass-1 staging prefix of the toolchain PGO build. Its *parent* holds the
-# ``sysforge-pgo.lock`` the stage keeps for the whole build, which is how a
-# concurrent build learns that ``pgo_store`` is live training data (3.3.0-B8).
-# Lives here, not in the stage's ``constants.py`` (which re-exports it), because
-# ``primitives/`` cannot import from ``pipeline/``.
-DEFAULT_PGO_STAGING_1 = "/var/tmp/sysforge-llvm-stage1"  # noqa: S108 — stable multi-pass LLVM build path, not a temp file
+# Stores the removed toolchain PGO ("instr-pgo") and BOLT builds left behind.
+LEFTOVER_METHODS = frozenset({"instr-pgo", "bolt"})
 
-# Logical method names accepted by ``resolve_method_store``. ``"instr-pgo"``
-# aliases the legacy ``resolve_pgo_store`` location (back-compat with the
-# ``pgo_store`` config key / ``SYSFORGE_PGO_STORE`` env); the rest map to a
-# literal sibling subdir under the shared root. ``"pgo"`` is the per-package
-# instrumentation-PGO method (``build --pgo`` on any package, mesa included
-# since 4.0.0): profiles live in ``<root>/pgo/<pkgbase>`` via the ``target``
-# namespace; see ``primitives/mesa_pgo.py``.
-PROFILE_METHODS = frozenset(
-    {"instr-pgo", "pgo", "autofdo", "propeller", "bolt"}
-)
-
-
-def resolve_pgo_store(tcfg: dict | None) -> Path:
-    """Resolve the PGO profdata store directory (single source of truth).
-
-    Precedence: ``toolchain.toml [pgo_store]`` (explicit config wins) →
-    ``SYSFORGE_PGO_STORE`` env override → the FHS default ``_DEFAULT_PGO_STORE``.
-    """
-    configured = (tcfg or {}).get("pgo_store")
-    if configured:
-        return Path(configured)
-    env = os.environ.get("SYSFORGE_PGO_STORE")
-    if env:
-        return Path(env)
-    return Path(_DEFAULT_PGO_STORE)
-
-
-def pgo_lock_path(staging1: Path) -> Path:
-    """Lock-file path guarding the PGO staging dirs + ``pgo_store``.
-
-    Lives in the parent of staging1 (typically ``/var/tmp``) so neither the
-    Pass-1 purge nor the post-build cleanup can delete it. The toolchain stage
-    holds it (``toolchain.pgo.pgo_lock``) for the whole build → audit → install
-    window; ``makepkg_wrapper.run`` probes it before touching ``pgo_store``.
-    """
-    return Path(staging1).parent / "sysforge-pgo.lock"
-
-
-def resolve_pgo_lock_path(tcfg: dict | None) -> Path:
-    """:func:`pgo_lock_path` for the configured (``toolchain.toml
-    pgo_staging1``) or default Pass-1 staging prefix."""
-    return pgo_lock_path(Path((tcfg or {}).get("pgo_staging1", DEFAULT_PGO_STAGING_1)))
+# Logical method names accepted by ``resolve_method_store``: a literal subdir
+# under the shared root, except ``"instr-pgo"`` (``_OLD_TOOLCHAIN_STORE``).
+# ``"pgo"`` is the per-package instrumentation-PGO method (``build --pgo`` on
+# any package, mesa included since 4.0.0): profiles live in
+# ``<root>/pgo/<pkgbase>`` via the ``target`` namespace; see
+# ``primitives/package_pgo.py``.
+PROFILE_METHODS = frozenset({"pgo", "autofdo", "propeller"}) | LEFTOVER_METHODS
 
 
 def resolve_profile_store_root(tcfg: dict | None) -> Path:
@@ -107,7 +54,7 @@ def resolve_profile_store_root(tcfg: dict | None) -> Path:
     Precedence: ``toolchain.toml [profile_store]`` (explicit config wins) →
     ``SYSFORGE_PROFILE_STORE`` env override → the FHS default
     ``_DEFAULT_PROFILE_STORE_ROOT``. This is the directory a caller provisions
-    once (``fs_provision.ensure_writable_dir``) to cover AutoFDO/Propeller/BOLT.
+    once (``fs_provision.ensure_writable_dir``) to cover every method.
     """
     configured = (tcfg or {}).get("profile_store")
     if configured:
@@ -124,9 +71,8 @@ def resolve_method_store(
     """Resolve the on-disk store for one optimization ``method``.
 
     ``method`` must be one of ``PROFILE_METHODS``. ``"instr-pgo"`` returns the
-    legacy ``resolve_pgo_store`` location unchanged (so the existing
-    ``pgo_store``/``SYSFORGE_PGO_STORE`` overrides keep working); every other
-    method returns ``<profile_store_root>/<method>[/<target>]``.
+    removed toolchain build's store (an old ``pgo_store`` key still says where
+    it is); every other method returns ``<profile_store_root>/<method>[/<target>]``.
 
     ``target`` namespaces per-package profiles within a method (e.g. the kernel
     AutoFDO profile vs a mesa one) — ``autofdo/linux-sysforge/`` — and is
@@ -138,7 +84,7 @@ def resolve_method_store(
             f"{sorted(PROFILE_METHODS)}"
         )
     if method == "instr-pgo":
-        base = resolve_pgo_store(tcfg)
+        base = Path((tcfg or {}).get("pgo_store") or _OLD_TOOLCHAIN_STORE)
     else:
         base = resolve_profile_store_root(tcfg) / method
     if target:
@@ -291,61 +237,3 @@ def orphaned_profile_lines(names) -> list[str]:
             f"`sysforge state profiles --delete {spec}`)"
         )
     return lines
-
-
-class PGOBuildSkipped(Exception):
-    """
-    Raised by run() when build_mode is pgo_llvm_toolchain but profdata is
-    absent or version-incompatible and the user chose to skip (or input is
-    non-interactive).  Callers (e.g. update.py) should treat this as a
-    deliberate skip rather than a build failure.
-    """
-
-
-def _resolve_pgo_state(pkgbuild_path: Path) -> tuple[str, str]:
-    """
-    Check whether a saved clang.profdata is present and compatible with the
-    PKGBUILD being built.
-
-    Returns one of:
-      ("ready",    str(profdata_path))  — profdata exists, major version matches
-      ("mismatch", reason_str)          — profdata exists but major version differs
-      ("absent",   reason_str)          — profdata or sidecar missing / toolchain.toml absent
-    """
-    toolchain_path = TOOLCHAIN_PATH
-    if not toolchain_path.exists():
-        return ("absent", "toolchain.toml not found: no pgo_store configured")
-    try:
-        with toolchain_path.open("rb") as f:
-            tcfg = tomllib.load(f)
-    except Exception as e:
-        return ("absent", f"cannot read toolchain.toml: {e}")
-
-    pgo_store = resolve_pgo_store(tcfg)
-    profdata_path = pgo_store / "clang.profdata"
-    version_path = pgo_store / "clang.profdata.version"
-
-    if not profdata_path.exists():
-        return ("absent", f"no profdata at {profdata_path}")
-    if not version_path.exists():
-        return ("absent", f"profdata version sidecar missing at {version_path}")
-
-    saved_major = version_path.read_text().strip()
-
-    # Extract the target LLVM major version from the PKGBUILD's pkgver line.
-    try:
-        content = pkgbuild_path.read_text(encoding="utf-8")
-        m = re.search(r"^pkgver=([^\s\n]+)", content, re.MULTILINE)
-        if not m:
-            return ("absent", "cannot determine pkgver from PKGBUILD")
-        target_major = m.group(1).split(".")[0]
-    except OSError as e:
-        return ("absent", f"cannot read PKGBUILD: {e}")
-
-    if saved_major != target_major:
-        return (
-            "mismatch",
-            f"profdata is from LLVM {saved_major}, building LLVM {target_major}",
-        )
-
-    return ("ready", str(profdata_path))

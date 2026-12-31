@@ -103,13 +103,6 @@ name = "neovim"
 source = "repo"
 """
 
-_NO_BUILD_SECTION_TOML = """\
-[[package]]
-name = "htop"
-source = "repo"
-"""
-
-
 # ---------------------------------------------------------------------------
 # _STEP_KEYS / _STEP_FNS registration
 # ---------------------------------------------------------------------------
@@ -439,6 +432,24 @@ def test_step_preview_default_repo_mode_shows_pacman(tmp_path):
 
     combined = " ".join(logged)
     assert "pacman -S --needed" in combined  # htop has no enable_build_from_source
+
+
+def test_step_preview_ignores_a_leftover_toolchain_pgo_key(tmp_path):
+    """4.2.0-B29: the key does nothing since 5.0.0, so the preview must not
+    announce the build it used to turn on."""
+    from sysforge.pipeline.stages import reconfigure
+
+    p = make_packages_toml(tmp_path, _BASIC_TOML)
+    toolchain = tmp_path / "toolchain.toml"
+    toolchain.write_text('enabled = true\ncompiler = "llvm"\npgo = true\n')
+    logged = []
+
+    with patch("sysforge.log.ui", side_effect=lambda tag, msg: logged.append(msg)), \
+         patch.object(reconfigure, "TOOLCHAIN_PATH", toolchain):
+        _step_preview({"packages_file": str(p), "rules": [], "defaults": {}},
+                      None, make_options(), "vi")
+
+    assert [m for m in logged if "Toolchain:" in m] == ["  Toolchain: llvm"]
 
 
 def test_step_preview_shows_build_estimate(tmp_path):

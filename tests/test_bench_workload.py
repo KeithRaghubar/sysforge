@@ -23,11 +23,6 @@ def test_default_fingerprint_matches_written_files(tmp_path):
     assert bw.fingerprint(w.files) == w.fingerprint
 
 
-def test_default_tu_is_not_the_bolt_training_tu():
-    from sysforge.primitives import bolt
-    assert bolt._DEFAULT_WORKLOAD_TU not in (bw._CXX_TU, bw._C_TU)
-
-
 def test_configured_workload_filters_and_sorts_a_dir(tmp_path):
     (tmp_path / "b.cpp").write_text("int b;")
     (tmp_path / "a.c").write_text("int a;")

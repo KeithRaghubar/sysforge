@@ -18,13 +18,10 @@ by the `build_mode` field:
                   it is normalized to "source_built" on load — see __init__.)
   - "pacman"    — installed via pacman; pkgver/pkgrel/epoch parsed from
                   `pacman -Q` output; pkgbuild_dir and flags_string absent.
-  - "bolt_llvm" — a "source_built" LLVM toolchain package whose libraries
-                  BOLT rewrote before packaging (3.5.0-B31); stamped after the
-                  BOLT repackage on the members carrying a rewritten library.
-                  Stock package name, so is_source_build_mode() is true for it.
-  - "pgo_llvm_toolchain" — LLVM toolchain packages with profdata reuse;
-                  makepkg_wrapper injects -fprofile-use when compatible
-                  clang.profdata is available, otherwise prompts.
+  - "bolt_llvm", "pgo_llvm_toolchain" — read only: LLVM packages the PGO and
+                  BOLT toolchain build left, which 5.0.0 removed (4.0.1-F8).
+                  Stock package names, so is_source_build_mode() is true for
+                  "bolt_llvm".
 
 `BuildState.sync_with_installed()` keeps the file in lockstep with pacman:
 it adds pacman-mode entries for newly installed packages and prunes entries
@@ -106,10 +103,9 @@ _ENTRY_KEYS = (
 # predicate (update's rebuild scope) is unaffected.
 BUILD_MODE_SOURCE = "source_built"
 BUILD_MODE_PACMAN = "pacman"
-# A source build whose libraries BOLT then rewrote before packaging, stamped on
-# the toolchain members that carry them (3.5.0-B31). Same token as
-# ``primitives.bolt.BUILD_MODE``. It keeps the stock package name and the
-# source build's flags, so everything that asks "is this a plain source build?"
+# Read only since 5.0.0: a source build whose libraries the removed toolchain
+# BOLT step rewrote (3.5.0-B31, 4.0.1-F8). It keeps the stock package name and
+# the source build's flags, so everything that asks "is this a plain source build?"
 # must answer yes for it: route that question through is_source_build_mode.
 BUILD_MODE_BOLT = "bolt_llvm"
 _SOURCE_BUILD_MODES = frozenset({BUILD_MODE_SOURCE, BUILD_MODE_BOLT})
@@ -341,7 +337,7 @@ class BuildState:
         parse resolve correctly) plus the renamed installed-name lookup for the
         installed version — ``vercmp`` is name-agnostic, so drift is detected
         regardless of the suffix. ``origin_pkgbase`` is consumed in exactly one
-        place: the AUR RPC version rescue (``update_version._check_one_pkgbase``),
+        place: the AUR RPC version rescue (``update.version._check_one_pkgbase``),
         where a PKGBUILD with unresolvable bash expansion needs the RPC cache
         entry, which is keyed by the stock upstream base (``llvm``) not the
         renamed one. None for un-renamed builds. Sticky like the other
@@ -403,7 +399,7 @@ class BuildState:
             entry["toolchain_variant"] = prior["toolchain_variant"]
         # ``toolchain_fingerprint`` (Q9): a finer-grained companion to
         # ``toolchain_variant`` that distinguishes a same-variant toolchain
-        # rebuild (e.g. fresh PGO profdata, same soname). Sticky for the same
+        # rebuild (e.g. other flags, same soname). Sticky for the same
         # reason as the variant — a backfill rebuild that doesn't recompute it
         # must not erase it, or the entry would read as "never stamped" and be
         # exempted from the fingerprint drift rule.
@@ -717,20 +713,6 @@ class BuildState:
 
         return (len(added_names), len(removed_names))
 
-    def set_build_mode(self, pkgname: str, build_mode: str) -> bool:
-        """Restamp an existing entry's ``build_mode``; ``False`` if there is none.
-
-        For a step that changes what a recorded build *is* after makepkg wrote
-        its record, e.g. BOLT rewriting a packaged library (3.5.0-B31). Never
-        creates an entry: a mode on a package nothing recorded would describe
-        nothing. The caller saves.
-        """
-        entry = self._data.get(pkgname)
-        if entry is None:
-            return False
-        entry["build_mode"] = build_mode
-        return True
-
     def get(self, pkgname: str) -> dict | None:
         """Return build record for pkgname, or None if not recorded."""
         return self._data.get(pkgname)
@@ -856,24 +838,6 @@ class BuildState:
                 lines.append(f'"{escaped}" = "{_toml_escape(commit)}"')
             lines.append("")
         return "\n".join(lines)
-
-
-def recorded_builddir(entry: dict | None) -> Path | None:
-    """The ``BUILDDIR`` a recorded build used, from its ``flags_string``.
-
-    ``flags_string`` keeps the effective makepkg.conf keys the build ran with,
-    the profile's ``BUILDDIR`` among them, so a later step can find the build
-    tree without re-resolving the profile (3.5.0-F7). ``None`` when the entry
-    carries none (makepkg then built in the PKGBUILD dir, or the system
-    ``makepkg.conf`` decided).
-    """
-    for line in str((entry or {}).get("flags_string", "")).splitlines():
-        key, sep, value = line.partition("=")
-        if sep and key.strip() == "BUILDDIR":
-            value = value.strip().strip("\"'")
-            if value:
-                return Path(os.path.expandvars(value)).expanduser()
-    return None
 
 
 def _built_at(entry) -> str:

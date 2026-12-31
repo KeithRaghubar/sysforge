@@ -32,13 +32,16 @@ def host(tmp_path):
         f.write_text(f'#!/bin/sh\necho "{name} $*" >>"{calls}"\n{body}\n')
         f.chmod(0o755)
 
-    def run(variant, *args, kernel_variant=None, fingerprint=f"/usr/bin/clang|{CLANG}"):
+    def run(variant, *args, kernel_variant=None, fingerprint=f"/usr/bin/clang|{CLANG}",
+            after_state=None):
         (tmp_path / "pipeline_state.toml").write_text(
             f'[stages.toolchain.result]\nvariant = "{variant}"\n')
         (tmp_path / "build_state.toml").write_text(
             '["linux-sysforge"]\npkgbase = "linux-sysforge"\nowner_stage = "kernel"\n'
             f'toolchain_variant = "{kernel_variant or variant}"\n'
             f'toolchain_fingerprint = "{fingerprint}"\n')
+        if after_state:
+            after_state()
         env = {k: v for k, v in os.environ.items() if k != "EXPECT_VARIANT"}
         env.update(PATH=f"{bindir}:{env['PATH']}", SYSFORGE_STATE_DIR=str(tmp_path))
         proc = subprocess.run(["bash", str(SCRIPT), "--skip-build", *args], env=env,
@@ -87,3 +90,45 @@ def test_a_kernel_without_vmlinux_is_read_from_a_module(host, tmp_path):
     (tmp_path / "bin" / "pacman").write_text(f"#!/bin/sh\necho {ko}\n")
     proc, _ = host("stock_llvm")
     assert f'ok    a module names "{CLANG}"' in proc.stdout
+
+
+_TOOLCHAIN_ROW = ('[clang]\npkgbase = "llvm"\nowner_stage = "toolchain"\n'
+                  'toolchain_variant = "stock_llvm"\npkgver = "23.1.7"\n')
+
+
+def _drift_leg(host, tmp_path, monkeypatch, *, archive):
+    """Run the leg against a source-built clang; return ``(proc, sudo calls)``."""
+    dest = tmp_path / "pkgdest"
+    dest.mkdir()
+    if archive:
+        (dest / "clang-23.1.7-1-x86_64.pkg.tar.zst").touch()
+    monkeypatch.setenv("PKGDEST", str(dest))
+    bindir = tmp_path / "bin"
+    (bindir / "pacman").write_text(
+        '#!/bin/sh\ncase "$1" in\n-Q) echo "clang 23.1.7-1";;\n'
+        "-Qlq) echo /usr/src/linux-sysforge/vmlinux;;\nesac\n")
+    (bindir / "sudo").write_text(f'#!/bin/sh\necho "sudo $*" >>"{tmp_path}/calls"\n')
+
+    def add_row():
+        p = tmp_path / "build_state.toml"
+        p.write_text(p.read_text() + _TOOLCHAIN_ROW)
+    proc, calls = host("stock_llvm", after_state=add_row)
+    return proc, [c for c in calls.splitlines() if c.startswith("sudo")]
+
+
+def test_the_drift_leg_puts_the_built_suite_back_from_pkgdest(host, tmp_path, monkeypatch):
+    proc, sudo = _drift_leg(host, tmp_path, monkeypatch, archive=True)
+    # The stubbed update never reports drift, so the leg fails; the restore
+    # runs all the same.
+    assert proc.returncode == 1
+    assert sudo == [
+        "sudo pacman -S --noconfirm --ask=4 clang",
+        "sudo pacman -U --noconfirm --ask=4 "
+        f"{tmp_path}/pkgdest/clang-23.1.7-1-x86_64.pkg.tar.zst"]
+
+
+def test_the_drift_leg_refuses_before_swapping_without_an_archive(host, tmp_path, monkeypatch):
+    proc, sudo = _drift_leg(host, tmp_path, monkeypatch, archive=False)
+    assert proc.returncode == 1
+    assert "no archive of the installed clang" in proc.stderr
+    assert sudo == []

@@ -5,7 +5,7 @@
 """
 source_sync.py — RPC-first, cache-backed source sync for AUR packages.
 
-Replaces the old `_sync_sources` in `update.py` with a scheduler that:
+Replaces the old `_sync_sources` in `update/command.py` with a scheduler that:
 
   1. Batches one AUR RPC ``info`` call for every known pkgbase (the entire
      run — `aur_info` already accepts the full list in a single request).
@@ -130,7 +130,7 @@ def is_vcs_pkgbase(pkgbase: str) -> bool:
     A ``-sysforge`` optimization rename is stripped first, so a renamed
     ``foo-git-sysforge`` is still VCS (3.5.0-B78). Public because the VCS
     question is asked outside this module too (``llvm_state``,
-    ``update_common``); ``_VCS_SUFFIXES`` stays the single home for the
+    ``update.common``); ``_VCS_SUFFIXES`` stays the single home for the
     suffix list.
     """
     rename = f"-{RENAME_SUFFIX}"
@@ -615,7 +615,7 @@ class SourceSyncScheduler:
             new_head = _reset_hard_fetch_head(pkgbuild_dir)
             if new_head is not None:
                 outcome = GitFetchOutcome(
-                    status="fetched",
+                    status=STATUS_FETCHED,
                     head_before=outcome.head_before,
                     head_after=new_head,
                 )
@@ -624,7 +624,7 @@ class SourceSyncScheduler:
                     f"reset to upstream {new_head[:10]}"
                 )
 
-        if repo_stable and outcome.status in ("up_to_date", "fetched"):
+        if repo_stable and outcome.status in (STATUS_UP_TO_DATE, STATUS_FETCHED):
             # B16: gate the re-pin on *genuine uncommitted tracked edits* only,
             # not on git_is_dirty(). A pinned checkout is a detached HEAD with
             # no tracking branch, which git_is_dirty reports as dirty by
@@ -654,10 +654,10 @@ class SourceSyncScheduler:
                 # The pin moved HEAD (sync-DB tag advanced) — report the
                 # switch as the fetch delta.
                 outcome = GitFetchOutcome(
-                    status="fetched", head_before=pre, head_after=post,
+                    status=STATUS_FETCHED, head_before=pre, head_after=post,
                 )
 
-        if outcome.status in ("up_to_date", "fetched"):
+        if outcome.status in (STATUS_UP_TO_DATE, STATUS_FETCHED):
             self._record_rpc(pkgbase, pkgbuild_dir, rpc_entry)
             self.cache.update(
                 pkgbase,

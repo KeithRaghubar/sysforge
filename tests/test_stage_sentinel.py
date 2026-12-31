@@ -26,14 +26,14 @@ def test_get_active_absent_returns_none(tmp_path):
 
 def test_mark_started_writes_record(tmp_path):
     s = StageSentinel(tmp_path)
-    s.mark_started("toolchain", compiler="llvm", pgo=True,
+    s.mark_started("toolchain", compiler="llvm", from_source=True,
                    **Recovery.pacman_sync(["llvm"]).record_fields())
 
     record = s.get_active()
     assert record is not None
     assert record["stage"] == "toolchain"
     assert record["compiler"] == "llvm"
-    assert record["pgo"] is True
+    assert record["from_source"] is True
     assert record["recovery_kind"] == "pacman_sync"
     assert record["recovery_args"] == ["llvm"]
     assert "started_at" in record

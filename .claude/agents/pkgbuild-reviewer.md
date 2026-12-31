@@ -1,6 +1,6 @@
 ---
 name: pkgbuild-reviewer
-description: Specialist code reviewer for sysforge changes that touch PKGBUILD parsing, AUR fetch, source-sync scheduling, devel ls-remote, build state, or VCS pkgver resolution. Holds the spec details from PKGBUILD(5) and the sysforge-specific gotchas (split-package pkgbase matching, scheduler-routed source sync, --devel short-circuit, build_state.toml schema) in focused context. Invoke after any change to sysforge/primitives/{aur,source_sync,pkgbuild_meta,pkgbuild_patcher,vcs_pkgver,source_meta,build_state}.py, sysforge/update.py, or sysforge/fetch.py.
+description: Specialist code reviewer for sysforge changes that touch PKGBUILD parsing, AUR fetch, source-sync scheduling, devel ls-remote, build state, or VCS pkgver resolution. Holds the spec details from PKGBUILD(5) and the sysforge-specific gotchas (split-package pkgbase matching, scheduler-routed source sync, --devel short-circuit, build_state.toml schema) in focused context. Invoke after any change to sysforge/primitives/{aur,source_sync,pkgbuild_meta,pkgbuild_patcher,vcs_pkgver,source_meta,build_state}.py, sysforge/update/command.py, or sysforge/fetch.py.
 tools: Read, Glob, Grep, Bash
 model: opus
 ---
@@ -20,7 +20,7 @@ You review changes to:
 - `sysforge/primitives/vcs_pkgver.py` — `[epoch:]pkgver-pkgrel` resolution for VCS sources
 - `sysforge/primitives/source_meta.py` — `source_meta.toml` schema
 - `sysforge/primitives/build_state.py` — `build_state.toml` schema
-- `sysforge/update.py`, `sysforge/fetch.py` — call sites
+- `sysforge/update/command.py`, `sysforge/fetch.py` — call sites
 
 Reject the review request if the diff falls outside this scope; the user wants a generalist reviewer instead.
 
@@ -48,7 +48,7 @@ For each diff, verify:
 ### Sysforge invariants
 
 - Split-package logic checks `pkgbase` and *every* `pkgname` (gotcha #2). Look for hot paths that only check `pkgbase` or only iterate `pkgname[0]`.
-- Any new code path that needs a fresh PKGBUILD goes through `get_scheduler().request(SyncRequest(...))`. Direct `subprocess.run(["git", "pull", ...])` or `git fetch && git reset` calls in `aur.py`, `update.py`, `fetch.py`, or stage code are regressions of gotcha #3.
+- Any new code path that needs a fresh PKGBUILD goes through `get_scheduler().request(SyncRequest(...))`. Direct `subprocess.run(["git", "pull", ...])` or `git fetch && git reset` calls in `aur.py`, `update/command.py`, `fetch.py`, or stage code are regressions of gotcha #3.
 - `source_sync` status handling treats `STATUS_DIVERGED` as a warning (continue), and `STATUS_FAILED` / `STATUS_RATE_LIMITED` / `STATUS_PURGE_REFUSED` as blockers (skip the package, don't crash the run).
 - `--devel` ls-remote short-circuit (memory `project_future_devel_lsremote.md`): the upstream commit hash from `git ls-remote` is compared against `built_upstream_commit` in `build_state.toml`; a match skips the full clone. Don't break this path.
 - `build_state.toml` schema changes are versioned or migrated — readers should tolerate the previous schema or fail loudly with a migration hint.

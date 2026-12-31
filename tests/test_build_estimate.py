@@ -14,13 +14,18 @@ class _FakeState:
         return self._d.get(name)
 
 
+def _estimate(names, state):
+    """(seconds, known, unknown), the numbers format_estimate puts in words."""
+    return be._total(be._per_base_seconds(names, state))
+
+
 def test_estimate_median_and_counts():
     state = _FakeState({
         "a": {"pkgbase": "a", "build_seconds": "100,200,300"},   # median 200
         "b": {"pkgbase": "b", "build_seconds": "60"},            # median 60
         "c": {"pkgbase": "c"},                                   # no ring
     })
-    est, known, unknown = be.estimate_seconds(["a", "b", "c", "d"], state)
+    est, known, unknown = _estimate(["a", "b", "c", "d"], state)
     assert (est, known, unknown) == (260, 2, 2)  # d is absent → unknown
 
 
@@ -30,25 +35,25 @@ def test_estimate_dedups_by_pkgbase():
         "libfoo": {"pkgbase": "foo", "build_seconds": "300"},
         "foo":    {"pkgbase": "foo", "build_seconds": "300"},
     })
-    est, known, unknown = be.estimate_seconds(["libfoo", "foo"], state)
+    est, known, unknown = _estimate(["libfoo", "foo"], state)
     assert (est, known, unknown) == (300, 1, 0)  # counted once, not 600
 
 
 def test_estimate_skips_corrupt_ring_tokens():
     state = _FakeState({"a": {"pkgbase": "a", "build_seconds": "100,x,300"}})
-    est, known, unknown = be.estimate_seconds(["a"], state)
+    est, known, unknown = _estimate(["a"], state)
     assert (est, known, unknown) == (200, 1, 0)
 
 
 def test_estimate_all_corrupt_ring_is_unknown():
     state = _FakeState({"b": {"pkgbase": "b", "build_seconds": "x,y"}})
-    est, known, unknown = be.estimate_seconds(["b"], state)
+    est, known, unknown = _estimate(["b"], state)
     assert (est, known, unknown) == (0, 0, 1)
 
 
 def test_median_is_outlier_robust():
     state = _FakeState({"a": {"pkgbase": "a", "build_seconds": "100,100,9000"}})
-    est, _, _ = be.estimate_seconds(["a"], state)
+    est, _, _ = _estimate(["a"], state)
     assert est == 100  # the 9000 outlier does not dominate
 
 
@@ -70,7 +75,7 @@ def test_any_member_s_history_counts_for_a_split_package():
         "foo": {"pkgbase": "foo"},
         "foo-libs": {"pkgbase": "foo", "build_seconds": "300"},
     })
-    assert be.estimate_seconds(["foo", "foo-libs"], state) == (300, 1, 0)
+    assert _estimate(["foo", "foo-libs"], state) == (300, 1, 0)
 
 
 def test_format_total():

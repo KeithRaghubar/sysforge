@@ -18,7 +18,7 @@ Two-step makepkg invocation:
        ``<pkgname>-[epoch:]<pkgver>-<pkgrel>-<arch>.pkg.tar`` filenames.
 
 Caller policy: any failure (non-zero exit, timeout, unparseable output)
-returns None. update.py treats None as "skip with warn" rather than
+returns None. update/command.py treats None as "skip with warn" rather than
 "rebuild on doubt" — explicit user choice; missed updates are preferable
 to wasted rebuilds for transient pkgver() flakes.
 
@@ -73,7 +73,7 @@ def evaluate_vcs_pkgver(
     # Source freeze (3.0.0-F2). This seam is both an egress and an *execution*:
     # `makepkg -od` sources the PKGBUILD and runs pkgver(). --nobuild suppresses
     # build(), not top-level statements, so under freeze this must not run at
-    # all. Degrading to None (rather than raising) hands update_version.py the
+    # all. Degrading to None (rather than raising) hands update/version.py the
     # existing DEVEL_EVAL_FAILED action — a defined, non-fatal, per-package
     # outcome — so no new status is needed.
     #

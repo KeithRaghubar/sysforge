@@ -1,4 +1,4 @@
-.PHONY: all help surface check-surface repo-layout install-hooks dev venv build install dev-install dev-uninstall clean distclean test test-x test-live lint typecheck coverage coverage-ratchet coverage-ratchet-update man diagrams demo-gif demo-compare readme-preview \
+.PHONY: all help surface check-surface check-dead-code repo-layout install-hooks dev venv build install dev-install dev-uninstall clean distclean test test-x test-live lint typecheck coverage coverage-ratchet coverage-ratchet-update man diagrams demo-gif demo-compare readme-preview \
         dev-deps dev-deps-core dev-deps-pkg dev-deps-container dev-deps-release dev-deps-docs dev-deps-list \
         lint-py lint-sh \
         bench-completions check-shipped check-personal check-standards check-bump check-standards-at next-id next-bump design check-design pre-release print-gates audit \
@@ -308,6 +308,9 @@ surface: ## Regenerate tests/data/surface.json, the snapshot of every user-facin
 check-surface: ## Gate: surface snapshot current; changes vs main recorded in release notes
 	uv run --no-sync python tools/surface.py --check
 
+check-dead-code: ## Gate: every top-level name in sysforge/ has a caller outside the tests
+	uv run --no-sync python tools/check_dead_code.py
+
 repo-layout: ## Regenerate tests/data/repo_layout.json, the Arch package layout sysforge expects
 	uv run --no-sync python tools/repo_layout.py --write
 
@@ -397,7 +400,7 @@ sync-config: ## Merge new shipped defaults into the live config dir
 # gate and CI cannot drift apart. CI_JOBS are the rest of `pre-release`: CI
 # runs each in a job of its own (`make <job>` in .github/workflows/ci.yml), not
 # as a gate of tools/ci.sh (3.5.0-DEV21).
-GATES := lint typecheck test check-shipped check-personal check-design check-roadmap-table check-standards check-surface
+GATES := lint typecheck test check-shipped check-personal check-design check-roadmap-table check-standards check-surface check-dead-code
 CI_JOBS := e2e test-live
 
 pre-release: $(GATES) $(CI_JOBS) ## Composite gate: lint, types, tests, all checks, end-to-end tier

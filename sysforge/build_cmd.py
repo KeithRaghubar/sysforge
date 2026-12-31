@@ -107,8 +107,6 @@ def _print_build_summary(outcome) -> None:
         parts.append(f"{len(outcome.review_skipped)} skipped at review")
     if outcome.review_refused:
         parts.append(f"{len(outcome.review_refused)} refused at review")
-    if outcome.pgo_skipped_pkgs:
-        parts.append(f"{len(outcome.pgo_skipped_pkgs)} pgo-skipped")
     suffix = log.red(" (install FAILED)") if outcome.install_failed else ""
     _log.ui(f"\n[SYSFORGE] {log.bold('Build complete')}: {', '.join(parts)}{suffix}.")
     landed = [pb for pb in outcome.built_pkgs if pb not in outcome.not_installed]
@@ -125,11 +123,6 @@ def _print_build_summary(outcome) -> None:
         _log.ui(f"  {log.dim('Skipped:')}     {' '.join(outcome.review_skipped)} (PKGBUILD review)")
     for pb, why in outcome.review_refused.items():
         _log.ui(f"  {log.red('Refused:')}     {pb}: {why}")
-    if outcome.pgo_skipped_pkgs:
-        _log.ui(
-            f"  {log.dim('PGO-skipped:')} {' '.join(outcome.pgo_skipped_pkgs)}"
-            " (run 'sysforge run toolchain' to rebuild profdata)"
-        )
 
 
 def _print_layout_findings(outcome) -> None:

@@ -132,7 +132,7 @@ class InterruptScope:
         """Raise :class:`CleanExitRequested` if a SIGINT was observed.
 
         Safe to call from any thread. Call at every sub-step boundary
-        in the stage: after each subprocess, between PGO passes, after
+        in the stage: after each subprocess, between package builds, after
         each ``pacman -U``.
         """
         if self._flag.is_set():

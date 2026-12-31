@@ -27,7 +27,7 @@ Phase 3 (re-tag to module/verb names; collapse cross-file tag reuse):
 
 Intentional cross-file tag sharing (one cohesive concept spanning modules — kept,
 mirroring the verb-tag convention in verbs/runner.py):
-  - [UPDATE]   update.py + update_{assemble,sync,version,...}    (the update verb)
+  - [UPDATE]   update/{command,assemble,sync,version,...}.py    (the update verb)
   - [BUILD]    build_cmd + build_core + makepkg_wrapper          (the build subsystem)
   - [LLVM]     llvm_state + llvm_targets                         (LLVM toolchain build)
   - [PACKAGES] packages_cmd + pipeline.stages.packages           (packages.toml domain)
@@ -67,7 +67,7 @@ import sysforge.primitives.pacman as pacman
 import sysforge.primitives.pkgbuild_patcher as pkgbuild_patcher
 import sysforge.primitives.profile as profile
 import sysforge.primitives.version as version
-import sysforge.update as update
+import sysforge.update.command as update
 
 
 # ---------------------------------------------------------------------------

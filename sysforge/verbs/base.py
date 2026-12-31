@@ -209,7 +209,7 @@ class Verb(ABC):
         """Extra fields persisted in the sentinel file.
 
         Override to record context that surfaces in the recovery prompt
-        (e.g. ``compiler="llvm"``, ``pgo=True``). Default is empty.
+        (e.g. ``compiler="llvm"``). Default is empty.
         """
         del args, pre
         return {}

@@ -86,7 +86,7 @@ def test_keepalive_daemon_calls_sudo_v():
     with patch("sysforge.primitives.sudo_session.SUDO_KEEPALIVE_INTERVAL", 0), \
          patch("subprocess.run", side_effect=fake_run):
         t = threading.Thread(
-            target=_keepalive_daemon, args=(stop_event, "PGO"), daemon=True)
+            target=_keepalive_daemon, args=(stop_event, "KERNEL"), daemon=True)
         t.start()
         t.join(timeout=1)
         stop_event.set()
@@ -103,7 +103,7 @@ def test_keepalive_daemon_stops_immediately():
 
     with patch("subprocess.run") as mock_run:
         t = threading.Thread(
-            target=_keepalive_daemon, args=(stop_event, "PGO"), daemon=True)
+            target=_keepalive_daemon, args=(stop_event, "KERNEL"), daemon=True)
         t.start()
         t.join(timeout=2)
 
@@ -179,7 +179,7 @@ def test_keepalive_disabled_is_a_noop():
     """enabled=False (dry run) keeps one code path at the call site."""
     with patch("os.geteuid", return_value=1000), \
          patch("subprocess.run") as mock_run:
-        with keepalive(tag="PGO", enabled=False):
+        with keepalive(tag="KERNEL", enabled=False):
             assert not [t for t in threading.enumerate()
                         if t.name == "sysforge-sudo-keepalive"]
 
@@ -189,7 +189,7 @@ def test_keepalive_disabled_is_a_noop():
 def test_keepalive_is_a_noop_when_already_root():
     with patch("os.geteuid", return_value=0), \
          patch("subprocess.run") as mock_run:
-        with keepalive(tag="PGO"):
+        with keepalive(tag="KERNEL"):
             assert not [t for t in threading.enumerate()
                         if t.name == "sysforge-sudo-keepalive"]
 

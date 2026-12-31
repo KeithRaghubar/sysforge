@@ -4,7 +4,7 @@
 
 """
 bench_core.py — the shared bench engine behind ``bench toolchain``,
-``bench package``, ``state profiles`` and the toolchain stage (3.4.0-F6,
+``bench package`` and the toolchain stage (3.4.0-F6,
 3.4.0-F11, 3.5.0-F24).
 
 ``run_toolchain_bench`` times the installed sysforge-built clang against the
@@ -14,7 +14,7 @@ stock/sysforge ratio. Report only: no verdict and no threshold, because a
 cutoff tuned on one host means nothing on another. Read-only: the stock build
 is extracted into a temp prefix by ``primitives/stock_pkg.py`` and nothing is
 installed or escalated. The last result is recorded through
-``primitives/bench_state.py`` for ``state profiles``.
+``primitives/bench_state.py``.
 
 ``run_package_bench`` times one installed package's ``build()`` with its
 resolved profile, once with each clang, from a pristine copy of its prepared
@@ -23,8 +23,8 @@ source tree (see the function). Same report and record, keyed
 
 This is the one home, like ``build_core`` for ``build``/``update``: verb
 modules are peers and may not import each other, so ``bench_cmd`` (the
-argparse surface), ``state_cmd`` (the GAIN column) and the toolchain stage
-(``[bench] after_build``) all call in here.
+argparse surface) and the toolchain stage (``[bench] after_build``) both call
+in here.
 """
 from __future__ import annotations
 
@@ -73,13 +73,6 @@ def _build_entry(state_dir: Path) -> dict | None:
     return BuildState(state_dir).get("clang")
 
 
-def recorded_built_at(state_dir: Path) -> str | None:
-    """build_state's ``built_at`` for clang: what dates the build a result measured."""
-    entry = _build_entry(Path(state_dir)) or {}
-    value = entry.get("built_at")
-    return str(value) if value else None
-
-
 def load_tcfg():
     """The typed toolchain.toml, or ``None`` (absent or unparseable: the defaults)."""
     from sysforge.pipeline.stages.toolchain import config as tconfig
@@ -99,27 +92,6 @@ def _workload(tcfg, tmp: Path) -> bench_workload.Workload:
     if corpus:
         return bench_workload.configured_workload(corpus)
     return bench_workload.default_workload(tmp)
-
-
-def current_fingerprint(tcfg, recorded: bench_state.BenchResult | None = None) -> str | None:
-    """The fingerprint the bench would measure today (``state profiles`` staleness).
-
-    ``None`` when the configured corpus no longer resolves: no current workload
-    can match a stored result, so the caller treats it as stale. With a
-    *recorded* result whose ``corpus_key`` still matches the corpus's paths,
-    sizes and mtimes, its fingerprint is returned without reading the sources.
-    """
-    corpus = _corpus(tcfg)
-    if not corpus:
-        return bench_workload.default_fingerprint()
-    try:
-        files = bench_workload.corpus_files(corpus)
-        if recorded and recorded.corpus_key and \
-                bench_workload.stat_key(files) == recorded.corpus_key:
-            return recorded.fingerprint
-        return bench_workload.fingerprint(files)
-    except (ValueError, OSError):
-        return None
 
 
 def _stock_env(prefix: Path) -> dict[str, str]:
@@ -346,7 +318,6 @@ def run_toolchain_bench(state_dir: Path, *, runs: int = DEFAULT_RUNS,
             ratio=None if ratio is None else round(ratio, 4),
             measured_at=bench_state.now_iso(),
             built_at=str(entry.get("built_at") or ""),
-            corpus_key=workload.stat_key,
         ))
     except OSError as exc:
         _log.warn(f"could not record the result in {state_dir}: {exc}")

@@ -101,8 +101,7 @@ root_fs = "ext4"
 protocol = "https"
 
 # latest — how many mirrors to keep: the N most recently synchronized ones,
-#   which are then sorted by download speed (reflector --latest). Called `age`
-#   before 4.1.0; the old name still works, with a warning, until 5.0.0.
+#   which are then sorted by download speed (reflector --latest).
 latest   = 12
 
 

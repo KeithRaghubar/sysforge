@@ -269,6 +269,113 @@ text = "6. packages"
 text = "7. kernel (opt-in)"
 kind = "done"
 
+[chart.own-files]
+strip = ["Keep a copy", "Something changes it", "See what changed", "Put it back"]
+title = "What to run for a file you wrote"
+desc = "To have a file watched, adopt it, which keeps a managed copy. If the live file changed and you didn't want that, deploy NAME --force writes the copy back; if you did, deploy NAME --adopt-live updates the copy. If the file was deleted, or you reinstalled and kept your home directory, deploy NAME puts it back."
+columns = ["What happened", "Run", "Result"]
+[[chart.own-files.choice]]
+when = "You wrote a script, unit or hook"
+run = "sysforge artifact adopt FILE"
+gives = "A managed copy is kept, with a record of where the file belongs"
+[[chart.own-files.choice]]
+when = "It changed, and shouldn't have"
+run = "sysforge artifact deploy NAME --force"
+gives = "The managed copy is written over the live file"
+[[chart.own-files.choice]]
+when = "It changed, and you want that"
+run = "sysforge artifact deploy NAME --adopt-live"
+gives = "The managed copy is updated from the live file"
+[[chart.own-files.choice]]
+when = "It was deleted, or you reinstalled"
+run = "sysforge artifact deploy NAME"
+gives = "The file is back where it belongs (after a reinstall, if you kept your home directory)"
+
+[chart.pgo]
+title = "The steps of package PGO"
+desc = "sysforge build mesa --pgo=record installs an instrumented build. You use it the way you normally do, and check that .profraw files appear in the store; if none do, check your group and, for Proton games, the launch option. Then --pgo=use builds mesa-sysforge from what was collected, and later updates keep using the profile until it is stale."
+[[chart.pgo.step]]
+text = "sysforge build mesa --pgo=record"
+detail = "installs an instrumented mesa, which is slower"
+kind = "command"
+[[chart.pgo.step]]
+text = "Use it the way you normally do"
+detail = "a few sessions over a day or two; this decides the result"
+[[chart.pgo.step]]
+text = "New .profraw files in the store?"
+detail = "check after the first session"
+kind = "question"
+label = "no"
+next = "yes"
+side = { text = "Nothing is recorded", detail = "check that you're in the sysforge group, and the Proton launch option", kind = "stop" }
+[[chart.pgo.step]]
+text = "sysforge build mesa --pgo=use"
+detail = "merges the files and installs mesa-sysforge"
+kind = "command"
+[[chart.pgo.step]]
+text = "Every later rebuild reuses the profile"
+detail = "record again when a build says it is stale"
+kind = "done"
+
+[chart.pgo-kernel]
+title = "The steps of kernel AutoFDO and Propeller"
+desc = "Record installs a profiling kernel, and you reboot into it. Capture prints the commands that sample it with perf while you work and convert the samples to a profile. Use installs a kernel optimized with that profile, and you reboot into that. For Propeller, repeat every step with --propeller. Your plain kernel stays installed throughout."
+[[chart.pgo-kernel.step]]
+text = "sysforge run kernel --autofdo=record"
+detail = "installs a -profiling kernel beside your plain one"
+kind = "command"
+[[chart.pgo-kernel.step]]
+text = "Reboot into the profiling kernel"
+kind = "question"
+[[chart.pgo-kernel.step]]
+text = "sysforge run kernel --autofdo=capture"
+detail = "prints the commands for the next step"
+kind = "command"
+[[chart.pgo-kernel.step]]
+text = "Sample with perf while you work"
+detail = "then convert the samples to a profile"
+[[chart.pgo-kernel.step]]
+text = "sysforge run kernel --autofdo=use"
+detail = "installs the optimized -fdo kernel"
+kind = "command"
+[[chart.pgo-kernel.step]]
+text = "Reboot into the optimized kernel"
+kind = "question"
+label = "optional"
+side = { text = "Round 2: Propeller", detail = "every step again with --propeller; its kernel is -propeller" }
+[[chart.pgo-kernel.step]]
+text = "Running a kernel tuned to your use"
+detail = "the plain kernel stays in the boot menu"
+kind = "done"
+
+[chart.sandbox]
+title = "What a sandboxed build can and can't reach"
+desc = "Each build gets a fresh copy of the chroot. The dependencies the PKGBUILD declares are installed in it: your own builds at the versions you run, and the rest from the repos. If one can be found nowhere, sysforge stops before the container starts. The PKGBUILD's code then runs in the container, which sees the PKGBUILD's directory but not your home directory. The finished package is left in PKGDEST on your system."
+[[chart.sandbox.step]]
+text = "Can every declared dependency be installed?"
+detail = "from a repo, or from the package file you built"
+kind = "question"
+label = "no"
+next = "yes"
+side = { text = "Stop", detail = "names the package to build first", kind = "stop" }
+[[chart.sandbox.step]]
+text = "A fresh copy of the chroot"
+detail = "a clean Arch system, brought up to date"
+[[chart.sandbox.step]]
+text = "Declared dependencies are installed in it"
+detail = "your own builds at the versions you run, the rest from the repos"
+label = "not there"
+side = { text = "Anything the PKGBUILD doesn't declare", detail = "even if your system has it" }
+[[chart.sandbox.step]]
+text = "The PKGBUILD's code runs in the container"
+detail = "it sees the PKGBUILD's own directory"
+label = "no access"
+side = { text = "Your home directory", detail = "SSH and GPG keys, browser profiles", kind = "stop" }
+[[chart.sandbox.step]]
+text = "The package lands in your PKGDEST"
+detail = "or beside the PKGBUILD when you have not set one"
+kind = "done"
+
 
 # Drawn by hand, so only its recording's steps are here.
 [chart.symbols]

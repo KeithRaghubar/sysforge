@@ -401,14 +401,13 @@ def invoke_makepkg(pkgbuild_path, conf_path, resolved_profile,
                 f"Stripped from shell env (superseded by profile): {k}={env.pop(k)!r}"
             )
 
-    # LLVM_PROFILE_FILE is only meaningful during PGO pass 2, where the
-    # toolchain stage injects it via extra_env.  If inherited from the shell
-    # (e.g. user .zprofile), it causes every clang invocation to emit profraw
-    # files into an unrelated directory.
+    # LLVM_PROFILE_FILE inherited from the shell (e.g. user .zprofile) redirects
+    # what an instrumented program writes. A build that wants it set passes it
+    # via extra_env.
     _llvm_pf = env.pop("LLVM_PROFILE_FILE", None)
     if _llvm_pf:
         _makepkg_log.info(
-            f"Stripped inherited LLVM_PROFILE_FILE={_llvm_pf!r} (only set during PGO pass 2)"
+            f"Stripped inherited LLVM_PROFILE_FILE={_llvm_pf!r}"
         )
 
     env["MAKEPKG_CONF"] = str(conf_path)
@@ -751,7 +750,7 @@ def invoke_makepkg(pkgbuild_path, conf_path, resolved_profile,
     already_built = False
     captured_lines: list[str] = []
 
-    from sysforge.primitives import mesa_pgo as _mesa_pgo
+    from sysforge.primitives import package_pgo as _package_pgo
     from sysforge.primitives import kbuild_progress as _kbuild_progress
 
     def _on_line(stripped: str) -> None:
@@ -764,7 +763,7 @@ def invoke_makepkg(pkgbuild_path, conf_path, resolved_profile,
         stripped = strip_ansi(stripped)
         captured_lines.append(stripped)
         # 3.2.0-F9: count IR-PGO hash mismatches (a no-op unless the wrapper armed it).
-        _mesa_pgo.observe_line(stripped)
+        _package_pgo.observe_line(stripped)
         # A kernel build's step count for the bar (a no-op unless armed).
         _kbuild_progress.feed(stripped)
         if "A failure occurred in prepare()." in stripped:
@@ -855,7 +854,7 @@ def invoke_makepkg(pkgbuild_path, conf_path, resolved_profile,
             _makepkg_log.debug("--- end captured makepkg output ---")
         # Exit code 13 = E_ALREADY_BUILT (matching .pkg.tar already in PKGDEST).
         # Also detect via output match for chroot wrappers that may rewrite the
-        # exit code. Caller (update.py) installs the existing artifact instead
+        # exit code. Caller (update/command.py) installs the existing artifact instead
         # of treating this as a build failure.
         if returncode == 13 or already_built:
             raise AlreadyBuilt(pkgbuild_path)
@@ -933,9 +932,8 @@ class BuildAborted(RuntimeError):
 
     A ``RuntimeError`` subclass carrying the same ``[build_failed]`` message and
     attrs as an ordinary failure, so existing handlers are unchanged — but
-    distinguishable, so best-effort callers that swallow build failures (the
-    toolchain training-corpus pass) re-raise an explicit user abort instead of
-    carrying on."""
+    distinguishable, so a caller that carries on after a build failure stops at
+    an explicit user abort."""
 
 
 def _build_failed_error(

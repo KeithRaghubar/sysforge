@@ -25,7 +25,6 @@ def _state() -> LlvmPackageState:
         dirty_reason="uncommitted changes", divergence="up_to_date",
         head_short=None, upstream_short=None, install_origin="foreign",
         installed_ver="20.1.0", pkgbuild_ver="20.1.0", build_mode="source_built",
-        pgo_profdata_mismatch=False,
     )
 
 
@@ -34,7 +33,6 @@ def _report(*states) -> LlvmPreflightReport:
         states=tuple(states), blockers=(),
         has_dirty=any(s.is_dirty for s in states),
         has_diverged=any(s.divergence == "diverged" for s in states),
-        has_pgo_profdata_mismatch=any(s.pgo_profdata_mismatch for s in states),
     )
 
 
@@ -80,12 +78,12 @@ def _run_toolchain_preflight(tmp_path, report: ToolchainPreflightReport) -> str:
     ``collect_required_toolchains`` and ``run_toolchain_preflight`` shell out;
     the renderer whose output we're tracking is the real one.
     """
-    from sysforge import update
+    from sysforge.update import command as update
 
-    with patch("sysforge.update.collect_required_toolchains",
+    with patch("sysforge.update.command.collect_required_toolchains",
                return_value=("rust:stable",)), \
-            patch("sysforge.update.run_toolchain_preflight", return_value=report), \
-            patch("sysforge.update.auto_remediate_toolchain", return_value=report):
+            patch("sysforge.update.command.run_toolchain_preflight", return_value=report), \
+            patch("sysforge.update.command.auto_remediate_toolchain", return_value=report):
         return _capture_log(
             tmp_path,
             lambda: update._toolchain_preflight_for_batch([], {}, _Args()),

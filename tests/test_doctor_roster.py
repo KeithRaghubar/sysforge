@@ -92,10 +92,24 @@ def test_hardware_without_running_config_skips_the_audit(monkeypatch):
     from sysforge.primitives import dep_analysis, device_probe
     monkeypatch.setattr(device_probe, "enumerate_devices", lambda: [])
     monkeypatch.setattr(device_probe, "check_unsupported_devices", lambda devices: [])
+    monkeypatch.setattr(device_probe, "check_bluetooth_controller", lambda: diag.Skip("none"))
     monkeypatch.setattr(dep_analysis, "_parse_kernel_config", lambda: {})
     res = doctor._collect_hardware_findings()
     assert res.roster.ran == ["device_drivers"]
     assert res.roster.skipped[0][0] == "kernel_boot_config"
+
+
+def test_the_bluetooth_finding_carries_no_reboot_hint(monkeypatch):
+    """Reloading the driver fixes it; the axis's other findings need a reboot."""
+    from sysforge.primitives import dep_analysis, device_probe
+    f = diag.Finding("hardware", diag.SEV_WARN, "bluetooth_no_controller", "m", remediation="r")
+    monkeypatch.setattr(device_probe, "enumerate_devices", lambda: [])
+    monkeypatch.setattr(device_probe, "check_unsupported_devices", lambda devices: [])
+    monkeypatch.setattr(device_probe, "check_bluetooth_controller", lambda: f)
+    monkeypatch.setattr(dep_analysis, "_parse_kernel_config", lambda: {})
+    res = doctor._collect_hardware_findings()
+    assert res.findings == [f]
+    assert "bluetooth_controller" in res.roster.ran
 
 
 def test_rust_pins_do_not_apply_without_targets(monkeypatch):

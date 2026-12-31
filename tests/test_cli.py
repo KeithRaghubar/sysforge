@@ -436,6 +436,50 @@ def test_read_only_verbs_skip_entry_sentinel_check():
 
 
 # ---------------------------------------------------------------------------
+# _keep_git_from_starting_file_watchers (4.2.0-B28)
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def git_env(monkeypatch, tmp_path):
+    """A user config with core.fsmonitor on, and an environment to restore."""
+    cfg = tmp_path / "gitconfig"
+    cfg.write_text("[core]\n\tfsmonitor = true\n")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env["GIT_CONFIG_GLOBAL"] = str(cfg)
+    monkeypatch.setattr(os, "environ", env)
+    return env
+
+
+def _git_config(env, key):
+    from sysforge.primitives import run
+    return run.probe(["git", "config", "--get", key], env=env).stdout.strip()
+
+
+def test_git_children_do_not_start_file_watchers(git_env):
+    """Asked of the real git, since its precedence rules are the point."""
+    from sysforge.cli import _keep_git_from_starting_file_watchers
+    assert _git_config(git_env, "core.fsmonitor") == "true"
+    _keep_git_from_starting_file_watchers()
+    assert _git_config(git_env, "core.fsmonitor") == "false"
+
+
+def test_the_users_own_git_config_pairs_are_kept(git_env):
+    from sysforge.cli import _keep_git_from_starting_file_watchers
+    git_env.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="user.name",
+                   GIT_CONFIG_VALUE_0="Someone")
+    _keep_git_from_starting_file_watchers()
+    assert _git_config(git_env, "user.name") == "Someone"
+    assert _git_config(git_env, "core.fsmonitor") == "false"
+
+
+def test_an_invalid_git_config_count_is_left_for_git_to_report(git_env):
+    from sysforge.cli import _keep_git_from_starting_file_watchers
+    git_env["GIT_CONFIG_COUNT"] = "x"
+    _keep_git_from_starting_file_watchers()
+    assert git_env["GIT_CONFIG_COUNT"] == "x"
+
+
+# ---------------------------------------------------------------------------
 # _strip_venv_from_path
 # ---------------------------------------------------------------------------
 

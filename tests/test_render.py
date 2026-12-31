@@ -197,11 +197,11 @@ def test_equal_pair_is_never_tinted(monkeypatch):
 def test_update_summary_row_is_tinted_under_colour(monkeypatch):
     """One call site end to end: a rebuilt package's row in the update summary."""
     from types import SimpleNamespace
-    from sysforge import update_summary
+    from sysforge.update import summary as summary_mod
     monkeypatch.delenv("NO_COLOR")
     monkeypatch.setenv("FORCE_COLOR", "1")
     summary = SimpleNamespace(labels={}, versions={"mesa": ("24.1.0-1", "25.0.0-1")})
-    row = update_summary._fmt_pkg(summary, "mesa")
+    row = summary_mod._fmt_pkg(summary, "mesa")
     assert row == "mesa: \x1b[33m24.1.0-1 → 25.0.0-1\x1b[0m"
 
 

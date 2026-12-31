@@ -17,12 +17,12 @@ def test_parse_events_multiple_blocks():
         "2026-06-21T20:07:00Z\nmesa\nllvm\n\n"
         "2026-06-21T20:09:00Z\nhtop\n\n"
     )
-    events = ir._parse_events(text)
+    events = [names for _, names in ir._parse_stamped_events(text)]
     assert events == [{"mesa", "llvm"}, {"htop"}]
 
 
 def test_parse_events_empty():
-    assert ir._parse_events("") == []
+    assert ir._parse_stamped_events("") == []
 
 
 def test_external_targets_subtracts_self_install(tmp_path):

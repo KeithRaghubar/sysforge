@@ -16,7 +16,7 @@ Two read-only checks:
 
 ``probe_free_space`` is the **sole home** for the ``shutil.disk_usage`` call;
 ``reconfigure.py`` consumes it too. Every filesystem read is guarded so an
-absent/unreadable file yields *no* findings rather than a crash (``run_axes``
+absent/unreadable file yields *no* findings rather than a crash (``run_axis``
 isolates exceptions as a backstop). Never mounts anything, never writes.
 """
 from __future__ import annotations

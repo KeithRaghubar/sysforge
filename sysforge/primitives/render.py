@@ -9,13 +9,13 @@ The single home for the formatting vocabulary that ``sysforge update``'s
 summary and the two pre-flight blocks all speak (2.6.1-F9). Before this module
 each renderer inlined its own copy:
 
-  * ``update_summary._print_summary`` / ``_print_result_summary``
+  * ``update.summary._print_summary`` / ``_print_result_summary``
   * ``llvm_state.render_preflight``        (LLVM source pre-flight)
   * ``toolchain_preflight.render_preflight`` (toolchain availability)
 
 They were documented as mirroring each other but had drifted — only the
 ``  [TAG]`` gutter was genuinely shared, and the arrow glyph was hardcoded in
-``llvm_state`` while ``update_summary`` pre-resolved it.
+``llvm_state`` while ``update.summary`` pre-resolved it.
 
 **Glyphs are pre-resolved here**, not left to the emit path. Every block now
 reaches the terminal through ``log.ui``, which applies
@@ -233,6 +233,7 @@ _STATUS_COLORS = {
     "missing": "red",
     "lost": "red",
     "failed": "red",
+    "saved": "cyan",
     # Not sysforge's doing, or put aside on purpose: there, but not the point.
     "removed": "dim",
     "stock": "dim",

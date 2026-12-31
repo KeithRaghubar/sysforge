@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""bench_state: bench.toml round-trip and staleness (3.4.0-F6)."""
+"""bench_state: bench.toml round-trip (3.4.0-F6)."""
 from sysforge.primitives import bench_state as bs
 
 
@@ -37,36 +37,6 @@ def test_missing_and_malformed_load_none(tmp_path):
     assert bs.load(tmp_path, "toolchain") is None
     (tmp_path / bs.FILENAME).write_text("[toolchain]\nruns = 5\n")
     assert bs.load(tmp_path, "toolchain") is None
-
-
-_AT = "2026-10-10T08:00:00Z"
-
-
-def test_is_stale():
-    r = _r()
-    assert not bs.is_stale(r, "23.1.1-1", "f" * 64, _AT)
-    assert bs.is_stale(r, "23.1.2-1", "f" * 64, _AT)
-    assert bs.is_stale(r, "23.1.1-1", "e" * 64, _AT)
-    assert bs.is_stale(r, None, "f" * 64, _AT)
-
-
-def test_same_version_rebuild_is_stale():
-    """3.4.0-B18: a toolchain rebuild with a fresh profile keeps pkgver-pkgrel,
-    so the build's own timestamp is what tells the old ratio apart."""
-    assert bs.is_stale(_r(), "23.1.1-1", "f" * 64, "2026-10-12T09:00:00Z")
-    assert bs.is_stale(_r(), "23.1.1-1", "f" * 64, None)
-
-
-def test_result_without_built_at_loads_as_stale(tmp_path):
-    """A bench.toml written before the field existed loads, and reads as stale."""
-    bs.save(tmp_path, "toolchain", _r())
-    path = tmp_path / bs.FILENAME
-    path.write_text("".join(
-        line for line in path.read_text().splitlines(keepends=True)
-        if not line.startswith("built_at")))
-    old = bs.load(tmp_path, "toolchain")
-    assert old is not None and old.ratio == 1.196
-    assert bs.is_stale(old, "23.1.1-1", "f" * 64, _AT)
 
 
 def test_save_never_escalates_on_an_unwritable_dir(tmp_path, monkeypatch):
@@ -117,3 +87,13 @@ def test_a_package_target_round_trips_as_a_quoted_table(tmp_path):
     assert '["package:mesa"]' in (tmp_path / "bench.toml").read_text()
     assert bench_state.load(tmp_path, "package:mesa") == r
     assert bench_state.load(tmp_path, "toolchain") == r
+
+
+def test_a_result_without_built_at_still_loads(tmp_path):
+    """A bench.toml written before 3.4.0-B18 lacks the field."""
+    bs.save(tmp_path, "toolchain", _r())
+    path = tmp_path / bs.FILENAME
+    path.write_text("".join(line for line in path.read_text().splitlines(keepends=True)
+                            if not line.startswith("built_at")))
+    old = bs.load(tmp_path, "toolchain")
+    assert old is not None and (old.ratio, old.built_at) == (1.196, "")

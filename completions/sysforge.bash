@@ -508,8 +508,8 @@ _sysforge_run() {
         toolchain)
             [[ $cur == -* ]] && COMPREPLY=( $(compgen -W "\
                 --dry-run --no-update -m --makepkg --persist-log --no-persist-log --cache-report --no-cache-report \
-                --abi-check --no-abi-check --state-dir --rebuild-profdata --reuse-built --no-reuse-built \
-                --bolt --no-bolt --docs --no-docs --bench --no-bench --bolt-only --install-only --yes \
+                --abi-check --no-abi-check --state-dir \
+                --bench --no-bench --yes \
                 --allow-dirty-llvm --allow-version-skew --allow-low-build-space \
                 --rebuild-soname-consumers --cleansrc --cleansrc-force" -- "$cur") )
             ;;

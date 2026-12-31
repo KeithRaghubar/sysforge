@@ -45,7 +45,7 @@ branch, no hand-rolled `["sudo", ...]` list.
   "cached" by default (`tests/conftest.py::_isolate_sudo_probe`), so no test
   probes the host's sudo. No sudo runs *inside* a build any more (`3.4.0-F1`):
   makepkg's `--install`/`-i` and `--syncdeps`/`-s` are stripped on every path
-  (`build_core`'s batch flags, toolchain `build_pass`, the kernel stage, the
+  (`build_core`'s batch flags, toolchain `build_pkg`, the kernel stage, the
   bootstrap `packages` stage, AUR dependency builds) and sysforge does both steps
   itself through this seam. That matters because sudo writes its prompt to the
   controlling terminal (`/dev/tty`), not to the child's output, so a prompt from
@@ -168,8 +168,7 @@ Two entry points:
 Why it exists: a stage that builds for hours and then installs with
 `sudo pacman -U` from the same process authenticates at stage entry and finds its
 timestamp long expired by install time, so an unattended run stops on a prompt
-that then goes stale. Three long-building paths use it — the toolchain
-stage's four-pass PGO sequence (tag `PGO`), the kernel stage's
+that then goes stale. Two long-building paths use it: the kernel stage's
 build → audit → install window (tag `KERNEL`), and `build_core.build_and_install`
 (tag `BUILD`, the engine under `build` and `update`, `3.4.0-F1`), which
 authenticates once right before dependency prep and holds the keepalive until it
@@ -195,19 +194,14 @@ one-home invariants exist to prevent.
 returns `False`.** The refresh cannot prompt, so with no cached timestamp it
 would only warn every minute while a build runs that can never install.
 Authenticating first also puts the one unavoidable prompt at stage entry, while
-the operator is still present. The kernel stage, the PGO sequence and `--bolt-only`
+the operator is still present. The kernel and toolchain stages
 each raise before building on a refused or timed-out prompt (`3.5.0-B55`).
 
 The kernel and toolchain stages additionally probe *before* entering
 `sentinel_scope`. Their scopes write the record on entry (only the verb
 runner's waits for the first change), so any exception inside them leaves
 the record in place, so an auth failure raised inside it would demand a recovery
-(`mkinitcpio`, or a stock `pacman -S` of the LLVM suite that replaces a working
-PGO toolchain) for a mutation that never began. The toolchain's refusal names
-`run toolchain --install-only` (PGO) so the built packages install without a
-rebuild (`3.5.0-B30`). `--bolt-only` builds nothing, so it never enters the
-`PGO` keepalive; `pgo.bolt_only` authenticates before the BOLT and holds its own
-(tag `BOLT`) across it, keeping the install's prompt from landing on an
-unattended terminal minutes later. The classification stays narrow: only a pre-install
+(`mkinitcpio`, or a `pacman -S` of the LLVM suite that replaces a working
+toolchain) for a mutation that never began. The classification stays narrow: only a pre-install
 auth failure is a clean abort; a `pacman -U` that actually ran and failed still
 leaves the sentinel behind, which is the case it exists for.

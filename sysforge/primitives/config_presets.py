@@ -15,19 +15,11 @@ Pure: no I/O. Path resolution, guards and writing live in ``setup_cmd``.
 
 Public API
 ----------
-    PresetRow, Preset, PRESETS, PRESET_NAMES, TARGET_FILES,
+    PresetRow, Preset, PRESETS, PRESET_NAMES,
     LOW_FRICTION_REVIEW_WARNING
 """
 from dataclasses import dataclass
 
-# Symbolic row target -> shipped file name.
-TARGET_FILES = {
-    "profiles": "profiles.toml",
-    "packages": "packages.toml",
-    "sysforge": "sysforge.toml",
-    "toolchain": "toolchain.toml",
-    "kernel": "kernel.toml",
-}
 
 
 @dataclass(frozen=True)

@@ -2,9 +2,9 @@
 test_run_cmd.py — RunVerb argument → RunOptions plumbing.
 
 Guards the "last-mile" wiring where a CLI flag must be copied into the
-``RunOptions`` the stage actually reads (the class of bug that left
-``--reuse-built`` silently dead: defined in the parser, read by the stage via
-``getattr(options, "reuse_built", False)``, but never forwarded by the verb).
+``RunOptions`` the stage actually reads: a flag the parser defines and the stage
+reads via ``getattr(options, ..., False)`` is silently dead when the verb never
+forwards it.
 """
 import pytest
 
@@ -27,36 +27,6 @@ def _run_toolchain(argv, monkeypatch):
     args = _build_parser().parse_args(["run", "toolchain", *argv])
     args.verb_cls().execute(args, pre=None)
     return captured["options"]
-
-
-def test_run_toolchain_forwards_reuse_built(monkeypatch):
-    opts = _run_toolchain(["--reuse-built"], monkeypatch)
-    assert opts.reuse_built is True
-
-
-def test_run_toolchain_reuse_built_defaults_to_the_config(monkeypatch):
-    """None defers to toolchain.toml reuse_unchanged (4.0.1-B6)."""
-    opts = _run_toolchain([], monkeypatch)
-    assert opts.reuse_built is None
-
-
-def test_run_toolchain_no_reuse_built_forwards_false(monkeypatch):
-    """4.0.1-B6: with reuse_unchanged = true there was no way to rebuild
-    everything for one run."""
-    opts = _run_toolchain(["--no-reuse-built"], monkeypatch)
-    assert opts.reuse_built is False
-
-
-def test_no_reuse_built_does_not_clash_with_bolt_only():
-    """--no-reuse-built asks for no build, so --bolt-only accepts it."""
-    from sysforge.cli import _build_parser
-    args = _build_parser().parse_args(["run", "toolchain", "--bolt-only", "--no-reuse-built"])
-    assert args.verb_cls().pre_check(args).blocker is None
-
-
-def test_run_options_has_reuse_built_field():
-    from sysforge.pipeline.stages.base import RunOptions
-    assert RunOptions().reuse_built is None
 
 
 # --- euid == 0 guard on the standalone build verbs (1.2.0-B11, 2.1.0-B4) -----
@@ -110,39 +80,6 @@ def test_run_reconfigure_enables_unified_log(monkeypatch):
     args = _build_parser().parse_args(["run", "reconfigure"])
     args.verb_cls().execute(args, pre=None)
     assert captured["options"].no_unified_log is False
-
-
-# --- 3.5.0-F7: --bolt-only ----------------------------------------------------
-
-def test_run_toolchain_bolt_only_forwards_and_implies_no_update(monkeypatch):
-    opts = _run_toolchain(["--bolt-only"], monkeypatch)
-    assert opts.bolt_only is True and opts.no_update is True
-    assert _run_toolchain([], monkeypatch).bolt_only is False
-
-
-def test_run_toolchain_bolt_only_refuses_build_flags(monkeypatch):
-    for flag in ("--rebuild-profdata", "--reuse-built", "--cleansrc", "--cleansrc-force"):
-        pre = _pre_check_as(1000, ["toolchain", "--bolt-only", flag], monkeypatch)
-        assert pre.blocker is not None and flag in pre.blocker, flag
-        assert pre.exit_code == 2
-    assert _pre_check_as(1000, ["toolchain", "--bolt-only"], monkeypatch).blocker is None
-
-
-# --- 3.5.0-F8: --install-only -------------------------------------------------
-
-def test_run_toolchain_install_only_forwards_and_implies_no_update(monkeypatch):
-    opts = _run_toolchain(["--install-only"], monkeypatch)
-    assert opts.install_only is True and opts.no_update is True
-    assert _run_toolchain([], monkeypatch).install_only is False
-
-
-def test_run_toolchain_install_only_refuses_build_flags_and_bolt_only(monkeypatch):
-    for flag in ("--rebuild-profdata", "--reuse-built", "--cleansrc", "--cleansrc-force",
-                 "--bolt-only"):
-        pre = _pre_check_as(1000, ["toolchain", "--install-only", flag], monkeypatch)
-        assert pre.blocker is not None and flag in pre.blocker, flag
-        assert pre.exit_code == 2
-    assert _pre_check_as(1000, ["toolchain", "--install-only"], monkeypatch).blocker is None
 
 
 def test_cache_report_help_does_not_say_pipeline_on_every_run_verb():
@@ -203,7 +140,6 @@ def test_every_run_stage_flag_reaches_the_stage():
     import re
     from pathlib import Path
 
-    from sysforge.primitives.config import BUILD_RUN_FLAGS
     from sysforge.verbs.registry import build_parser
     src = (Path(__file__).resolve().parent.parent / "sysforge/run_cmd.py").read_text()
     classes = {n.name: ast.get_source_segment(src, n) for n in ast.parse(src).body
@@ -222,7 +158,7 @@ def test_every_run_stage_flag_reaches_the_stage():
         if "load_config_with_overrides(args)" in execute:
             read |= {"packages", "profile_conf"}
         if "resolve_build_run_flags(args" in execute:
-            read |= set(BUILD_RUN_FLAGS)
+            read |= {"persist_log", "cache_report", "abi_check"}
         lost = set(vars(root.parse_args(["run", stage]))) - global_dests - read
         if lost:
             dropped[stage] = sorted(lost)
@@ -247,31 +183,18 @@ def test_keep_hotplug_drivers_reaches_the_kernel_stage(monkeypatch):
 
 # --- 4.0.1-F2: per-run flags for config settings -----------------------------
 
-def test_run_toolchain_forwards_bolt_docs_bench(monkeypatch):
-    opts = _run_toolchain(["--bolt", "--no-docs", "--bench"], monkeypatch)
-    assert (opts.bolt, opts.build_docs, opts.bench_after_build) == (True, False, True)
+@pytest.mark.parametrize("argv, want", [([], None), (["--bench"], True), (["--no-bench"], False)])
+def test_run_toolchain_forwards_bench(monkeypatch, argv, want):
+    assert _run_toolchain(argv, monkeypatch).bench_after_build is want
 
 
-def test_run_toolchain_bolt_docs_bench_default_to_the_config(monkeypatch):
-    opts = _run_toolchain([], monkeypatch)
-    assert (opts.bolt, opts.build_docs, opts.bench_after_build) == (None, None, None)
-
-
-def _blocker(*argv):
-    args = _build_parser().parse_args(["run", "toolchain", *argv])
-    return args.verb_cls().pre_check(args).blocker
-
-
-def test_bolt_only_accepts_bolt_but_not_no_bolt_or_docs():
-    assert _blocker("--bolt-only", "--bolt") is None
-    assert "--no-bolt" in _blocker("--bolt-only", "--no-bolt")
-    assert "--docs" in _blocker("--bolt-only", "--docs")
-
-
-def test_install_only_refuses_bolt_and_docs_in_either_spelling():
-    assert "--bolt" in _blocker("--install-only", "--bolt")
-    assert "--no-docs" in _blocker("--install-only", "--no-docs")
-    assert _blocker("--install-only", "--bench") is None  # a bench needs no build
+@pytest.mark.parametrize("flag", ["--bolt", "--no-bolt", "--docs", "--bolt-only", "--install-only",
+                                  "--rebuild-profdata", "--reuse-built"])
+def test_run_toolchain_has_no_flag_of_the_removed_pgo_build(flag, capsys):
+    """4.0.1-F8"""
+    with pytest.raises(SystemExit):
+        _build_parser().parse_args(["run", "toolchain", flag])
+    assert "unrecognized arguments" in capsys.readouterr().err
 
 
 def test_build_and_update_parse_sandbox_and_snapshot():

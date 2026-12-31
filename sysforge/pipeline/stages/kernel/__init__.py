@@ -105,7 +105,6 @@ from sysforge.pipeline.stages.kernel.constants import (  # noqa: F401
     SYNC_BLOCKING_STATUSES,
     VALID_BOOTLOADERS,
     VALID_COMPILERS,
-    kernel_recovery_command,
 )
 from sysforge.pipeline.stages.kernel.config import (  # noqa: F401
     load_kernel_config,
@@ -216,7 +215,6 @@ __all__ = [
     "gate_fdo_llvm",
     "kconfig_diff_lines",
     "kconfig_drift_lines",
-    "kernel_recovery_command",
     "load_hardware_kconfig",
     "load_kernel_config",
     "log_resolution_summary",

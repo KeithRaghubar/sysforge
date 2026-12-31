@@ -94,7 +94,7 @@ def entry_is_inert(entry: dict) -> bool:
     migration over the raw lines *before* parsing entries and judging inertness,
     so on the write path a pre-rename ``pkgbuild_patch`` entry already carries
     ``enable_build_from_source`` by the time it reaches here. The other callers
-    (``update.py``, ``update_assemble.py``) pass raw ``expand_package_groups``
+    (``update/command.py``, ``update/assemble.py``) pass raw ``expand_package_groups``
     output, where a stale ``pkgbuild_patch`` is simply *not* an override — which
     is correct as of 3.0.0, since the read-side alias was removed (2.6.1-F5).
     Either way this predicate needs no legacy-key knowledge.
@@ -338,10 +338,10 @@ def profile_store_names(state_dir, pkgnames) -> list[str]:
 
 def emit_orphaned_profiles(names, emit) -> None:
     """Name each non-empty profile store a removal left behind. Never raises."""
-    from sysforge.primitives import makepkg_pgo
+    from sysforge.primitives import profile_store
 
     try:
-        for line in makepkg_pgo.orphaned_profile_lines(names):
+        for line in profile_store.orphaned_profile_lines(names):
             emit(line)
     except Exception:  # noqa: BLE001 — advisory notice after a completed removal
         return

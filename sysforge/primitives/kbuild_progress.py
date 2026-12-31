@@ -17,7 +17,7 @@ rather than claiming to be done.
 
 The kernel stage arms a count around its build with :func:`counting`;
 ``makepkg_invoke`` feeds every output line to :func:`feed`, which is a no-op
-unless armed (the ``mesa_pgo.observe_line`` shape). The count reaches the bar
+unless armed (the ``package_pgo.observe_line`` shape). The count reaches the bar
 through the heartbeat hook, as ``kbuild 74%`` (or ``kbuild 1200 steps`` with no
 history), only when that text changes. Advisory only: a failed read is no
 history, and a write never escalates and never raises.

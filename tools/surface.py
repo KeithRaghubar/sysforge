@@ -185,6 +185,8 @@ def _retired(repo: Path) -> set[str]:
                   .get("retired", [])}
     from sysforge.primitives import config_schema as cs
     names |= {r.key for r in cs.RETIRED_KEYS}
+    # A retired table covers the keys that were in it.
+    names |= {f"config: {file} [{table}]" for file, table in cs.RETIRED_SECTIONS}
     return names
 
 
@@ -206,6 +208,8 @@ def judge(base: dict, head: dict, added_notes: str, retired: set[str]) -> list[s
         if not re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", added_notes):
             problems.append(f"removed {eid}: name `{name}` in a release-note entry")
         kind = eid.split(":")[0]
+        if eid.partition("]")[0] + "]" in retired:
+            continue
         if kind in gone_everywhere and name in gone_everywhere[kind] and name not in retired:
             problems.append(f"removed {eid}: `{name}` is gone entirely; add it to "
                             "tools/retired_names.toml (a config key: "

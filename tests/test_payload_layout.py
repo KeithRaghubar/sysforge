@@ -105,7 +105,7 @@ def test_report_records_findings_for_the_end_of_run_summary(tmp_path, monkeypatc
 
 
 def test_update_summary_renders_a_payload_layout_section():
-    from sysforge.update_summary import ResultSummary, _print_result_summary
+    from sysforge.update.summary import ResultSummary, _print_result_summary
 
     lines = []
     _print_result_summary(

@@ -13,9 +13,8 @@ results into the ``{pkgbase: (status, error)}`` blocking map the version
 check consumes.
 
 All real sync work lives in ``primitives.source_sync`` (the scheduler);
-``update_sync`` only owns the per-run policy of which packages to sync and
-how to summarise the outcome. ``update.py`` re-exports ``_sync_sources`` so
-existing call sites and tests are unchanged.
+``update.sync`` only owns the per-run policy of which packages to sync and
+how to summarise the outcome.
 """
 
 from pathlib import Path
@@ -26,7 +25,7 @@ from sysforge.primitives.source_sync import (
 )
 from sysforge.primitives.config import load_sysforge_toml, resolve_repo_track
 from sysforge.pipeline.state import resolve_state_dir
-from sysforge.update_common import _SYNC_BLOCKING_STATUSES, _is_vcs
+from sysforge.update.common import _SYNC_BLOCKING_STATUSES, _is_vcs
 
 _log = log.get_logger("UPDATE")
 
@@ -37,7 +36,7 @@ _FETCH_TIMEOUT_DEFAULT = 30
 def _resolve_fetch_timeout(git_cfg: dict) -> int:
     """Single read chokepoint for `[git] fetch_timeout`.
 
-    Two modules need this value (`update_sync`, `pipeline/stages/toolchain`);
+    Two modules need this value (`update.sync`, `pipeline/stages/toolchain`);
     routing both through one helper keeps the default in one place.
 
     The `pull_timeout` alias was removed in 3.0.0. A stale key is not honoured,

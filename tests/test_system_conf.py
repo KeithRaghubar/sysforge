@@ -468,9 +468,9 @@ def test_emit_clang_lld_keeps_lto(sys_conf_path):
 
 
 def test_emit_absolute_clang_path_lld_keeps_lto(sys_conf_path):
-    """3.2.0-B27: an absolute clang path (the toolchain passes' --cc) is clang,
+    """3.2.0-B27: an absolute clang path (the toolchain stage's --cc) is clang,
     not GCC — LTO must survive with lld. Was classified by a bare
-    startswith("clang"), so /usr/bin/clang lost ThinLTO on every PGO pass."""
+    startswith("clang"), so /usr/bin/clang lost ThinLTO."""
     profile = {
         "CC": "clang",
         "LDFLAGS": "-fuse-ld=lld -Wl,-O1",
@@ -628,7 +628,7 @@ def test_emit_variant_gcc_build_keeps_default_linker(
 
 @pytest.mark.parametrize(("profile", "kw", "env_cc"), [
     ({"CC": "clang"}, {}, None),
-    ({"CC": "gcc"}, {"cc_override": "/usr/bin/clang"}, None),  # the PGO passes
+    ({"CC": "gcc"}, {"cc_override": "/usr/bin/clang"}, None),  # --cc clang
     ({}, {}, "/usr/bin/clang"),
 ])
 def test_emit_variant_clang_build_gets_lld(
@@ -793,13 +793,6 @@ def _conf_with(tmp_path, **lines):
     p = tmp_path / "makepkg.conf"
     p.write_text(text)
     return p
-
-
-def test_pgo_pass_scrubs_a_system_conf_flto(tmp_path):
-    conf = _conf_with(tmp_path, CFLAGS="-O2 -pipe -flto")
-    with emit_makepkg_conf({}, system_conf_path=conf, strip_full_lto=True) as out:
-        vals = read_conf(out)
-    assert "-flto" not in vals["CFLAGS"].split()
 
 
 def test_non_lld_linker_scrubs_a_system_conf_icf(tmp_path):

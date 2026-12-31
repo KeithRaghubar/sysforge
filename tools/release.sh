@@ -429,6 +429,12 @@ preflight_fresh() {
         echo "ERROR: surface snapshot stale or a change unrecorded — see above; 'make surface' regenerates it." >&2
         exit 1
     fi
+    # Dead-code gate (4.2.0-DEV10): a top-level name only the tests use. Give one
+    # that should stay a reason in tools/dead_code_allow.toml.
+    if ! make --no-print-directory check-dead-code >&2; then
+        echo "ERROR: unused code: remove the names above, or allow them with a reason." >&2
+        exit 1
+    fi
     # Version-relative rules need the version being released, which `make
     # check-standards` cannot know (it runs before the bump). Re-run the two
     # version-aware groups against $NEW: R3 (a declared removal still present)

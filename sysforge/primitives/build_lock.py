@@ -6,10 +6,9 @@
 build_lock.py — advisory cross-process lock for build-bearing scopes.
 
 A thin ``flock``-based context manager used to refuse two concurrent runs
-that would clobber a shared on-disk build area (the PGO staging dirs +
-``pgo_store`` for the toolchain stage, ``~/builds/<pkgbase>`` for the kernel
-stage). The holder PID is written into the lock file so the loser can
-surface a useful error.
+that would clobber a shared on-disk build area (the LLVM build trees for the
+toolchain stage, ``~/builds/<pkgbase>`` for the kernel stage). The holder PID
+is written into the lock file so the loser can surface a useful error.
 
 This is *not* the stage sentinel, though the sentinel builds on it. The
 sentinel records an interrupted boot-critical mutation durably so the next
@@ -38,8 +37,8 @@ def build_lock(lock_path: Path, *, label: str, noun: str):
 
     Raises RuntimeError immediately (non-blocking) if another process holds
     the lock, naming the holder PID when it can be read. ``label`` and
-    ``noun`` are woven into the error message (e.g. ``label="PGO
-    toolchain", noun="build"`` / ``label="install", noun="stage"``).
+    ``noun`` are woven into the error message (e.g. ``label="toolchain",
+    noun="build"`` / ``label="install", noun="stage"``).
 
     ``O_CLOEXEC`` keeps the fd out of exec'd children. Every subprocess path
     in the tree already prevents inheritance (``subprocess`` defaults to
@@ -101,8 +100,7 @@ def is_held(lock_path: Path) -> bool:
     """Whether another scope currently holds ``lock_path`` (3.3.0-B8).
 
     A non-blocking probe for code that must *defer* to a running build rather
-    than refuse to start, such as the post-build ``.profraw`` check, which must
-    not touch a ``pgo_store`` a toolchain PGO run is still writing. Opens the
+    than refuse to start, such as the broken-package notification. Opens the
     file read-only, so it never creates a lock file or overwrites the holder's
     PID, and releases at once. An absent or unreadable file reads as not held.
     The holder's own process also reads as held, since ``flock`` locks belong

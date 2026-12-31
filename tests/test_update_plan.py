@@ -1,7 +1,7 @@
-"""update_plan — the pure plan model behind update's confirmation (3.1.0-F4)."""
+"""update/plan.py — the pure plan model behind update's confirmation (3.1.0-F4)."""
 from types import SimpleNamespace
 
-from sysforge import update_plan as up
+from sysforge.update import plan as up
 from sysforge.primitives.build_sandbox import SandboxPolicy
 from sysforge.primitives.linkage import LibChange
 from sysforge.primitives.net_policy import NetPolicy

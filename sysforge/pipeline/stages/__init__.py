@@ -26,4 +26,3 @@ STAGES = [
     KernelStage(),
 ]
 
-STAGE_NAMES = [s.name for s in STAGES]

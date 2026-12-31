@@ -199,8 +199,8 @@ def llvm_profile(sys_config):
 def test_htop_resolves_optimized_cflags(htop_profile):
     assert htop_profile.get("CFLAGS") == "-march=native -O3 -pipe -fno-plt"
 
-def test_llvm_resolves_pgo_build_mode(llvm_profile):
-    assert llvm_profile.get("build_mode") == "pgo_llvm_toolchain"
+def test_llvm_resolves_a_plain_source_build(llvm_profile):
+    assert llvm_profile.get("build_mode") == "source_built"
 
 def test_unknown_pkg_fallback_to_default(sys_config):
     meta = {"globals": {"pkgname": "totally-unknown-pkg"}}

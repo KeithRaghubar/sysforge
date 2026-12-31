@@ -112,7 +112,7 @@ provision_runtime_dirs() {
   fi
   local d
   for d in /var/lib/sysforge /var/lib/sysforge/sentinels \
-           /var/cache/sysforge /var/cache/sysforge/llvm-pgo; do
+           /var/cache/sysforge; do
     echo "+ install -d -m 2775 -g sysforge $d"
     sudo install -d -m 2775 -g sysforge "$d"
     sudo chgrp sysforge "$d"; sudo chmod 2775 "$d"  # heal a pre-existing root:root dir

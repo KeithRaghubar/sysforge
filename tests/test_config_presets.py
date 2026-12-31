@@ -16,7 +16,7 @@ def _shipped_literal(target, section, key):
     ``section=None`` = above the first table header."""
     cur = None
     pat = re.compile(rf"^#?\s*{re.escape(key)}\s*=\s*(\S+)")
-    for line in (_ETC / cp.TARGET_FILES[target]).read_text().splitlines():
+    for line in (_ETC / f"{target}.toml").read_text().splitlines():
         h = re.match(r"^\[([^\]]+)\]", line)
         if h:
             cur = h.group(1)

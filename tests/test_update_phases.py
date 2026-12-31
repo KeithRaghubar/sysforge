@@ -14,13 +14,13 @@ from pathlib import Path
 
 import pytest
 
-from sysforge import update
+from sysforge.update import command as update
 from sysforge.primitives import install_reconcile, linkage, pacman, repair_queue
 from sysforge.primitives.abi_check import AbiFinding
 from sysforge.primitives.build_state import BuildState
 from sysforge.primitives.linkage import LibChange
-from sysforge.update import UpdateRun
-from sysforge.update_result import _UpdateResult
+from sysforge.update.command import UpdateRun
+from sysforge.update.result import _UpdateResult
 
 
 def _run(tmp_path, **args) -> UpdateRun:
@@ -61,7 +61,7 @@ def test_body_stops_at_the_first_phase_returning_an_exit_code(monkeypatch):
 
 
 def test_summary_phase_resolves_drift_axes(tmp_path, monkeypatch):
-    monkeypatch.setattr(update, "_print_summary", lambda *a, **k: None)
+    monkeypatch.setattr(update.summary, "_print_summary", lambda *a, **k: None)
     monkeypatch.setattr(update, "load_sysforge_toml", lambda: {})
     run = _run(tmp_path, rebuild_on_drift=True)
     assert update._phase_summary(run) is None
@@ -130,8 +130,8 @@ def test_failure_exit_code_counts_review_refusals():
 
 def _plan_run(tmp_path, monkeypatch, *, tty=True, **args):
     run = _run(tmp_path, **args)
-    run.plan = update.update_plan.Plan(
-        posture="P", rows=(update.update_plan.PlanRow("rebuild", "foo", "1 → 2"),))
+    run.plan = update.plan.Plan(
+        posture="P", rows=(update.plan.PlanRow("rebuild", "foo", "1 → 2"),))
     monkeypatch.setattr("sys.stdin.isatty", lambda: tty)
     monkeypatch.setattr("sys.stdout.isatty", lambda: tty)
     return run
@@ -201,7 +201,7 @@ def test_confirm_skipped_by_yes_and_config(tmp_path, monkeypatch):
 
 def test_confirm_skipped_for_an_empty_plan(tmp_path, monkeypatch):
     run = _plan_run(tmp_path, monkeypatch)
-    run.plan = update.update_plan.Plan(posture="P", rows=())
+    run.plan = update.plan.Plan(posture="P", rows=())
     _never_prompt(monkeypatch)
     assert update._phase_confirm(run) is None
 
@@ -222,7 +222,7 @@ def test_source_sync_phase_picks_up_rpc_versions_recorded_this_run(tmp_path, mon
     run.rpc_version_by_base = {"htop": "3.3-1"}
     cache = {"htop": {"rpc_version": "3.3-1"},
              "lib32-libdbusmenu": {"rpc_version": "16.04.0-6"}}
-    monkeypatch.setattr(update, "_sync_sources", lambda *a: {})
+    monkeypatch.setattr(update.sync, "_sync_sources", lambda *a: {})
     monkeypatch.setattr(update, "get_scheduler",
                         lambda: SimpleNamespace(cache=SimpleNamespace(all=lambda: cache)))
     assert update._phase_source_sync(run) is None
@@ -295,7 +295,7 @@ def test_forecast_rebuild_is_planned_and_names_the_library(tmp_path):
     run.lib_changes = {"foo": [_CHANGE]}
     assert update._phase_plan(run) is None
     assert [r.pkgbase for r in run.to_build] == ["foo"]
-    text = "\n".join(update.update_plan.render_plan(run.plan))
+    text = "\n".join(update.plan.render_plan(run.plan))
     assert update.FORECAST_REASON in text and "libfoo.so 3" in text
 
 

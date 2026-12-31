@@ -14,14 +14,12 @@ surface is unchanged:
     flag-string utils    → makepkg_flags     ([FLAG], + INSTALL_FLAGS/SYNC_FLAGS)
     env resolution       → makepkg_env       ([ENV])
     makepkg invoke+retry → makepkg_invoke    ([MAKEPKG])
-    PGO profdata state   → makepkg_pgo
     built-artifact parse → makepkg_artifacts
 Config loading, profile resolution, and PKGBUILD parsing are delegated to their
 respective modules.
 
 Public API (re-exported where the symbol now lives elsewhere):
     BuildOptions                       — dataclass of run() options (all fields defaulted)
-    PGOBuildSkipped                    — raised when a pgo_llvm_toolchain build is skipped
     AlreadyBuilt                       — raised when PKGDEST already holds a matching .pkg.tar
     expand_makepkg_flags(flags_str)   → list
     run(pkgbuild_path, options=None)
@@ -72,7 +70,6 @@ from sysforge.primitives.makepkg_artifacts import (
 )
 from sysforge.primitives.makepkg_conf import emit_makepkg_conf, serialize_effective_flags
 from sysforge.primitives import build_sandbox
-from sysforge.primitives import deprecations
 from sysforge.primitives.makepkg_env import build_root, resolve_env_vars
 from sysforge.primitives.makepkg_flags import (
     CLEANBUILD_FLAGS,
@@ -88,14 +85,6 @@ from sysforge.primitives.makepkg_invoke import (
     _invoke_with_retry,
     take_last_recovery,
 )
-from sysforge.primitives.makepkg_pgo import (
-    PGOBuildSkipped,
-    _resolve_pgo_state,
-    _try_load_toml,
-    resolve_pgo_lock_path,
-    resolve_pgo_store,
-)
-from sysforge.primitives.build_lock import is_held as _lock_is_held
 from sysforge.primitives.paths import SYSFORGE_TOML_PATH, TOOLCHAIN_PATH
 from sysforge.primitives.pkgbuild_meta import (
     hardcoded_build_linker,
@@ -117,24 +106,18 @@ from sysforge.primitives.pkgbuild_patcher import (
     patch_kernel_btf_guard,
     patch_kernel_config_install,
     patch_kernel_subpackages,
-    llvm_pgo_args,
-    patch_llvm_dir,
-    patch_llvm_pgo,
-    patch_llvm_skip,
     patch_llvm_std_exports,
     patch_llvm_targets,
     patch_mesa_drivers,
     patch_package_suffix,
     patch_pkgbase_rename,
     patch_pkgbuild_groups,
-    patch_staged_build_rpath,
     patch_subshell_env_reset,
     validate_patched_meson_pkgbuild,
     validate_patched_pkgbuild,
     warn_artifacts_left,
     write_extracted_profile,
 )
-from sysforge.primitives.prompt import is_interactive, prompt_choice
 from sysforge.primitives.source_sync import (
     STATUS_DIVERGED,
     STATUS_FAILED,
@@ -189,8 +172,6 @@ class _ConfKwargs(TypedDict):
 
     kernel_build: bool
     compiler_flags_extra: str | None
-    linker_flags_extra: str | None
-    strip_full_lto: bool
     pkgbuild_has_hardcoded_gcc: bool
     reactive_gcc_fallback: bool
     is_lib32: bool
@@ -620,49 +601,6 @@ def _with_cache_opt_out(env: dict | None, config: dict, pkgmeta: dict | None,
     return {**(env or {}), **_CACHE_OFF_ENV}
 
 
-def _apply_staged_llvm_patches(pkgbuild_path, cmake_llvm_dir: str | None) -> bool:
-    """Steer a staged toolchain pass (1b/3b/3c) at the staged libLLVM prefix.
-
-    -DLLVM_DIR forces find_package(LLVM CONFIG) there — CMAKE_PREFIX_PATH alone
-    (set in the build env) silently loses to /usr, so clang/lld link the live
-    libLLVM instead of the one that ships → Gate-3 _ZNSt*@LLVM_* brick. And the
-    build-tree tools that *run* during the build (linked against that staged
-    libLLVM) need their build RPATH back, which CMAKE_SKIP_RPATH strips
-    (3.3.0-B5). Returns True when the PKGBUILD changed; a no-op when unstaged.
-    """
-    if not cmake_llvm_dir:
-        return False
-    changed = patch_llvm_dir(pkgbuild_path, cmake_llvm_dir)
-    return patch_staged_build_rpath(pkgbuild_path) or changed
-
-
-def _apply_llvm_pgo(pkgbuild_path, llvm_pgo: tuple[str, str] | None) -> bool:
-    """Apply a toolchain pass's LLVM PGO request as cmake options (4.0.0-B12).
-
-    ``llvm_pgo`` is ``(mode, path)`` for :func:`patch_llvm_pgo`. A request that
-    cannot be applied raises instead of building: an uninstrumented Pass 1
-    would surface only as an empty profile passes later. Returns True when the
-    PKGBUILD changed; a no-op when no PGO was requested.
-    """
-    if not llvm_pgo:
-        return False
-    mode, path = llvm_pgo
-    # LLVM's cmake only warns on a missing LLVM_PROFDATA_FILE and builds without
-    # the profile, where -fprofile-use=<missing> was a hard clang error.
-    if mode == "use" and not Path(path).is_file():
-        raise _build_failed_error(RuntimeError(
-            f"LLVM PGO profdata not found: {path}: refusing to build without the profile"))
-    if patch_llvm_pgo(pkgbuild_path, mode, path):
-        return True
-    # False also means "already carries exactly these args" (a resumed build).
-    text = Path(pkgbuild_path).read_text()
-    if all(arg in text for arg in llvm_pgo_args(mode, path).values()):
-        return False
-    raise _build_failed_error(RuntimeError(
-        f"LLVM PGO ({mode}) requested but no cmake configure found "
-        f"in {pkgbuild_path}: refusing to build uninstrumented"))
-
-
 def _maybe_patch_llvm_targets(
     pkgbuild_path, pkgmeta, state_dir_override: Path | None = None
 ) -> bool:
@@ -857,16 +795,11 @@ def _run_build(pkgbuild_path, resolved_profile, config, groups,
                kernel_build_docs: bool = True,
                kconfig_targets: list[str] | None = None,
                compiler_flags_extra: str | None = None,
-               linker_flags_extra: str | None = None,
-               strip_full_lto: bool = False,
                injected_env: dict | None = None,
                strip_flags=None,
                pkgbuild_has_hardcoded_gcc: bool = False,
                state_dir: Path | None = None,
                toolchain_variant: str | None = None,
-               cmake_llvm_dir: str | None = None,
-               llvm_pgo: tuple[str, str] | None = None,
-               llvm_skip: tuple[str, ...] = (),
                optimization_build_mode: str | None = None,
                rename_pkgbase_to: str | None = None,
                host_patches: bool = True):
@@ -900,15 +833,6 @@ def _run_build(pkgbuild_path, resolved_profile, config, groups,
     cmake_injected = host_patches and _maybe_patch_llvm_targets(
         pkgbuild_path, pkgmeta, state_dir_override=state_dir
     )
-
-    cmake_injected = (
-        _apply_staged_llvm_patches(pkgbuild_path, cmake_llvm_dir) or cmake_injected
-    )
-
-    cmake_injected = _apply_llvm_pgo(pkgbuild_path, llvm_pgo) or cmake_injected
-
-    # Docs/tests the toolchain's PGO passes do not need (4.0.0-F3).
-    cmake_injected = patch_llvm_skip(pkgbuild_path, llvm_skip) or cmake_injected
 
     cmake_injected = (
         host_patches and _maybe_patch_llvm_std_exports(pkgbuild_path, pkgmeta)
@@ -1003,8 +927,7 @@ def _run_build(pkgbuild_path, resolved_profile, config, groups,
     # -sysforge optimization-provenance rename. Gated on the Phase-1 predicate
     # is_optimized_build_mode (one home for "does this build earn the suffix?"):
     # only an optimization variant the *build verb* drove (e.g. `--pgo=use`,
-    # build_mode pgo) reaches here with optimization_build_mode set — the
-    # toolchain stage's own PGO/BOLT naming is stage-managed and never threads it.
+    # build_mode pgo) reaches here with optimization_build_mode set.
     # patch_package_suffix injects provides/conflicts/replaces (conflict mode) so
     # the renamed build is a validated drop-in; the rename dict rides back to run()
     # for build_state (renamed names + origin_pkgbase). Applied last so it sees the
@@ -1162,8 +1085,6 @@ def _run_build(pkgbuild_path, resolved_profile, config, groups,
                 _conf_kwargs: _ConfKwargs = {
                     "kernel_build": kernel_build,
                     "compiler_flags_extra": compiler_flags_extra,
-                    "linker_flags_extra": linker_flags_extra,
-                    "strip_full_lto": strip_full_lto,
                     "pkgbuild_has_hardcoded_gcc": pkgbuild_has_hardcoded_gcc,
                     "reactive_gcc_fallback": _reactive_retry_used,
                     "is_lib32": is_lib32,
@@ -1349,16 +1270,12 @@ class BuildOptions:
     init_session: bool = True
     update: bool = True
     profile_override: str | None = None
-    compiler_flags_extra: str | None = None
-    linker_flags_extra: str | None = None
-    strip_full_lto: bool = False
     extra_env: dict | None = None
     state_dir: Path | None = None
     abi_check: bool = False
     strip_flags: frozenset | set | None = None
     force_batch: bool = False
     no_install: bool = False  # strip -i/--install: build the package but do not install it
-    pgo_managed: bool = False
     source: str | None = None  # "aur" | "repo" | "git" | "local" — persisted in build_state
     # e.g. "kernel" — persisted so `sysforge update` skips by default
     owner_stage: str | None = None
@@ -1367,30 +1284,13 @@ class BuildOptions:
     # profile, no host-specific patch, no build_state record. A repair uses it
     # for a package another tool maintains (4.2.0-F6).
     adopt: bool = True
-    # "gcc" | "stock_llvm" | "pgo_llvm" — persisted so `sysforge update` can flag drift
+    # "gcc" | "stock_llvm" | "system" — persisted so `sysforge update` can flag drift
     toolchain_variant: str | None = None
-    # What build_state records as the variant when it is not the build's own:
-    # the toolchain's PGO passes 1 to 3 build as "pgo_llvm" but record
-    # INTERMEDIATE_VARIANT (3.5.0-B39). None records toolchain_variant.
-    record_toolchain_variant: str | None = None
     # Q9: opaque active-toolchain identity — persisted so `sysforge update` flags
     # same-variant rebuilds
     toolchain_fingerprint: str | None = None
-    # force -DLLVM_DIR at a staged libLLVM prefix (toolchain PGO passes 1b/3b/3c)
-    cmake_llvm_dir: str | None = None
-    # (mode, path) for pkgbuild_patcher.patch_llvm_pgo: the toolchain stage's PGO
-    # for the LLVM PKGBUILD, as cmake options rather than CFLAGS (4.0.0-B12).
-    llvm_pgo: tuple[str, str] | None = None
-    # Parts of the llvm build to turn off (pkgbuild_patcher.LLVM_SKIP_KEYS:
-    # "docs", "tests"): the toolchain's intermediate PGO passes skip both,
-    # Pass 4a docs unless [toolchain] build_docs (4.0.0-F3).
-    llvm_skip: tuple[str, ...] = ()
-    # "record" | "use" — mesa instrumentation PGO (`build --pgo`); no-op for non-mesa pkgbases
+    # "record" | "use" — instrumentation PGO (`build --pgo`)
     pgo_mode: str | None = None
-    # False suppresses the durable per-package profile reuse (a prior --pgo=use
-    # store re-applied on plain rebuilds). The toolchain training-corpus pass sets
-    # it: corpus targets compile to generate clang profraw, never -fprofile-use.
-    pgo_reuse: bool = True
     # e.g. "autofdo_kernel" — stage-supplied optimization mode; seeds record_build_mode →
     # -sysforge rename + build_state. --pgo=use sets its own ("pgo") internally.
     optimization_build_mode: str | None = None
@@ -1405,34 +1305,34 @@ def _arm_pgo_staleness(pkgbase: str, interactive: bool) -> bool:
     Interactive builds inherit the TTY, so no output line reaches
     ``makepkg_invoke``'s classifier; say so instead of reporting a zero.
     """
-    from sysforge.primitives import mesa_pgo
+    from sysforge.primitives import package_pgo
     if interactive:
         _build_log.info(f"PGO profile {pkgbase}: staleness not measured (interactive build)")
         return False
-    mesa_pgo.arm_skew_count()
+    package_pgo.arm_skew_count()
     return True
 
 
 def _disarm_pgo_staleness() -> None:
     """Drop any armed count (a failed build's count is meaningless)."""
-    from sysforge.primitives import mesa_pgo
-    mesa_pgo.take_skew_count()
+    from sysforge.primitives import package_pgo
+    package_pgo.take_skew_count()
 
 
 def _report_pgo_staleness(pkgbase: str, profdata: Path) -> None:
     """After a successful PGO-consuming build: grade how much of the profile
     still matched, print the ``ui()`` staleness line and keep the report for the
     update summary. Observability only — never fails the build."""
-    from sysforge.primitives import mesa_pgo
+    from sysforge.primitives import package_pgo
     from sysforge.primitives.config import load_sysforge_toml, resolve_pgo_skew_warn_ratio
     try:
-        seen = mesa_pgo.take_skew_count()
+        seen = package_pgo.take_skew_count()
         if seen is None:
             return
-        report = mesa_pgo.SkewReport(pkgbase, len(seen),
-                                     mesa_pgo.profile_function_total(profdata))
-        mesa_pgo.record_skew_report(report)
-        _build_log.ui(mesa_pgo.staleness_line(
+        report = package_pgo.SkewReport(pkgbase, len(seen),
+                                     package_pgo.profile_function_total(profdata))
+        package_pgo.record_skew_report(report)
+        _build_log.ui(package_pgo.staleness_line(
             report, resolve_pgo_skew_warn_ratio(load_sysforge_toml())))
     except Exception as exc:  # noqa: BLE001 — observability must not fail a build
         _build_log.warn(f"PGO profile {pkgbase}: could not grade the profile: {exc}")
@@ -1481,8 +1381,6 @@ def _record_build_state(pkgbuild_path, pkgmeta, resolved_profile, options,
         _variant, _fingerprint = options.toolchain_variant, options.toolchain_fingerprint
     _variant, _fingerprint = _own_compiler_variant(
         _variant, _fingerprint, resolved_profile, options)
-    if options.record_toolchain_variant is not None:
-        _variant = options.record_toolchain_variant
     try:
         from sysforge.primitives.paths import resolve_state_dir
         from sysforge.primitives.build_state import BUILD_MODE_SOURCE, BuildState
@@ -1634,13 +1532,11 @@ def _reuse_is_untracked(exc: AlreadyBuilt, options: BuildOptions) -> bool:
 
     The record is written when a package is built, so it is gone once the
     package was uninstalled or forgotten, and never existed for a file another
-    tool built. The kernel and toolchain stages decide about their own
-    packages (``pgo_managed`` marks every toolchain pass, ``owner_stage`` only
-    the installing ones), and a package built without adopting it gets no
+    tool built. The kernel and toolchain stages (``owner_stage``) decide
+    about their own packages, and a package built without adopting it gets no
     record anyway.
     """
-    if (not options.adopt or options.owner_stage or options.pgo_managed
-            or not exc.artifacts):
+    if not options.adopt or options.owner_stage or not exc.artifacts:
         return False
     if "-f" in (options.extra_flags or ()):
         return False
@@ -1795,49 +1691,7 @@ def _run_once(pkgbuild_path, options: BuildOptions) -> Path | None:
         # no-oped every kernel patcher: no fragment merge, no kconfig_targets,
         # no nconfig). Profile derivation remains for rule-routed builds.
         kernel_build = (build_mode == "kernel") or options.owner_stage == "kernel"
-
-        # pgo_llvm_toolchain: inject -fprofile-use if saved profdata is compatible,
-        # otherwise prompt to plain-build or skip (default: skip).
-        # Skip this block when pgo_managed=True — the toolchain stage controls PGO
-        # itself (llvm_pgo cmake options for the LLVM PKGBUILD, compiler_flags_extra
-        # for the others, 4.0.0-B12); we must not override or prompt.
-        effective_flags_extra = options.compiler_flags_extra
-        if build_mode == "pgo_llvm_toolchain" and not options.pgo_managed:
-            deprecations.warn_used("profiles.build_mode=pgo_llvm_toolchain")
-            pkgname = pkgbuild_path.parent.name
-            pgo_state, pgo_info = _resolve_pgo_state(pkgbuild_path)
-            if pgo_state == "ready":
-                pgo_flag = f"-fprofile-use={pgo_info}"
-                effective_flags_extra = (
-                    f"{options.compiler_flags_extra} {pgo_flag}".strip()
-                    if options.compiler_flags_extra
-                    else pgo_flag
-                )
-                _build_log.info(f"Reusing profdata for PGO build: {pgo_info}")
-            else:
-                reason = pgo_info
-                if is_interactive():
-                    choice = prompt_choice(
-                        f"{pkgname}: PGO profdata unavailable ({reason})."
-                        " [p]lain build or [s]kip? [S]: ",
-                        choices=("p", "plain", "s"),
-                        default="s",
-                        eof_default="s",
-                        tag="BUILD",
-                        level="WARN",
-                    )
-                else:
-                    choice = "s"
-                    _build_log.warn(
-                        f"Non-interactive: skipping pgo_llvm_toolchain build for "
-                        f"{pkgname} ({reason})",
-                    )
-                if choice not in ("p", "plain"):
-                    raise PGOBuildSkipped(
-                        f"[PGO] Skipped {pkgname!r}: {reason}. "
-                        "Run 'sysforge run toolchain' to regenerate profdata."
-                    )
-                _build_log.warn(f"{pkgname}: Building without PGO: {reason}")
+        effective_flags_extra: str | None = None  # a package's own PGO flags
 
         if options.adopt:
             config = _apply_toolchain_row_choice(options, config, _pkgname_from_meta(pkgmeta))
@@ -1862,8 +1716,8 @@ def _run_once(pkgbuild_path, options: BuildOptions) -> Path | None:
         # After the profile is resolved: whether a stored profile is reused
         # depends on the compiler it names (4.2.0-B1).
         #
-        # Instrumentation PGO (`build --pgo=record|use`, any package) reuses the
-        # same compiler_flags_extra seam as the toolchain PGO above (makepkg_conf
+        # Instrumentation PGO (`build --pgo=record|use`, any package) uses the
+        # compiler_flags_extra seam (makepkg_conf
         # injects it into CFLAGS/CXXFLAGS/LDFLAGS). `record` bakes the store path
         # into an instrumented build so any process that loads it appends
         # .profraw to the store; `use` merges those and consumes the profile,
@@ -1884,8 +1738,8 @@ def _run_once(pkgbuild_path, options: BuildOptions) -> Path | None:
             # package can be profiled. The "not recommended for most packages"
             # warning is emitted once, up front, in BuildVerb.pre_check (it has
             # the config + the allow-list); here we just do the injection.
-            from sysforge.primitives import fs_provision, mesa_pgo
-            _store = mesa_pgo.resolve_store(pkgbase=_pgo_pkgbase)
+            from sysforge.primitives import fs_provision, package_pgo
+            _store = package_pgo.resolve_store(pkgbase=_pgo_pkgbase)
             if options.pgo_mode == "record":
                 try:
                     fs_provision.ensure_writable_dir(_store)
@@ -1895,36 +1749,32 @@ def _run_once(pkgbuild_path, options: BuildOptions) -> Path | None:
                         f"({e}): instrumented {_pgo_pkgbase} may be unable to "
                         "write .profraw there"
                     )
-                _pgo_flag = mesa_pgo.generate_flag(_store)
+                _pgo_flag = package_pgo.generate_flag(_store)
             elif options.pgo_mode == "use":
-                # Raises MesaPgoError (clean pre-build abort) if nothing was
+                # Raises PackagePgoError (clean pre-build abort) if nothing was
                 # collected or llvm-profdata is unavailable.
                 # The installed (instrumented) build produced the .profraw, so
                 # its version is what the profile was collected against — the
                 # sidecar the reuse path grades staleness by (3.2.0-B16).
                 from sysforge.primitives.pacman import get_installed_version
                 _profiled_name = _pgo_names or _pgo_pkgbase
-                _profdata = mesa_pgo.merge_profraw(
+                _profdata = package_pgo.merge_profraw(
                     _store, pkgbase=_pgo_pkgbase,
                     collected_version=(
                         get_installed_version(_profiled_name)
                         if _profiled_name else None
                     ),
                 )
-                _pgo_flag = mesa_pgo.use_flags(_profdata)
+                _pgo_flag = package_pgo.use_flags(_profdata)
                 _staleness_profdata = _profdata
-                record_build_mode = mesa_pgo.BUILD_MODE
+                record_build_mode = package_pgo.BUILD_MODE
             else:
                 raise RuntimeError(f"unknown --pgo mode {options.pgo_mode!r}")
-            effective_flags_extra = (
-                f"{effective_flags_extra} {_pgo_flag}".strip()
-                if effective_flags_extra
-                else _pgo_flag
-            )
+            effective_flags_extra = _pgo_flag
             _build_log.ui(
                 f"PGO ({options.pgo_mode}) {_pgo_pkgbase}: injecting {_pgo_flag!r}"
             )
-        elif _pgo_pkgbase and options.pgo_reuse and options.adopt:
+        elif _pgo_pkgbase and options.adopt:
             # Durability: no explicit --pgo, but a prior `build <pkg> --pgo=use`
             # left a merged profile in the package's store. A source-tracked
             # package is rebuilt every update cycle; reuse the existing profile
@@ -1932,7 +1782,7 @@ def _run_once(pkgbuild_path, options: BuildOptions) -> Path | None:
             # regressing to a stock build. No re-merge — the optimized build isn't
             # instrumented, so no new .profraw accrues. None ⇒ never PGO-built
             # here ⇒ a normal build. Its staleness is graded after the build (3.2.0-F9).
-            from sysforge.primitives import mesa_pgo
+            from sysforge.primitives import package_pgo
             from sysforge.primitives.profile import is_llvm_toolchain
             # A clang .profdata only feeds a clang build (the BuildVerb.pre_check
             # LLVM gate doesn't run on the update/plain-build path, so guard
@@ -1944,25 +1794,21 @@ def _run_once(pkgbuild_path, options: BuildOptions) -> Path | None:
                 or os.environ.get("CC", "")
             )
             _reuse = (
-                mesa_pgo.reuse_profdata(pkgbase=_pgo_pkgbase)
+                package_pgo.reuse_profdata(pkgbase=_pgo_pkgbase)
                 if is_llvm_toolchain(_reuse_cc)
                 else None
             )
             if _reuse is not None:
-                _pgo_flag = mesa_pgo.use_flags(_reuse)
+                _pgo_flag = package_pgo.use_flags(_reuse)
                 _staleness_profdata = _reuse
-                record_build_mode = mesa_pgo.BUILD_MODE
-                effective_flags_extra = (
-                    f"{effective_flags_extra} {_pgo_flag}".strip()
-                    if effective_flags_extra
-                    else _pgo_flag
-                )
+                record_build_mode = package_pgo.BUILD_MODE
+                effective_flags_extra = _pgo_flag
                 _ep = _pgo_globals.get("epoch")
                 _target = (
                     f"{_ep + ':' if _ep and _ep != '0' else ''}"
                     f"{_pgo_globals.get('pkgver', '')}-{_pgo_globals.get('pkgrel', '1')}"
                 )
-                _build_log.ui(mesa_pgo.reuse_notice(_reuse, _pgo_pkgbase, _target))
+                _build_log.ui(package_pgo.reuse_notice(_reuse, _pgo_pkgbase, _target))
 
         if options.force_batch and not resolved_profile.get("batch", False):
             resolved_profile = dict(resolved_profile)
@@ -2002,12 +1848,9 @@ def _run_once(pkgbuild_path, options: BuildOptions) -> Path | None:
         _paused_start = progress_hooks.hooks().paused_seconds()
         # Stage exemption from the build sandbox (3.1.0-F7). The toolchain and
         # kernel stages build *against*, and install *into*, the host they are
-        # upgrading: a staged LLVM built in a container links against that
+        # upgrading: an LLVM built in a container links against that
         # container's libraries, and a kernel built there cannot see the host's
-        # DKMS modules or run its boot audit. The toolchain stage also holds
-        # the exemption across its whole build sequence (4.0.0-B10), because
-        # owner_stage marks only its install-bearing passes; this check covers
-        # the kernel and any other owner_stage-carrying build.
+        # DKMS modules or run its boot audit.
         _stage_owned = kernel_build or options.owner_stage in ("kernel", "toolchain")
         _staleness_armed = bool(
             _staleness_profdata is not None
@@ -2034,17 +1877,12 @@ def _run_once(pkgbuild_path, options: BuildOptions) -> Path | None:
                 kernel_build_docs=options.kernel_build_docs,
                 kconfig_targets=options.kconfig_targets,
                 compiler_flags_extra=effective_flags_extra,
-                linker_flags_extra=options.linker_flags_extra,
-                strip_full_lto=options.strip_full_lto,
                 injected_env=_with_cache_opt_out(
                     options.extra_env, config, pkgmeta, pkgbuild_path),
                 strip_flags=effective_strip_flags,
                 pkgbuild_has_hardcoded_gcc=pkgbuild_has_hardcoded_gcc,
                 state_dir=options.state_dir,
                 toolchain_variant=options.toolchain_variant,
-                cmake_llvm_dir=options.cmake_llvm_dir,
-                llvm_pgo=options.llvm_pgo,
-                llvm_skip=options.llvm_skip,
                 optimization_build_mode=record_build_mode,
                 rename_pkgbase_to=options.rename_pkgbase_to,
                 host_patches=options.adopt,
@@ -2055,60 +1893,6 @@ def _run_once(pkgbuild_path, options: BuildOptions) -> Path | None:
             _report_pgo_staleness(_pgo_pkgbase, _staleness_profdata)
         _paused = progress_hooks.hooks().paused_seconds() - _paused_start
         build_elapsed = max(0, int(_time.time() - _build_start - _paused))
-
-        # Post-build: abort if profraw files are accumulating outside PGO pass 2.
-        # This catches instrumented LLVM binaries leaking onto the system after a
-        # failed or partial toolchain run — the builds silently emit profraw that
-        # can fill the disk.  Fatal because continued builds would keep generating
-        # profraw until storage is exhausted.
-        #
-        # Files predating _build_start are orphans from a prior run the user has
-        # since cleaned up (e.g. reinstalled llvm/llvm-libs); purge them rather
-        # than aborting forever.  Only profraw files touched by THIS build signal
-        # a still-instrumented system.
-        #
-        # Neither applies while a `sysforge run toolchain` PGO build holds its
-        # lock: the store is then that run's live training data, so "fresh" is
-        # not a leak and "orphan" is data its merge monitor has not read yet
-        # (3.3.0-B8). Defer to the run instead of judging its store.
-        if not options.pgo_managed:
-            _tcfg = _try_load_toml(TOOLCHAIN_PATH) if TOOLCHAIN_PATH.exists() else None
-            _pgo_store = resolve_pgo_store(_tcfg)
-            _pgo_lock = resolve_pgo_lock_path(_tcfg)
-            if _pgo_store.is_dir() and _lock_is_held(_pgo_lock):
-                _build_log.info(
-                    f"Skipping the stale-.profraw check: a toolchain PGO build "
-                    f"holds {_pgo_lock}, so {_pgo_store} is its live training data"
-                )
-            elif _pgo_store.is_dir():
-                _all_profraw = list(_pgo_store.glob("**/*.profraw"))
-                # 1s slack absorbs filesystem mtime rounding on second-granularity fs.
-                _freshness_cutoff = _build_start - 1
-                _fresh_profraw = [
-                    f for f in _all_profraw if f.stat().st_mtime >= _freshness_cutoff
-                ]
-                _orphan_profraw = [
-                    f for f in _all_profraw if f.stat().st_mtime < _freshness_cutoff
-                ]
-                if _fresh_profraw:
-                    _total_bytes = sum(p.stat().st_size for p in _fresh_profraw)
-                    _build_log.fatal(
-                        f"{len(_fresh_profraw)} stale .profraw files "
-                        f"({_total_bytes / 1024 / 1024:.1f} MiB) in {_pgo_store}: "
-                        "instrumented LLVM binaries may be installed on this system. "
-                        "Reinstall clean llvm/llvm-libs or run 'sysforge run toolchain' "
-                        "to complete the PGO build."
-                    )
-                if _orphan_profraw:
-                    _orphan_bytes = sum(p.stat().st_size for p in _orphan_profraw)
-                    for _f in _orphan_profraw:
-                        with suppress(OSError):
-                            _f.unlink()
-                    _build_log.info(
-                        f"Purged {len(_orphan_profraw)} orphaned .profraw file(s) "
-                        f"({_orphan_bytes / 1024 / 1024:.1f} MiB) from {_pgo_store} "
-                        "(prior run residue; current build produced none)"
-                    )
 
         # Post-build ABI check (non-fatal) — owned by abi_check.py
         if options.abi_check:

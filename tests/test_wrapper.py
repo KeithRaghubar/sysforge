@@ -11,7 +11,6 @@ import subprocess
 import tomllib
 from contextlib import contextmanager
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 
@@ -203,7 +202,7 @@ def test_record_build_state_threads_measured_duration(tmp_path, monkeypatch):
         source=None,
         owner_stage=None,
         toolchain_variant=None,
-        toolchain_fingerprint=None, record_toolchain_variant=None,
+        toolchain_fingerprint=None,
     )
     pkgmeta = {"globals": {"pkgname": "foo", "pkgbase": "foo",
                            "pkgver": "1", "pkgrel": "1", "epoch": "0"}}
@@ -234,7 +233,7 @@ def test_record_build_state_failure_is_an_error(tmp_path, monkeypatch, capsys):
     pkgbuild.write_text("pkgname=foo\npkgver=1\npkgrel=1\n")
     options = makepkg_wrapper.BuildOptions(
         state_dir=None, source=None, owner_stage=None, toolchain_variant=None,
-        toolchain_fingerprint=None, record_toolchain_variant=None,
+        toolchain_fingerprint=None,
     )
     pkgmeta = {"globals": {"pkgname": "foo", "pkgbase": "foo",
                            "pkgver": "1", "pkgrel": "1", "epoch": "0"}}
@@ -280,7 +279,7 @@ def test_record_build_state_names_the_compiler_actually_used(
     options = makepkg_wrapper.BuildOptions(
         state_dir=None, source=None, owner_stage=owner, cc_override=None,
         toolchain_variant=active, toolchain_fingerprint="fp",
-        record_toolchain_variant=None,
+       
     )
     pkgmeta = {"globals": {"pkgname": "foo", "pkgbase": "foo",
                            "pkgver": "1", "pkgrel": "1", "epoch": "0"}}
@@ -315,7 +314,7 @@ def test_record_build_state_warns_when_no_pkgname_resolves(tmp_path, monkeypatch
     pkgbuild.write_text("pkgbase=linux\n")
     options = makepkg_wrapper.BuildOptions(
         state_dir=None, source=None, owner_stage="kernel",
-        toolchain_variant=None, toolchain_fingerprint=None, record_toolchain_variant=None,
+        toolchain_variant=None, toolchain_fingerprint=None,
     )
     rename = {"origin_pkgbase": "linux", "origin_pkgnames": [],
               "renamed_pkgbase": "linux-sysforge", "renamed_pkgnames": []}
@@ -581,13 +580,11 @@ def _spy_record(monkeypatch):
     return captured
 
 
-def _record(tmp_path, variant="pgo_llvm", fingerprint="fp-host", record_variant=None,
-            source=""):
+def _record(tmp_path, variant="pgo_llvm", fingerprint="fp-host", source=""):
     pkgbuild = tmp_path / "PKGBUILD"
     pkgbuild.write_text("pkgname=foo\npkgver=1\npkgrel=1\n" + source)
     options = makepkg_wrapper.BuildOptions(
-        toolchain_variant=variant, toolchain_fingerprint=fingerprint,
-        record_toolchain_variant=record_variant)
+        toolchain_variant=variant, toolchain_fingerprint=fingerprint)
     pkgmeta = {"globals": {"pkgname": "foo", "pkgbase": "foo",
                            "pkgver": "1", "pkgrel": "1", "epoch": "0"}}
     makepkg_wrapper._record_build_state(pkgbuild, pkgmeta, None, options, rename=None,
@@ -611,15 +608,6 @@ def test_record_site_host_build_records_host_values(tmp_path, monkeypatch):
     _record(tmp_path)
     assert cap["sandboxed"] is False
     assert (cap["toolchain_variant"], cap["toolchain_fingerprint"]) == ("pgo_llvm", "fp-host")
-
-
-def test_record_site_records_the_override_variant(tmp_path, monkeypatch):
-    """3.5.0-B39: record_toolchain_variant replaces only what is recorded."""
-    from sysforge.primitives import build_sandbox
-    build_sandbox.clear_provenance()
-    cap = _spy_record(monkeypatch)
-    _record(tmp_path, record_variant="pgo_llvm_intermediate")
-    assert cap["toolchain_variant"] == "pgo_llvm_intermediate"
 
 
 @pytest.mark.parametrize("cc,variant", [("clang", "stock_llvm"), ("gcc", "gcc")])
@@ -674,64 +662,64 @@ def test_record_site_clears_provenance_on_the_no_pkgname_path(tmp_path, monkeypa
 
 def test_arm_pgo_staleness_arms_non_interactive():
     from sysforge.build import makepkg_wrapper as w
-    from sysforge.primitives import mesa_pgo
-    mesa_pgo.reset_skew_session()
+    from sysforge.primitives import package_pgo
+    package_pgo.reset_skew_session()
     assert w._arm_pgo_staleness("mesa", interactive=False) is True
-    assert mesa_pgo.take_skew_count() == set()
+    assert package_pgo.take_skew_count() == set()
 
 
 def test_arm_pgo_staleness_interactive_does_not_arm(capsys):
     from sysforge import log
     from sysforge.build import makepkg_wrapper as w
-    from sysforge.primitives import mesa_pgo
-    mesa_pgo.reset_skew_session()
+    from sysforge.primitives import package_pgo
+    package_pgo.reset_skew_session()
     saved = log.get_verbosity()
     try:
         log.set_verbosity(2)
         assert w._arm_pgo_staleness("mesa", interactive=True) is False
     finally:
         log.set_verbosity(saved)
-    assert mesa_pgo.take_skew_count() is None
+    assert package_pgo.take_skew_count() is None
     assert "staleness not measured (interactive build)" in capsys.readouterr().err
 
 
 def test_report_pgo_staleness_prints_and_records(monkeypatch, tmp_path, capsys):
     from sysforge.build import makepkg_wrapper as w
-    from sysforge.primitives import mesa_pgo
-    mesa_pgo.reset_skew_session()
-    monkeypatch.setattr(mesa_pgo, "profile_function_total", lambda p, **kw: 4)
+    from sysforge.primitives import package_pgo
+    package_pgo.reset_skew_session()
+    monkeypatch.setattr(package_pgo, "profile_function_total", lambda p, **kw: 4)
     monkeypatch.setattr("sysforge.primitives.config.load_sysforge_toml", lambda: {})
-    mesa_pgo.arm_skew_count()
-    mesa_pgo.observe_line("warning: a.c: function control flow change detected "
+    package_pgo.arm_skew_count()
+    package_pgo.observe_line("warning: a.c: function control flow change detected "
                           "(hash mismatch) f Hash = 1 up to 0 count discarded")
-    mesa_pgo.observe_line("warning: a.c: function control flow change detected "
+    package_pgo.observe_line("warning: a.c: function control flow change detected "
                           "(hash mismatch) g Hash = 1 up to 0 count discarded")
     w._report_pgo_staleness("mesa", tmp_path / "mesa.profdata")
     out = capsys.readouterr()
     assert ("PGO profile mesa: 2 of 4 profiled functions no longer match the source (50.0%)"
             in out.err + out.out)
     assert "--pgo=record" in out.err + out.out
-    assert [(r.mismatched, r.total) for r in mesa_pgo.take_skew_reports()] == [(2, 4)]
+    assert [(r.mismatched, r.total) for r in package_pgo.take_skew_reports()] == [(2, 4)]
 
 
 def test_report_pgo_staleness_noop_when_unarmed(capsys, tmp_path):
     from sysforge.build import makepkg_wrapper as w
-    from sysforge.primitives import mesa_pgo
-    mesa_pgo.reset_skew_session()
+    from sysforge.primitives import package_pgo
+    package_pgo.reset_skew_session()
     w._report_pgo_staleness("mesa", tmp_path / "mesa.profdata")
-    assert mesa_pgo.take_skew_reports() == []
+    assert package_pgo.take_skew_reports() == []
 
 
 def test_failed_build_disarms_counter():
     """A PGO build that fails leaves nothing armed for the next build."""
     from sysforge.build import makepkg_wrapper as w
-    from sysforge.primitives import mesa_pgo
-    mesa_pgo.reset_skew_session()
+    from sysforge.primitives import package_pgo
+    package_pgo.reset_skew_session()
     w._arm_pgo_staleness("mesa", interactive=False)
     w._disarm_pgo_staleness()  # what the wrapper's finally runs
-    mesa_pgo.observe_line("warning: a.c: function control flow change detected "
+    package_pgo.observe_line("warning: a.c: function control flow change detected "
                           "(hash mismatch) f Hash = 1")
-    assert mesa_pgo.take_skew_count() is None
+    assert package_pgo.take_skew_count() is None
 
 
 # ---------------------------------------------------------------------------
@@ -745,14 +733,14 @@ _MISMATCH_LINE = ("warning: a.c: function control flow change detected (hash mis
 def _run_reuse_build(tmp_path, monkeypatch, cc, *, profile_cc=None):
     from sysforge.build import makepkg_wrapper as mw
     from sysforge.build.makepkg_wrapper import BuildOptions
-    from sysforge.primitives import mesa_pgo
-    mesa_pgo.reset_skew_session()
+    from sysforge.primitives import package_pgo
+    package_pgo.reset_skew_session()
     profdata = tmp_path / "mesa.profdata"
     profdata.write_text("x")
-    monkeypatch.setattr(mesa_pgo, "reuse_profdata", lambda **kw: profdata)
-    monkeypatch.setattr(mesa_pgo, "profile_function_total", lambda p, **kw: 10)
+    monkeypatch.setattr(package_pgo, "reuse_profdata", lambda **kw: profdata)
+    monkeypatch.setattr(package_pgo, "profile_function_total", lambda p, **kw: 10)
     monkeypatch.setattr("sysforge.primitives.config.load_sysforge_toml", lambda: {})
-    monkeypatch.setattr(mw, "_run_build", lambda *a, **k: mesa_pgo.observe_line(_MISMATCH_LINE))
+    monkeypatch.setattr(mw, "_run_build", lambda *a, **k: package_pgo.observe_line(_MISMATCH_LINE))
     monkeypatch.setattr(mw, "_record_build_state", lambda *a, **k: None)
     pkgbuild = tmp_path / "PKGBUILD"
     pkgbuild.write_text("pkgname=mesa\npkgver=1\npkgrel=1\n")
@@ -761,7 +749,7 @@ def _run_reuse_build(tmp_path, monkeypatch, cc, *, profile_cc=None):
         monkeypatch.setattr(mw, "resolve_profile",
                             lambda *a, **k: {**real(*a, **k), "CC": profile_cc})
     mw.run(pkgbuild, options=BuildOptions(update=False, pkg_log=False, cc_override=cc))
-    return mesa_pgo.take_skew_reports()
+    return package_pgo.take_skew_reports()
 
 
 def test_reuse_build_grades_profile_staleness_on_llvm(tmp_path, monkeypatch, capsys):
@@ -773,9 +761,9 @@ def test_reuse_build_grades_profile_staleness_on_llvm(tmp_path, monkeypatch, cap
 
 
 def test_reuse_build_never_arms_counter_on_gcc(tmp_path, monkeypatch):
-    from sysforge.primitives import mesa_pgo
+    from sysforge.primitives import package_pgo
     assert _run_reuse_build(tmp_path, monkeypatch, "gcc") == []
-    assert mesa_pgo.take_skew_count() is None
+    assert package_pgo.take_skew_count() is None
 
 
 @pytest.mark.parametrize("env_cc", [None, "gcc"])
@@ -815,7 +803,7 @@ def _record_capture(tmp_path, monkeypatch, pkgbuild_text):
     options = makepkg_wrapper.BuildOptions(
         state_dir=None, source=None, owner_stage=None, cc_override=None,
         toolchain_variant=None, toolchain_fingerprint=None,
-        record_toolchain_variant=None,
+       
     )
     makepkg_wrapper._record_build_state(
         pkgbuild, parse_pkgbuild(pkgbuild), None, options,
@@ -838,179 +826,3 @@ def test_record_build_state_marks_compiling_build(tmp_path, monkeypatch):
         "build() {\n\tmake\n}\n"
         "package() {\n\tmake DESTDIR=\"$pkgdir\" install\n}\n"))
     assert captured["compiles"] is True
-
-
-# ---------------------------------------------------------------------------
-# BuildOptions.llvm_pgo → patch_llvm_pgo (4.0.0-B12): PGO for the LLVM PKGBUILD
-# through LLVM's cmake options, and a refusal when it cannot be applied.
-# ---------------------------------------------------------------------------
-
-_LLVM_CMAKE_PKGBUILD = (
-    "pkgname=llvm\npkgver=1\npkgrel=1\narch=(x86_64)\n"
-    "build() {\n  cmake -S llvm -B build -G Ninja\n  ninja -C build\n}\n"
-    "package() { :; }\n"
-)
-_NO_CMAKE_PKGBUILD = (
-    "pkgname=llvm\npkgver=1\npkgrel=1\narch=(x86_64)\n"
-    "build() {\n  make\n}\npackage() { :; }\n"
-)
-
-
-def _drive_run_build(tmp_path, text, **kw):
-    """Run makepkg_wrapper._run_build up to makepkg, which is stubbed to raise
-    AlreadyBuilt. Returns (PKGBUILD path, whether makepkg was reached)."""
-    from contextlib import contextmanager, suppress
-
-    from sysforge.build import makepkg_wrapper as mw
-    from sysforge.primitives.makepkg_invoke import AlreadyBuilt
-
-    pb = tmp_path / "PKGBUILD"
-    pb.write_text(text)
-    reached = []
-
-    @contextmanager
-    def fake_emit(*a, **k):
-        yield "/tmp/fake_makepkg.conf"
-
-    def stop(*a, **k):
-        reached.append(True)
-        raise AlreadyBuilt(pb)
-
-    with (
-        patch.object(mw, "patch_pkgbuild_groups", return_value=pb),
-        patch.object(mw, "_maybe_patch_llvm_targets", return_value=False),
-        patch.object(mw, "_apply_staged_llvm_patches", return_value=False),
-        patch.object(mw, "_maybe_patch_mesa_drivers", return_value=None),
-        patch.object(mw, "_maybe_patch_llvm_std_exports", return_value=False),
-        patch.object(mw, "validate_patched_pkgbuild"),
-        patch.object(mw, "emit_makepkg_conf", side_effect=fake_emit),
-        patch.object(mw, "resolve_env_vars", return_value={}),
-        patch.object(mw, "_invoke_with_retry", side_effect=stop),
-    ):
-        meta = {"globals": {"pkgname": ["llvm"]}}
-        with suppress(AlreadyBuilt):
-            mw._run_build(pb, {"batch": True}, {}, [], extracted_profile=None,
-                          pkgmeta=meta, **kw)
-    return pb, bool(reached)
-
-
-def test_run_build_llvm_pgo_patches_pkgbuild(tmp_path):
-    pb, reached = _drive_run_build(tmp_path, _LLVM_CMAKE_PKGBUILD,
-                                   llvm_pgo=("generate", "/store"))
-    assert "-DLLVM_BUILD_INSTRUMENTED=IR" in pb.read_text()
-    assert reached
-
-
-def test_run_build_llvm_pgo_without_cmake_refuses(tmp_path):
-    """A PGO request that cannot be applied must not build uninstrumented: an
-    empty profile would surface only passes later."""
-    with pytest.raises(RuntimeError, match="LLVM PGO"):
-        _drive_run_build(tmp_path, _NO_CMAKE_PKGBUILD, llvm_pgo=("generate", "/store"))
-
-
-def test_run_build_without_llvm_pgo_leaves_pkgbuild_alone(tmp_path):
-    pb, reached = _drive_run_build(tmp_path, _LLVM_CMAKE_PKGBUILD)
-    assert "LLVM_BUILD_INSTRUMENTED" not in pb.read_text()
-    assert reached
-
-
-def test_build_options_llvm_pgo_defaults_to_none():
-    from sysforge.build.makepkg_wrapper import BuildOptions
-    assert BuildOptions().llvm_pgo is None
-
-
-def test_run_build_llvm_pgo_use_with_missing_profdata_refuses(tmp_path):
-    """LLVM's cmake only warns when LLVM_PROFDATA_FILE is missing, where the old
-    -fprofile-use=<missing> was a hard clang error: without this check Pass 4a
-    would ship an unoptimized clang recorded as pgo_llvm."""
-    missing = tmp_path / "gone" / "clang.profdata"
-    with pytest.raises(RuntimeError, match="profdata"):
-        _drive_run_build(tmp_path, _LLVM_CMAKE_PKGBUILD, llvm_pgo=("use", str(missing)))
-
-
-def test_run_build_llvm_pgo_use_with_profdata_builds(tmp_path):
-    profdata = tmp_path / "clang.profdata"
-    profdata.write_bytes(b"x")
-    pb, reached = _drive_run_build(tmp_path, _LLVM_CMAKE_PKGBUILD,
-                                   llvm_pgo=("use", str(profdata)))
-    assert f'-DLLVM_PROFDATA_FILE="{profdata}"' in pb.read_text()
-    assert reached
-
-
-# ---------------------------------------------------------------------------
-# BuildOptions.llvm_skip → patch_llvm_skip (4.0.0-F3): the toolchain's PGO
-# passes turn off the llvm build's docs and unittests by rewriting the
-# PKGBUILD's own defines; absent keys are LLVM's default (off) already.
-# ---------------------------------------------------------------------------
-
-_LLVM_ARRAY_PKGBUILD = (
-    "pkgname=llvm\npkgver=1\npkgrel=1\narch=(x86_64)\n"
-    "build() {\n"
-    "  local cmake_args=(\n"
-    "    -G Ninja\n"
-    "    -DLLVM_BUILD_TESTS=ON\n"
-    "    -DLLVM_BUILD_DOCS=ON\n"
-    "    -DLLVM_ENABLE_SPHINX=ON\n"
-    "    -DSPHINX_OUTPUT_MAN=ON\n"
-    "    -DLLVM_INCLUDE_TESTS=ON\n"
-    "    -DLLVM_INSTALL_GTEST=ON\n"
-    "  )\n"
-    '  cmake -S llvm -B build "${cmake_args[@]}"\n'
-    "  ninja -C build\n}\n"
-    "package() { :; }\n"
-)
-
-
-def test_patch_llvm_skip_turns_docs_and_tests_off(tmp_path):
-    from sysforge.primitives.pkgbuild_patcher import patch_llvm_skip
-    p = tmp_path / "PKGBUILD"
-    p.write_text(_LLVM_ARRAY_PKGBUILD)
-    assert patch_llvm_skip(p, ("docs", "tests")) is True
-    text = p.read_text()
-    for key in ("LLVM_BUILD_TESTS", "LLVM_BUILD_DOCS", "LLVM_ENABLE_SPHINX"):
-        assert f"-D{key}=OFF" in text and f"-D{key}=ON" not in text
-    # LLVM_INSTALL_GTEST needs LLVM_INCLUDE_TESTS, which stays on.
-    assert "-DLLVM_INCLUDE_TESTS=ON" in text
-    assert "-DLLVM_INSTALL_GTEST=ON" in text
-    # Idempotent.
-    assert patch_llvm_skip(p, ("docs", "tests")) is False
-
-
-def test_patch_llvm_skip_docs_only_keeps_tests(tmp_path):
-    from sysforge.primitives.pkgbuild_patcher import patch_llvm_skip
-    p = tmp_path / "PKGBUILD"
-    p.write_text(_LLVM_ARRAY_PKGBUILD)
-    assert patch_llvm_skip(p, ("docs",)) is True
-    text = p.read_text()
-    assert "-DLLVM_BUILD_DOCS=OFF" in text and "-DLLVM_ENABLE_SPHINX=OFF" in text
-    assert "-DLLVM_BUILD_TESTS=ON" in text
-
-
-def test_patch_llvm_skip_leaves_a_pkgbuild_without_the_keys_alone(tmp_path):
-    """LLVM defaults all three to OFF, so nothing is appended: a separate cmake
-    pkgbase or a meson corpus target is never touched."""
-    from sysforge.primitives.pkgbuild_patcher import patch_llvm_skip
-    p = tmp_path / "PKGBUILD"
-    p.write_text(_LLVM_CMAKE_PKGBUILD)
-    assert patch_llvm_skip(p, ("docs", "tests")) is False
-    assert p.read_text() == _LLVM_CMAKE_PKGBUILD
-
-
-def test_patch_llvm_skip_rejects_an_unknown_part(tmp_path):
-    from sysforge.primitives.pkgbuild_patcher import patch_llvm_skip
-    p = tmp_path / "PKGBUILD"
-    p.write_text(_LLVM_ARRAY_PKGBUILD)
-    with pytest.raises(ValueError, match="benchmarks"):
-        patch_llvm_skip(p, ("benchmarks",))
-
-
-def test_run_build_llvm_skip_patches_pkgbuild(tmp_path):
-    pb, reached = _drive_run_build(tmp_path, _LLVM_ARRAY_PKGBUILD,
-                                   llvm_skip=("docs", "tests"))
-    assert "-DLLVM_BUILD_DOCS=OFF" in pb.read_text()
-    assert reached
-
-
-def test_build_options_llvm_skip_defaults_to_nothing():
-    from sysforge.build.makepkg_wrapper import BuildOptions
-    assert BuildOptions().llvm_skip == ()

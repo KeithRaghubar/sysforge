@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 
 """
-update_split.py — split-pkgbase membership for ``sysforge update`` (3.2.0-B31).
+update/split.py — split-pkgbase membership for ``sysforge update`` (3.2.0-B31).
 
 ``update`` tracks installed *pkgnames* but builds and reports by *pkgbase*.
 When one member of a split ``-git`` pkgbase is replaced by its stock repo
@@ -18,7 +18,7 @@ result with the members actually driving it (``via``), any member displaced
 by an installed stock repo package (``replaced_members``), and the stock
 package that would finish the switch for each remaining member
 (``stock_for_remaining``). Pure detection — it never changes what gets built
-or installed; ``update_summary`` renders it.
+or installed; ``update.summary`` renders it.
 """
 
 from collections.abc import Callable
@@ -29,7 +29,7 @@ from sysforge import log
 from sysforge.primitives.build_state import is_source_build_mode
 from sysforge.primitives.pkgbuild_meta import member_relations, parse_pkgbuild
 from sysforge.primitives.source_sync import _VCS_SUFFIXES
-from sysforge.update_result import _UpdateResult
+from sysforge.update.result import _UpdateResult
 
 _log = log.get_logger("UPDATE")
 

@@ -10,10 +10,6 @@ the scope rules (which installed packages are in play), the stage-ownership
 skip, source/repo-class resolution, and pkgbase backfill — but it takes the
 already-loaded ``BuildState`` / config / overrides as arguments, so it stays
 free of config I/O and of the orchestrator's other phases.
-
-``update.py`` re-exports ``_assemble_package_set`` so existing
-``from sysforge.update import _assemble_package_set`` call sites and direct
-tests are unchanged.
 """
 
 from pathlib import Path
@@ -72,7 +68,7 @@ def _assemble_package_set(
     ``owner_stage`` key) for packages skipped from ``packages`` because a
     pipeline stage owns them; they're partitioned out after entries are
     built for every target name, not subtracted from scope up front, so the
-    advisory check in ``update.py`` can still version-check them.
+    advisory check in ``update/command.py`` can still version-check them.
 
     ``opted_out`` (``opt_out.OptOutList.load()``, 3.4.0-F4) is subtracted from
     the target set after every adoption source has been applied: a reverted or

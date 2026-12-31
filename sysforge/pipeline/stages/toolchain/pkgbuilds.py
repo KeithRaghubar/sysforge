@@ -35,7 +35,6 @@ from sysforge.primitives import prompt
 from sysforge.primitives import render
 from sysforge.primitives import version
 from sysforge.primitives import config as prim_config
-from sysforge.pipeline.stages.toolchain import constants
 from sysforge import log
 
 _log = log.get_logger("TOOLCHAIN")
@@ -55,7 +54,7 @@ def sync_pkgbuild_dirs(
     """
     Sync each unique resolved PKGBUILD directory through ``SourceSyncScheduler``.
 
-    Mirrors the pattern in ``sysforge.update._sync_sources``: a single batched
+    Mirrors the pattern in ``sysforge.update.sync._sync_sources``: a single batched
     AUR RPC short-circuit followed by sequential per-pkgbase requests. Each
     pkgbase is classified as ``source="repo"`` (in any pacman sync DB) or
     ``source="aur"`` via a single batched ``pacman -Si`` (``repo_packages``)
@@ -75,7 +74,7 @@ def sync_pkgbuild_dirs(
     their local edits.
     """
     from sysforge.primitives.aur import repo_packages
-    from sysforge.update_sync import _resolve_fetch_timeout
+    from sysforge.update.sync import _resolve_fetch_timeout
 
     git_cfg = (prim_config.load_sysforge_toml().get("git", {}) or {})
     aur_cfg = (prim_config.load_sysforge_toml().get("aur", {}) or {})
@@ -121,7 +120,7 @@ def sync_pkgbuild_dirs(
     ]
 
     # Repo packages have no AUR-RPC entry; priming the RPC with their
-    # names just wastes a request. Mirrors update.py:_sync_sources.
+    # names just wastes a request. Mirrors update/command.py:_sync_sources.
     aur_bases = [r.pkgbase for r in reqs if r.source != "repo"]
     if aur_bases:
         scheduler._ensure_rpc(aur_bases)
@@ -152,37 +151,6 @@ def sync_pkgbuild_dirs(
 # ---------------------------------------------------------------------------
 
 
-def partition_by_pkgbuild(
-    pgo_map: dict[str, Path],
-    non_pgo_map: dict[str, Path],
-    lib32_map: dict[str, Path],
-) -> tuple[dict[str, Path], dict[str, Path], dict[str, Path]]:
-    """Move every name a pgo PKGBUILD builds into the pgo set (3.5.0-F2).
-
-    The passes are planned per *name*, but they build per *PKGBUILD*. The repos
-    build clang, lld, polly, compiler-rt and openmp from the ``llvm`` PKGBUILD,
-    and the defaults list them as pgo, but a config written for the old layout
-    may still list them as non_pgo. Left there they would send the whole llvm tree through
-    Pass 2 and Pass 4b again. Moved into ``pgo``, Pass 1 instruments the whole
-    tree (clang included, which gives stage1 its own clang), Pass 4a optimizes
-    it once, and Pass 2/4b keep only the genuinely separate pkgbases
-    (``spirv-llvm-translator``). With the old per-package PKGBUILDs nothing
-    shares a file and nothing moves, so the split layout needs no detection.
-    """
-    pgo_files = set(pgo_map.values())
-    pgo = dict(pgo_map)
-    rest: list[dict[str, Path]] = []
-    for group in (non_pgo_map, lib32_map):
-        kept: dict[str, Path] = {}
-        for name, path in group.items():
-            if path in pgo_files:
-                pgo[name] = path
-            else:
-                kept[name] = path
-        rest.append(kept)
-    return pgo, rest[0], rest[1]
-
-
 def install_names(pkgbuild_map: dict[str, Path]) -> set[str]:
     """The packages a toolchain build installs: the configured names plus every
     *installed* member of the PKGBUILDs it builds (3.5.0-F2).
@@ -192,7 +160,7 @@ def install_names(pkgbuild_map: dict[str, Path]) -> set[str]:
     installing only the configured names would leave members such as lldb on
     the old version against a new libLLVM. Members a selected package depends
     on are added after the build, from the built packages' ``.PKGINFO``
-    (``profdata.select_install_members``).
+    (``install.select_install_members``).
     """
     names = set(pkgbuild_map)
     installed = pacman.get_all_installed_packages()
@@ -379,9 +347,6 @@ def run_llvm_preflight(names: list[str], config: dict, options) -> None:
     is enabled (the default for the toolchain stage) and the report has
     blockers, the stage is aborted unless ``options.allow_dirty_llvm`` is
     set or the user accepts the prompt interactively.
-
-    A PGO profdata version mismatch is never suppressible — building
-    against a stale profdata silently corrupts the output.
     """
     report = collect_llvm_state(names, config, probe_fetch=True)
     if not report.states:
@@ -392,7 +357,7 @@ def run_llvm_preflight(names: list[str], config: dict, options) -> None:
         _log.ui(rendered)
 
     allow_dirty = bool(getattr(options, "allow_dirty_llvm", False))
-    if not _llvm_strict_enabled() and not report.has_pgo_profdata_mismatch:
+    if not _llvm_strict_enabled():
         return
 
     blockers = evaluate_strict(report, allow_dirty=allow_dirty)
@@ -405,8 +370,7 @@ def run_llvm_preflight(names: list[str], config: dict, options) -> None:
             "[TOOLCHAIN] LLVM safety pre-flight refused; strict mode "
             "blocked the run on the following:\n"
             f"{blocker_lines}\n"
-            "Re-run with --allow-dirty-llvm to bypass dirty/diverged "
-            "blockers (PGO profdata mismatches cannot be bypassed)."
+            "Re-run with --allow-dirty-llvm to build anyway."
         )
 
     _log.warn("LLVM safety pre-flight has blockers:")
@@ -426,13 +390,10 @@ def run_llvm_preflight(names: list[str], config: dict, options) -> None:
         )
 
 
-def show_resolution_table(
-    pkgbuild_map: dict[str, Path], role_map: dict[str, str] | None = None
-) -> None:
+def show_resolution_table(pkgbuild_map: dict[str, Path]) -> None:
     _log.ui("─── PKGBUILD resolution ─────────────────────────────")
     for name, path in pkgbuild_map.items():
-        role = f"  [{role_map[name]}]" if role_map and name in role_map else ""
-        _log.ui(f"  {name:<36}  {path}{role}")
+        _log.ui(f"  {name:<36}  {path}")
     _log.ui("─────────────────────────────────────────────────────")
 
 
@@ -469,72 +430,17 @@ def show_version_changes(pkgbuild_map: dict[str, Path]) -> None:
     _log.ui("─────────────────────────────────────────────────────")
 
 
-def check_last_pgo_build(
-    pgo_map: dict, entry: dict | None, *, flag: str, tag: str,
-) -> tuple[Path, str, str]:
-    """Refuse a no-build mode unless the last llvm build is this PKGBUILD's PGO build.
-
-    Shared by ``--bolt-only`` (3.5.0-F7) and ``--install-only`` (3.5.0-F8), which
-    both act on what the last run left instead of building. ``entry`` is llvm's
-    ``build_state`` record; it must say llvm was last built as ``pgo_llvm`` at
-    the PKGBUILD's own version, so what is left is not from another version or
-    a stock build, nor from PGO passes 1 to 3, which record
-    ``constants.INTERMEDIATE_VARIANT`` (3.5.0-B39). Returns
-    ``(pkgbuild, pkgbase, "<pkgver>-<pkgrel>")``; raises
-    ``RuntimeError`` naming *flag* and the first mismatch.
-    """
-    from sysforge.build import makepkg_wrapper
-
-    pkgbuild = pgo_map.get("clang")
-    if pkgbuild is None:
-        raise RuntimeError(
-            f"[{tag}] {flag} needs clang from the PGO PKGBUILD (upstream's "
-            "single llvm package)")
-    pkgbuild = Path(pkgbuild)
-    globals_ = pkgbuild_meta.parse_pkgbuild(pkgbuild).get("globals", {})
-    pkgbase = str(globals_.get("pkgbase") or pkgbuild.parent.name)
-    if entry is None:
-        raise RuntimeError(
-            f"[{tag}] {flag}: no record of a {pkgbase} build; run "
-            "`sysforge run toolchain` first")
-    if entry.get("toolchain_variant") == constants.INTERMEDIATE_VARIANT:
-        raise RuntimeError(
-            f"[{tag}] {flag}: the last {pkgbase} build stopped before the final "
-            "PGO pass, so what it left is instrumented or a bootstrap, not the "
-            "optimized toolchain; run `sysforge run toolchain` to finish it")
-    if entry.get("toolchain_variant") != "pgo_llvm":
-        raise RuntimeError(
-            f"[{tag}] {flag}: {pkgbase} was last built as "
-            f"{entry.get('toolchain_variant') or 'unknown'}, not pgo_llvm; run "
-            "`sysforge run toolchain` with [pgo] enabled first")
-    want = makepkg_wrapper._pkgbuild_version(globals_)
-    want_label = f"{want[1]}-{want[2]}" if want else "unversioned"
-    have = (str(entry.get("epoch") or "0"), str(entry.get("pkgver", "")),
-            str(entry.get("pkgrel", "")))
-    if want != have:
-        raise RuntimeError(
-            f"[{tag}] {flag}: the last {pkgbase} build is {have[1]}-{have[2]} but "
-            f"the PKGBUILD is {want_label}; run `sysforge run toolchain` to build it")
-    return pkgbuild, pkgbase, want_label
-
-
-def confirm_or_abort(state_dir, *, mode: str | None = None, standalone: bool = False) -> None:
+def confirm_or_abort(state_dir, *, standalone: bool = False) -> None:
     """Prompt user to confirm. On abort, print resume command and raise.
 
     EOF (non-interactive) defaults to "y" so unattended runs proceed without
     prompting — matches the long-standing behaviour of this stage.
-    ``mode`` is the no-build flag in effect (``gates.no_build_mode``): each
-    asks about what it does, which builds nothing but still installs
-    (3.5.0-F7, 3.5.0-F8). ``standalone`` (``run toolchain`` on its own) drops
-    the ``run pipeline --resume`` hint, which would start the bootstrap; the
-    stage did nothing yet, so there is nothing to resume (3.5.0-B33).
+    ``standalone`` (``run toolchain`` on its own) drops the ``run pipeline
+    --resume`` hint, which would start the bootstrap; the stage did nothing
+    yet, so there is nothing to resume (3.5.0-B33).
     """
-    question = {
-        "--bolt-only": "Proceed with BOLT of the last llvm build tree and install? [y/N]: ",
-        "--install-only": "Proceed with installing the last built toolchain? [y/N]: ",
-    }.get(mode or "", "Proceed with toolchain build? [y/N]: ")
     choice = prompt.prompt_choice(
-        question,
+        "Proceed with toolchain build? [y/N]: ",
         choices=("y", "yes", "n"),
         default="n",
         eof_default="y",

@@ -59,10 +59,7 @@ class RunOptions:
     # kernel: build -headers subpackage; None → kernel.toml (default on)
     build_headers: bool | None = None
     # kernel: build -docs subpackage; None → kernel.toml (default off).
-    # toolchain: --[no-]docs; None → toolchain.toml build_docs (4.0.1-F2)
     build_docs: bool | None = None
-    # toolchain: --[no-]bolt; None → toolchain.toml [bolt] enabled (4.0.1-F2)
-    bolt: bool | None = None
     # toolchain: --[no-]bench; None → toolchain.toml [bench] after_build (4.0.1-F2)
     bench_after_build: bool | None = None
     # kernel: --[no-]keep-hotplug-drivers; None → kernel.toml (3.5.0-B129)
@@ -72,16 +69,7 @@ class RunOptions:
     kernel_propeller: bool = False     # kernel: layer Propeller on the --autofdo cycle
     # Extra makepkg flags (appended after profile makepkg_flags)
     makepkg_flags: list[str] = field(default_factory=list)
-    # PGO profdata
-    rebuild_profdata: bool = False   # force full 4-pass PGO even if compatible profdata exists
-    yes: bool = False                # answer yes to PGO prompts (required for non-TTY PGO)
-    # toolchain: reuse unchanged Pass-4 builds. None defers to toolchain.toml
-    # reuse_unchanged; True/False is --reuse-built/--no-reuse-built (4.0.1-B6)
-    reuse_built: bool | None = None
-    # toolchain: BOLT the last Pass-4a tree and install, building nothing (3.5.0-F7)
-    bolt_only: bool = False
-    # toolchain: install the last run's built packages, building nothing (3.5.0-F8)
-    install_only: bool = False
+    yes: bool = False                # answer yes to the toolchain's build confirmation
     # LLVM safety pre-flight
     allow_dirty_llvm: bool = False   # bypass refuse-on-dirty/diverged for the toolchain stage
     # Toolchain Gate-1 overrides (mirror kernel's allow_no_fallback/allow_boot_audit_failure)

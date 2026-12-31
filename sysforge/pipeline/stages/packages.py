@@ -9,7 +9,7 @@ This is the bootstrap leg of the packages.toml dual role (see
 DESIGN.md §Package Manifest): on a fresh system with only the pacstrap base
 installed, every manifest entry is treated as an install target. At
 steady-state (`sysforge update`, `sysforge build`), the same file behaves as
-build-rule overrides — that path lives in update.py and does not iterate
+build-rule overrides — that path lives in update/command.py and does not iterate
 the manifest.
 
 Walks packages.toml and builds/installs each entry:

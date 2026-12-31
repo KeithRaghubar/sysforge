@@ -42,7 +42,8 @@ def test_every_documented_top_level_key_is_known(name):
 
 def test_retired_replacements_are_current_names():
     for r in cs.RETIRED_KEYS:
-        assert r.replacement and r.replacement in (SHIPPED / r.file).read_text()
+        if r.replacement:       # None: retired with nothing in its place
+            assert r.replacement in (SHIPPED / r.file).read_text()
     for v in cs.RETIRED_VALUES:
         assert v.new in (SHIPPED / v.file).read_text()
 
@@ -76,7 +77,7 @@ def test_unknown_keys_in_fixed_sections_but_not_in_open_ones():
 
 
 def test_a_commented_example_counts_as_known():
-    assert _kinds("toolchain.toml", "reuse_unchanged = true\n") == []
+    assert _kinds("kernel.toml", "review_config = true\n") == []
 
 
 def test_unparsable_file_is_one_parse_error():
@@ -175,6 +176,34 @@ def test_check_exits_1_on_findings_and_0_when_clean(tmp_path):
     assert config_cmd.cmd_config_check(_args("check", "--config-dir", str(d))) == 1
 
 
+def test_clean_renames_mirror_age_without_showing_a_password(tmp_path, capsys):
+    """4.2.0-F17: bootstrap.toml is an install answer file that can hold
+    passwords, right above [mirror]; its unknown keys are left alone."""
+    f = tmp_path / "bootstrap.toml"
+    f.write_text('[system]\nroot_password = "hunter2"\nodd = 1\n[mirror]\nage = 6\n')
+    f.chmod(0o600)
+    argv = ["clean", "--unknown", "--yes", "--config-dir", str(tmp_path)]
+    assert config_cmd.cmd_config_check(_args("check", "--config-dir", str(tmp_path))) == 1
+    assert config_cmd.cmd_config_clean(_args(*argv)) == 0
+    assert tomllib.loads(f.read_text()) == {
+        "system": {"root_password": "hunter2", "odd": 1}, "mirror": {"latest": 6}}
+    assert f.stat().st_mode & 0o777 == 0o600
+    out = capsys.readouterr()
+    assert "[mirror] age" in out.out + out.err
+    assert "hunter2" not in out.out + out.err
+
+
+def test_an_unreadable_or_broken_install_file_is_skipped(tmp_path, monkeypatch):
+    (tmp_path / "bootstrap.toml").write_text("[mirror\n")
+    assert cs.inspect(tmp_path) == []
+    assert config_cmd.cmd_config_clean(_args("clean", "--config-dir", str(tmp_path))) == 0
+
+    def refuse(self, *a, **k):
+        raise PermissionError(13, "Permission denied")
+    monkeypatch.setattr(Path, "read_text", refuse)
+    assert list(cs.live_texts(tmp_path)) == []
+
+
 def test_clean_without_a_terminal_needs_yes(tmp_path, monkeypatch):
     d = _live(tmp_path)
     path = d / "sysforge.toml"
@@ -208,3 +237,142 @@ def test_doctor_config_axis_reports_retired_settings(tmp_path, monkeypatch):
     result = doctor._collect_config_findings()
     [finding] = result.findings
     assert finding.severity == "warn" and finding.remediation == "sysforge config clean"
+
+
+# --- 4.0.1-F8: the removed PGO toolchain build's settings ----------------------
+
+_OLD_TOOLCHAIN = """\
+enabled = true
+# mine
+pgo = true
+reuse_unchanged = true
+
+[bolt]
+enabled = true
+libllvm = true
+
+[packages]
+pgo = ["llvm"]
+training_corpus = ["llvm", "mesa"]
+"""
+
+
+def test_the_removed_builds_settings_are_retired_not_unknown():
+    kinds = set(_kinds("toolchain.toml", _OLD_TOOLCHAIN))
+    assert kinds == {("retired_key", "pgo"), ("retired_key", "reuse_unchanged"),
+                     ("retired_section", "[bolt]"),
+                     ("retired_key", "[packages] pgo"),
+                     ("retired_key", "[packages] training_corpus")}
+    assert cs.retired_keys_in("toolchain.toml", tomllib.loads(_OLD_TOOLCHAIN)) == (
+        "pgo", "reuse_unchanged", "[bolt]", "[packages] pgo", "[packages] training_corpus")
+
+
+def test_clean_drops_the_removed_builds_settings_and_nothing_else():
+    new, fixed = cs.clean_text("toolchain.toml", _OLD_TOOLCHAIN, unknown=False)
+    assert tomllib.loads(new) == {"enabled": True, "packages": {
+        "suite": ["llvm", "spirv-llvm-translator"]}}
+    assert len(fixed) == 5 and _kinds("toolchain.toml", new) == []
+
+
+_OLD_64 = ["llvm", "llvm-libs", "clang", "lld", "polly", "compiler-rt", "openmp"]
+
+
+@pytest.mark.parametrize("old, suite", [
+    ('pgo = ["llvm"]\nnon_pgo = []', ["llvm"]),
+    ('non_pgo = ["clang", "spirv-llvm-translator"]\npgo = [\n  "llvm",  # mine\n  "clang",\n]',
+     ["llvm", "clang", "spirv-llvm-translator"]),
+    ('pgo = ["llvm"]', ["llvm", "spirv-llvm-translator"]),
+    ('non_pgo = []', _OLD_64),
+    ('suite = ["lld"]\npgo = ["llvm"]', ["lld"]),
+])
+def test_clean_merges_the_old_package_lists_into_suite(old, suite):
+    """4.3.0-F1: one the file leaves out had a default, which the result keeps."""
+    text = f"[packages]\n# above\n{old}\n# below\nlib32 = []\n"
+    new, _ = cs.clean_text("toolchain.toml", text, unknown=False)
+    assert tomllib.loads(new) == {"packages": {"suite": suite, "lib32": []}}
+    assert "# above\n" in new and "# below\n" in new
+    assert cs.clean_text("toolchain.toml", new, unknown=False) == (new, [])
+
+
+def test_clean_refuses_an_old_package_list_that_is_no_list():
+    with pytest.raises(cs.ConfigEditError, match="not a list of names"):
+        cs.clean_text("toolchain.toml", '[packages]\npgo = "llvm"\n', unknown=False)
+
+
+_RULE = "# " + "-" * 75
+
+
+def test_clean_takes_the_shipped_descriptions_along():
+    """4.3.0-F2: a file must not go on explaining settings that are gone."""
+    text = f"""\
+# compiler — which one
+compiler = "llvm"
+
+# pgo — LLVM only: enable the bootstrap
+#   (more about it)
+pgo = true
+
+# pgo_staging1 — pass-1 staging
+#pgo_staging1 = "/x"
+
+# my own note about reuse
+reuse_unchanged = true
+
+{_RULE}
+# BOLT optimization
+#
+[bolt]
+# enabled — opt-in
+enabled = false
+
+# libllvm — also libLLVM.so
+#libllvm = false
+{_RULE}
+
+{_RULE}
+# Package lists
+#
+[packages]
+#pgo     = ["llvm"]
+#lib32   = []
+"""
+    new, _ = cs.clean_text("toolchain.toml", text, unknown=False)
+    assert new == f"""\
+# compiler — which one
+compiler = "llvm"
+
+# my own note about reuse
+
+{_RULE}
+# Package lists
+#
+[packages]
+#lib32   = []
+"""
+
+
+def test_clean_leaves_a_file_with_only_old_comments_alone():
+    text = '# pgo — LLVM only\n#pgo = false\n'
+    assert cs.clean_text("toolchain.toml", text, unknown=False) == (text, [])
+
+
+def test_clean_keeps_the_next_tables_comments():
+    """No closing rule: what follows the table's last key is not its own."""
+    text = "[bolt]\nenabled = true\n\n# about packages\n[packages]\nlib32 = []\n"
+    new, _ = cs.clean_text("toolchain.toml", text, unknown=False)
+    assert new.lstrip() == "# about packages\n[packages]\nlib32 = []\n"
+
+
+def test_clean_turns_the_removed_build_mode_into_source_built():
+    new, _ = cs.clean_text("profiles.toml",
+                           '[profiles.llvm]\nbuild_mode = "pgo_llvm_toolchain"\n', unknown=False)
+    assert tomllib.loads(new)["profiles"]["llvm"]["build_mode"] == "source_built"
+
+
+def test_every_kind_of_finding_has_a_hint(tmp_path):
+    """`config check` and doctor name the command for a retired table too."""
+    from sysforge import config_cmd
+    for name, text in (("toolchain.toml", _OLD_TOOLCHAIN), ("sysforge.toml", "[ui\n"),
+                       ("profiles.toml", '[nope]\nx = 1\n')):
+        for issue in cs.inspect_text(name, text):
+            assert config_cmd._HINTS[issue.kind]

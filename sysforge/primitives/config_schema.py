@@ -16,8 +16,9 @@ the one home for:
   the sections whose keys the user names (``OPEN_SECTIONS``: profiles, rules,
   packages, ...), and, for every other section, the keys the shipped default
   documents, active or as a commented example;
-* what was retired: ``RETIRED_KEYS`` (renamed or dropped keys) and
-  ``RETIRED_VALUES`` (values that are now refused or ignored);
+* what was retired: ``RETIRED_KEYS`` (renamed or dropped keys),
+  ``RETIRED_SECTIONS`` (dropped tables) and ``RETIRED_VALUES`` (values that are
+  now refused or ignored);
 * the shipped defaults themselves (``shipped_text``), read from the checkout or
   from the copy packaged in the wheel;
 * ``inspect`` (what `config check` and `doctor system --config` report) and the
@@ -28,10 +29,13 @@ re-parsed with tomllib before it is written: an edit that would leave the file
 unparsable is refused.
 
 Public API:
-    CONFIG_FILES, KNOWN_SECTIONS, KNOWN_TOP_KEYS, OPEN_SECTIONS
-    RETIRED_KEYS, RETIRED_VALUES
+    CONFIG_FILES, INSTALL_FILE, KNOWN_SECTIONS, KNOWN_TOP_KEYS, OPEN_SECTIONS
+    RETIRED_KEYS, RETIRED_SECTIONS, RETIRED_VALUES
+    retired_keys_in(name, data) -> tuple[str, ...]
+    unmerged_keys_in(name, data) -> tuple[str, ...]
     Issue
     shipped_text(name) -> str | None
+    live_texts(config_dir) -> Iterator[tuple[str, Path, str]]
     inspect(config_dir) -> list[Issue]
     clean_text(name, text, *, unknown) -> tuple[str, list[tuple[Issue, str]]]
     reset_keys_text(name, text, keys) -> tuple[str, list[str]]
@@ -40,17 +44,24 @@ Public API:
 from __future__ import annotations
 
 import fnmatch
+import json
 import re
 import tomllib
+from collections.abc import Iterator
 from dataclasses import dataclass
 from importlib import resources as importlib_resources
 from pathlib import Path
 
-# Files a live config dir holds. bootstrap.toml is a per-host install answer
-# file shipped as an example, not a live config.
+# Files a live config dir holds.
 CONFIG_FILES: tuple[str, ...] = (
     "sysforge.toml", "profiles.toml", "packages.toml", "kernel.toml", "toolchain.toml",
 )
+
+# The per-host install answers: shipped as an example, not a live config, but a
+# user keeps one between installs. `config check` and `clean` look at it for
+# retired settings only (4.2.0-F17). It can hold plaintext passwords, so it is
+# often unreadable here, and nothing may print its other lines.
+INSTALL_FILE = "bootstrap.toml"
 
 # Top-level sections accepted in each file. Adding one here is the deliberate
 # signal that the schema changed; the schema and the shipped file are edited
@@ -65,7 +76,7 @@ KNOWN_SECTIONS: dict[str, set[str]] = {
                        "package_compiler_overrides"},
     "packages.toml":  {"build", "package", "group"},
     "kernel.toml":    {"kconfig", "fdo"},
-    "toolchain.toml": {"packages", "llvm", "bolt", "bench"},
+    "toolchain.toml": {"packages", "llvm", "bench"},
     "bootstrap.toml": {"partition", "system", "mirror", "desktop", "makepkg"},
 }
 
@@ -76,9 +87,7 @@ KNOWN_TOP_KEYS: dict[str, set[str]] = {
     "packages.toml":  set(),
     # Kept in lockstep with what KernelStage actually reads via
     # kernel_cfg.get(...) — enforced by tests/test_check_shipped.py's
-    # test_kernel_allowlist_matches_stage_reads. The kernel stage does NO
-    # PGO, so the toolchain's pgo/skip_build/pgo_staging/pgo_store keys are
-    # deliberately absent here.
+    # test_kernel_allowlist_matches_stage_reads.
     "kernel.toml":    {"enabled", "compiler", "pkgname", "upstream_pkgname",
                        "srcdir", "boot_entries", "boot_entries_prefix",
                        "bootloader", "review_config", "pkgbuild_src_dir",
@@ -87,13 +96,10 @@ KNOWN_TOP_KEYS: dict[str, set[str]] = {
                        "capture_lsmod_snapshot", "device_kconfig",
                        "kconfig_merge", "build_headers", "build_docs",
                        "kconfig_targets", "keep_hotplug_drivers", "hardening"},
-    "toolchain.toml": {"enabled", "compiler", "pgo", "skip_build",
-                       "drift_detect",
-                       "pgo_staging", "pgo_staging1", "pgo_staging3",
-                       "pgo_store", "min_build_free_gb", "require_multilib",
-                       "rebuild_soname_consumers", "reuse_unchanged",
-                       "reuse_dep_match", "build_docs",
-                       # read by makepkg_pgo.resolve_profile_store_root; the
+    "toolchain.toml": {"enabled", "compiler", "skip_build", "drift_detect",
+                       "min_build_free_gb", "require_multilib",
+                       "rebuild_soname_consumers",
+                       # read by profile_store.resolve_profile_store_root; the
                        # list predates it (3.5.0-F18 found it missing)
                        "profile_store"},
     "bootstrap.toml": {"target"},
@@ -133,19 +139,54 @@ class RetiredValue:
     retired_in: str
 
 
+@dataclass(frozen=True)
+class MergedKeys:
+    """Retired keys whose lists are one key now. ``old`` gives each its default,
+    which stands for one the file doesn't set, so joining them keeps the result."""
+    file: str
+    section: str
+    old: tuple[tuple[str, tuple[str, ...]], ...]
+    replacement: str
+    retired_in: str
+
+
+MERGED_KEYS: tuple[MergedKeys, ...] = (
+    # Named for whether the removed PGO build trained them.
+    MergedKeys("toolchain.toml", "packages", (
+        ("pgo", ("llvm", "llvm-libs", "clang", "lld", "polly", "compiler-rt", "openmp")),
+        ("non_pgo", ("spirv-llvm-translator",)),
+    ), "suite", "4.3.0-F1"),
+)
+
 RETIRED_KEYS: tuple[RetiredKey, ...] = (
     RetiredKey("sysforge.toml", "git", "pull_timeout", "fetch_timeout", "2.6.1-F5"),
     RetiredKey("packages.toml", "package", "pkgbuild_patch",
                "enable_build_from_source", "2.6.1-F5"),
     RetiredKey("kernel.toml", "", "interactive", "review_config", "3.5.0-F22",
                still_read=True),
+    # The PGO and BOLT toolchain build (4.0.1-F8). pgo_store still says where
+    # `state profiles` finds what that build left.
+    *(RetiredKey("toolchain.toml", "", key, None, "4.0.1-F8", still_read=key == "pgo_store")
+      for key in ("pgo", "pgo_staging", "pgo_staging1", "pgo_staging3", "pgo_store",
+                  "reuse_unchanged", "reuse_dep_match", "build_docs")),
+    RetiredKey("toolchain.toml", "packages", "training_corpus", None, "4.0.1-F8"),
+    RetiredKey(INSTALL_FILE, "mirror", "age", "latest", "4.2.0-F17"),
+    *(RetiredKey(m.file, m.section, key, m.replacement, m.retired_in)
+      for m in MERGED_KEYS for key, _ in m.old),
 )
+
+# Whole tables that are gone: (file, table) -> the change that retired it.
+RETIRED_SECTIONS: dict[tuple[str, str], str] = {
+    ("toolchain.toml", "bolt"): "4.0.1-F8",
+}
 
 RETIRED_VALUES: tuple[RetiredValue, ...] = (
     RetiredValue("packages.toml", "build", "repo_mode", "profiled",
                  "build_from_source", "2.6.1-F5"),
     RetiredValue("profiles.toml", "profiles.*", "build_mode", "patched_pkgbuild",
                  "source_built", "3.5.0-F16"),
+    RetiredValue("profiles.toml", "profiles.*", "build_mode", "pgo_llvm_toolchain",
+                 "source_built", "4.0.1-F8"),
 )
 
 
@@ -153,7 +194,8 @@ RETIRED_VALUES: tuple[RetiredValue, ...] = (
 class Issue:
     file: str
     line: int             # 1-based
-    # parse_error | retired_key | retired_value | unknown_key | unknown_section
+    # parse_error | retired_key | retired_section | retired_value | unknown_key |
+    # unknown_section
     kind: str
     where: str            # "[git] pull_timeout", "[nosuch]", "extends_systm"
     message: str
@@ -324,6 +366,44 @@ def _retired_key(name: str, table: str, key: str) -> RetiredKey | None:
                  and fnmatch.fnmatchcase(table, r.section)), None)
 
 
+def retired_keys_in(name: str, data: dict) -> tuple[str, ...]:
+    """The retired settings parsed config ``data`` still has that do nothing
+    now, as a user would write them (``pgo``, ``[bolt]``)."""
+    found = []
+    for table, keys in (("", data), *((k, v) for k, v in data.items() if isinstance(v, dict))):
+        if (name, table) in RETIRED_SECTIONS:
+            found.append(_where(table))
+            continue
+        for key in keys:
+            row = _retired_key(name, table, key)
+            if row is not None and not row.still_read:
+                found.append(_where(table, key))
+    return tuple(found)
+
+
+def unmerged_keys_in(name: str, data: dict) -> tuple[str, ...]:
+    """The :data:`MERGED_KEYS` parsed config ``data`` still sets in place of the
+    key that replaced them (``[packages] pgo``)."""
+    found = []
+    for m in MERGED_KEYS:
+        table = data.get(m.section) if m.file == name else None
+        if isinstance(table, dict) and m.replacement not in table:
+            found += [_where(m.section, key) for key, _ in m.old if key in table]
+    return tuple(found)
+
+
+def _merged_line(m: MergedKeys, table: dict[str, _Entry]) -> str:
+    """The line that replaces every key of ``m`` that ``table`` sets."""
+    names: list[str] = []
+    for key, default in m.old:
+        value = _value(table[key].raw_value) if key in table else list(default)
+        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            raise ConfigEditError(f"{_where(m.section, key)} in {m.file} is not a list of "
+                                  "names; fix it by hand first")
+        names += value
+    return f"{m.replacement} = {json.dumps(list(dict.fromkeys(names)))}"
+
+
 def _retired_value(name: str, table: str, key: str, value) -> RetiredValue | None:
     return next((r for r in RETIRED_VALUES if r.file == name and r.key == key
                  and value == r.old and fnmatch.fnmatchcase(table, r.section)), None)
@@ -350,7 +430,10 @@ def inspect_text(name: str, text: str) -> list[Issue]:
     issues: list[Issue] = []
     for h in headers:
         top = h.table.split(".")[0]
-        if top not in known_sections:
+        if gone := RETIRED_SECTIONS.get((name, top)):
+            issues.append(Issue(name, h.line + 1, "retired_section", _where(h.table),
+                                f"retired in {gone}, no longer read"))
+        elif top not in known_sections:
             issues.append(Issue(name, h.line + 1, "unknown_section", _where(h.table),
                                 f"{name} has no [{top}] section"))
     for e in entries:
@@ -382,14 +465,28 @@ def inspect_text(name: str, text: str) -> list[Issue]:
     return sorted(issues, key=lambda i: i.line)
 
 
-def inspect(config_dir: Path) -> list[Issue]:
-    """Issues across every config file present in ``config_dir``."""
-    issues: list[Issue] = []
-    for name in CONFIG_FILES:
+def live_texts(config_dir: Path) -> Iterator[tuple[str, Path, str]]:
+    """(name, path, text) of each config file present in ``config_dir``, the
+    install answers last and only when this user can read them."""
+    for name in (*CONFIG_FILES, INSTALL_FILE):
         path = Path(config_dir) / name
-        if path.is_file():
-            issues += inspect_text(name, path.read_text(encoding="utf-8"))
-    return issues
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except PermissionError:
+            if name != INSTALL_FILE:
+                raise
+            continue
+        yield name, path, text
+
+
+def inspect(config_dir: Path) -> list[Issue]:
+    """Issues across every config file present in ``config_dir``. Of
+    :data:`INSTALL_FILE`, only the retired settings."""
+    return [i for name, _path, text in live_texts(config_dir)
+            for i in inspect_text(name, text)
+            if name != INSTALL_FILE or i.kind.startswith("retired_")]
 
 
 # ---------------------------------------------------------------------------
@@ -416,10 +513,73 @@ def _rejoin(lines: list[str], original: str) -> str:
     return "\n".join(lines) + ("\n" if original.endswith("\n") else "")
 
 
+_RULE_RE = re.compile(r"^# ?[-=]{10,}\s*$")
+
+
+def _doc_start(lines: list[str], at: int, key: str) -> int:
+    """First line of the shipped description right above line ``at`` (a comment
+    block opening ``# key — ``), or ``at``: any other comment is the user's."""
+    i = at
+    while i > 0 and lines[i - 1].lstrip().startswith("#"):
+        i -= 1
+        if re.match(rf"\s*#\s*{re.escape(key)} — ", lines[i]):
+            return i
+        if _RULE_RE.match(lines[i]) or _KEY_RE.match(re.sub(r"^\s*#\s?", "", lines[i])):
+            break
+    return at
+
+
+def _ruled_block(lines: list[str], first: int, last: int, stop: int) -> tuple[int, int]:
+    """``first``..``last`` (a table) widened to the shipped ``# ----`` rules
+    around it, when both are there and only comments lie between."""
+    i = first
+    while i > 0 and lines[i - 1].startswith("#"):
+        i -= 1
+        if _RULE_RE.match(lines[i]):
+            for j in range(last + 1, stop):
+                if _RULE_RE.match(lines[j]):
+                    return i, j
+            break
+    return first, last
+
+
+def _retired_examples(name: str, lines: list[str], headers: list[_Header],
+                      entries: list[_Entry]) -> list[tuple[int, int]]:
+    """Line ranges of the commented-out ``#key = value`` examples, each with its
+    description, of settings that are gone rather than renamed."""
+    inside = {n for e in entries for n in range(e.start, e.end + 1)}
+    tables = {h.line: h.table for h in headers}
+    merged = {(m.file, m.section, key) for m in MERGED_KEYS for key, _ in m.old}
+    table, out = "", []
+    for i, line in enumerate(lines):
+        table = tables.get(i, table)
+        body = re.sub(r"^#\s?", "", line)
+        k = _KEY_RE.match(body)
+        if i in inside or body == line or not k or _value(body[k.end():]) is None:
+            continue
+        key = _unquote_parts(k.group(1))[0]
+        rk = _retired_key(name, table, key)
+        if rk and (rk.replacement is None or (name, table, key) in merged):
+            out.append((_doc_start(lines, i, key), i))
+    return out
+
+
+def _without(lines: list[str], start: int, end: int) -> tuple[int, int, list[str]]:
+    """The edit that drops ``start``..``end``, and the blank line after it when
+    one is above too."""
+    if (start == 0 or not lines[start - 1].strip()) and (
+            end + 1 < len(lines) and not lines[end + 1].strip()):
+        end += 1
+    return start, end, []
+
+
 def clean_text(name: str, text: str, *, unknown: bool) -> tuple[str, list[tuple[Issue, str]]]:
     """``text`` with retired keys renamed (or dropped when the replacement is
-    already set) and retired values rewritten; with ``unknown``, unknown keys
-    and sections removed too. Returns (new text, [(issue, what was done)])."""
+    already set or there is none), retired tables dropped and retired values
+    rewritten; with ``unknown``, unknown keys
+    and sections removed too. What is dropped takes its shipped description
+    along, and a file that is changed also loses the commented-out examples of
+    settings that are gone. Returns (new text, [(issue, what was done)])."""
     issues = inspect_text(name, text)
     if any(i.kind == "parse_error" for i in issues):
         raise ConfigEditError(f"{name} does not parse; fix it by hand first")
@@ -434,16 +594,33 @@ def clean_text(name: str, text: str, *, unknown: bool) -> tuple[str, list[tuple[
         if issue.kind == "retired_key" and e:
             rk = _retired_key(name, e.table, e.key)
             assert rk is not None  # noqa: S101 — inspect_text found it
+            merge = next((m for m in MERGED_KEYS if (m.file, m.section) == (name, e.table)
+                          and e.key in dict(m.old)), None)
+            if merge and (e.table_id, merge.replacement) not in present:
+                table = {x.key: x for x in entries if x.table_id == e.table_id}
+                first = min(table[k].start for k, _ in merge.old if k in table)
+                edits.append((e.start, e.end,
+                              [_merged_line(merge, table)] if e.start == first else []))
+                fixed.append((issue, f"merged into {merge.replacement}"))
+                continue
             if rk.replacement and (e.table_id, rk.replacement) not in present:
                 first = re.sub(rf"^(\s*){re.escape(e.key)}(\s*=)", rf"\g<1>{rk.replacement}\2",
                                lines[e.start], count=1)
                 edits.append((e.start, e.start, [first]))
                 fixed.append((issue, f"renamed to {rk.replacement}"))
             else:
-                edits.append((e.start, e.end, []))
+                edits.append(_without(lines, _doc_start(lines, e.start, e.key), e.end))
                 fixed.append((issue, f"removed; {rk.replacement} is already set in this "
                                      "table and keeps its value" if rk.replacement
                               else "removed"))
+        elif issue.kind == "retired_section":
+            # Up to its last key, or the rule that closes it: other comments
+            # after that introduce the next table.
+            h = next(h for h in headers if h.line + 1 == issue.line)
+            last = max((x.end for x in entries if x.table_id == h.table_id), default=h.line)
+            stop = next((x.line for x in headers if x.line > h.line), len(lines))
+            edits.append(_without(lines, *_ruled_block(lines, h.line, last, stop)))
+            fixed.append((issue, "removed with everything in it"))
         elif issue.kind == "retired_value" and e:
             rv = _retired_value(name, e.table, e.key, _value(e.raw_value))
             assert rv is not None  # noqa: S101
@@ -461,6 +638,10 @@ def clean_text(name: str, text: str, *, unknown: bool) -> tuple[str, list[tuple[
             fixed.append((issue, "removed with everything in it"))
     if not edits:
         return text, []
+    gone = {n for start, end, _ in edits for n in range(start, end + 1)}
+    edits += [_without(lines, start, end)
+              for start, end in _retired_examples(name, lines, headers, entries)
+              if not gone & set(range(start, end + 1))]
     return _checked(_rejoin(_apply(lines, edits), text)), fixed
 
 

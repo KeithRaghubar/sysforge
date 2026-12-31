@@ -13,6 +13,7 @@ import pytest
 
 from tests.toolchain_helpers import (  # noqa: F401 — autouse fixture
     toolchain_cfg,
+    _g2_opts,
     _gate_map,
     _impact,
     _patch_rebuild,
@@ -244,11 +245,11 @@ def test_empty_snapshot_rollback_says_why(monkeypatch, capsys):
 def _added_setup(tmp_path, monkeypatch, installed):
     """llvm's build produced clang, clang-libs and llvm-libs; clang depends on
     clang-libs. ``installed`` is what pacman reports now."""
-    from sysforge.pipeline.stages.toolchain import gates, profdata
+    from sysforge.pipeline.stages.toolchain import gates, install
     from sysforge.primitives import pacman
     files = {n: tmp_path / f"{n}-23.1.3-4-x86_64.pkg.tar.zst"
              for n in ("clang", "clang-libs", "llvm-libs", "wasi-libc++")}
-    monkeypatch.setattr(profdata, "collect_pgo_packages", lambda m: list(files.values()))
+    monkeypatch.setattr(install, "collect_packages", lambda m: list(files.values()))
     monkeypatch.setattr(pacman, "read_pkgname_from_file",
                         lambda p: next(n for n, f in files.items() if f == p))
     deps = {"clang": {"clang-libs", "llvm-libs"}}
@@ -337,3 +338,214 @@ def test_recovery_stays_offline_when_nothing_is_added(tmp_path):
     from sysforge.primitives import stage_sentinel
     snap = {"clang": tmp_path / "clang-23.1.3-3.pkg.tar.zst"}
     assert gates.snapshot_recovery(snap).kind == stage_sentinel.RECOVERY_PACMAN_UPGRADE
+
+
+# ---------------------------------------------------------------------------
+# Gate 2: what stops a built suite from being installed
+# ---------------------------------------------------------------------------
+
+def test_gate2_audit_refuses_hazardous_build(tmp_path, monkeypatch):
+    """When scan_abi_hazards finds a leak, gate2_audit aborts before install.
+
+    The ABI-hazard scan is Gate 2's, which runs
+    *outside* the sentinel — so a hazardous build raises with nothing installed
+    and no sentinel left behind. (Replaces the old in-install hazard check.)
+    """
+    from sysforge.pipeline.stages.toolchain import gate2_audit
+    from sysforge.primitives import toolchain_safety as _ts
+
+    pkg_dir = tmp_path / "clang"
+    pkg_dir.mkdir()
+    fake_pkg = pkg_dir / "clang-22.1.5-1-x86_64.pkg.tar.zst"
+    fake_pkg.touch()
+    built_map = {"clang": pkg_dir / "PKGBUILD"}
+
+    hazard = [_ts.ToolchainFinding(
+        "error", "abi_hazard",
+        f"{fake_pkg.name}: libclang-cpp.so.22.1: _M_assign@LLVM_22.1",
+        is_brick=True,
+    )]
+    monkeypatch.setattr(_ts, "scan_abi_hazards", lambda pkgs: hazard)
+    monkeypatch.setattr(
+        "sysforge.pipeline.stages.toolchain.install.collect_packages",
+        lambda m: [fake_pkg],
+    )
+
+    with pytest.raises(RuntimeError, match="refusing to install"):
+        gate2_audit(built_map, [], _g2_opts(), {}, dry_run=False)
+
+
+def test_gate2_audit_refuses_stray_profiles(tmp_path, monkeypatch):
+    """4.0.0-B18: a packaged ``default.profraw`` aborts Gate 2, before the
+    sentinel, naming the rebuild. Left alone, three split members each carried
+    ``/default.profraw`` and ``pacman -U`` failed on the conflict among them."""
+    from sysforge.pipeline.stages.toolchain import gate2_audit
+    from sysforge.primitives import toolchain_safety as _ts
+
+    fake_pkg = tmp_path / "llvm-23.1.5-1-x86_64.pkg.tar"
+    fake_pkg.touch()
+    monkeypatch.setattr(
+        "sysforge.pipeline.stages.toolchain.install.collect_packages",
+        lambda m: [fake_pkg])
+    monkeypatch.setattr(_ts, "scan_stray_profiles", lambda pkgs: [_ts.ToolchainFinding(
+        "error", "stray_profile", f"{fake_pkg.name}: default.profraw")])
+    with pytest.raises(RuntimeError, match=r"(?s)profile data.*Nothing was installed"
+                                           r".*default\.profraw"):
+        gate2_audit({"llvm": tmp_path / "PKGBUILD"}, [], _g2_opts(), {}, dry_run=False)
+
+
+def test_gate2_audit_clean_build_passes(tmp_path, monkeypatch):
+    """No hazard → gate2_audit returns without raising."""
+    from sysforge.pipeline.stages.toolchain import gate2_audit
+
+    pkg_dir = tmp_path / "clang"
+    pkg_dir.mkdir()
+    fake_pkg = pkg_dir / "clang-22.1.5-1-x86_64.pkg.tar.zst"
+    fake_pkg.touch()
+    monkeypatch.setattr(
+        "sysforge.pipeline.stages.toolchain.install.collect_packages",
+        lambda m: [fake_pkg],
+    )
+    # scan_abi_hazards stubbed to [] by the autouse fixture.
+    assert gate2_audit(
+        {"clang": pkg_dir / "PKGBUILD"}, [], _g2_opts(), {}, dry_run=False,
+    ) == []  # must not raise
+
+
+def test_gate2_audit_refuses_graphics_consumer_brick(tmp_path, monkeypatch):
+    """A freshly-built libLLVM that drops a target an installed mesa consumer
+    imports aborts Gate 2 before install (outside the sentinel) — the
+    bricked-desktop class. scan_abi_hazards is clean; the consumer check trips."""
+    from sysforge.pipeline.stages.toolchain import gate2_audit
+    from sysforge.primitives import toolchain_safety as _ts
+
+    pkg_dir = tmp_path / "llvm-libs"
+    pkg_dir.mkdir()
+    fake_pkg = pkg_dir / "llvm-libs-22.1.6-1-x86_64.pkg.tar.zst"
+    fake_pkg.touch()
+    monkeypatch.setattr(
+        "sysforge.pipeline.stages.toolchain.install.collect_packages",
+        lambda m: [fake_pkg],
+    )
+    # scan_abi_hazards clean (autouse) — the consumer check is what aborts.
+    brick = [_ts.ToolchainFinding(
+        "error", "libllvm_consumer_symbols",
+        "libgallium-26.so links libLLVM.so.22.1 but the freshly-built libLLVM "
+        "does not export 6 symbol(s) — dropped LLVM target(s): AMDGPU",
+        "Rebuild with AMDGPU kept.",
+        is_brick=True,
+    )]
+    monkeypatch.setattr(_ts, "check_system_consumer_symbols", lambda pkgs: brick)
+
+    with pytest.raises(RuntimeError, match="graphics consumer"):
+        gate2_audit(
+            {"llvm-libs": pkg_dir / "PKGBUILD"}, [], _g2_opts(), {}, dry_run=False,
+        )
+
+
+def test_gate2_audit_heals_stddrift_consumer(tmp_path, monkeypatch):
+    """A healable std:: re-export drift does NOT abort: under mode=auto, Gate 2
+    returns the libLLVM consumers to rebuild after Gate 3 (same machinery as a
+    soname bump), and nothing is raised."""
+    from sysforge.pipeline.stages.toolchain import gate2_audit
+    from sysforge.primitives import toolchain_safety as _ts
+
+    pkg_dir = tmp_path / "llvm-libs"
+    pkg_dir.mkdir()
+    fake_pkg = pkg_dir / "llvm-libs-22.1.6-1-x86_64.pkg.tar.zst"
+    fake_pkg.touch()
+    monkeypatch.setattr(
+        "sysforge.pipeline.stages.toolchain.install.collect_packages",
+        lambda m: [fake_pkg],
+    )
+    drift = [_ts.ToolchainFinding(
+        "error", "libllvm_consumer_symbols",
+        "libgallium-26.so links libLLVM.so.22.1 but the freshly-built libLLVM "
+        "no longer re-exports 4 libstdc++ symbol(s)",
+        "Rebuild the affected libLLVM consumer(s).",
+        is_brick=True, healable=True,
+    )]
+    monkeypatch.setattr(_ts, "check_system_consumer_symbols", lambda pkgs: drift)
+    monkeypatch.setattr(_ts, "libllvm_abi_consumers", lambda *, exclude: ["mesa"])
+
+    out = gate2_audit(
+        {"llvm-libs": pkg_dir / "PKGBUILD"}, [], _g2_opts("auto"), {},
+        dry_run=False,
+    )
+    assert out == ["mesa"]
+
+
+def test_gate2_audit_stddrift_prompt_noninteractive_aborts(tmp_path, monkeypatch):
+    """Healable drift + mode=prompt + non-interactive → abort (never silently
+    install a stranding libLLVM); points at --rebuild-soname-consumers."""
+    from sysforge.pipeline.stages import toolchain as _tc
+    from sysforge.primitives import prompt
+    from sysforge.primitives import toolchain_safety as _ts
+
+    pkg_dir = tmp_path / "llvm-libs"
+    pkg_dir.mkdir()
+    fake_pkg = pkg_dir / "llvm-libs-22.1.6-1-x86_64.pkg.tar.zst"
+    fake_pkg.touch()
+    monkeypatch.setattr(
+        "sysforge.pipeline.stages.toolchain.install.collect_packages",
+        lambda m: [fake_pkg],
+    )
+    drift = [_ts.ToolchainFinding(
+        "error", "libllvm_consumer_symbols", "std:: re-export drift",
+        "Rebuild the consumer.", is_brick=True, healable=True,
+    )]
+    monkeypatch.setattr(_ts, "check_system_consumer_symbols", lambda pkgs: drift)
+    monkeypatch.setattr(_ts, "libllvm_abi_consumers", lambda *, exclude: ["mesa"])
+    monkeypatch.setattr(prompt, "is_interactive", lambda: False)
+
+    with pytest.raises(RuntimeError, match="non-interactive"):
+        _tc.gate2_audit(
+            {"llvm-libs": pkg_dir / "PKGBUILD"}, [], _g2_opts("prompt"), {},
+            dry_run=False,
+        )
+
+
+def test_gate2_reports_std_export_parity_gap_at_verbose_only(quiet_at_default, monkeypatch):
+    """3.5.0-F4: advisory narration, silent at default verbosity, a WARN at -vv."""
+    from sysforge.pipeline.stages.toolchain import gates
+    from sysforge.primitives import toolchain_safety as _ts
+
+    gap = tuple(f"_ZNSt3fooILi{i}EE3barEv" for i in range(7))
+    monkeypatch.setattr(_ts, "check_std_export_parity",
+                        lambda pkgs: _ts.StdParity(gap, "against stock llvm-libs-x"))
+    _err0, err2 = quiet_at_default(lambda: gates._report_std_export_parity([]))
+    assert "[WARN]" in err2
+    assert "7 libstdc++ export(s)" in err2 and "(+2 more)" in err2
+    assert gap[0] in err2 and gap[6] not in err2
+
+
+def test_gate2_parity_skip_is_info(quiet_at_default, monkeypatch):
+    from sysforge.pipeline.stages.toolchain import gates
+    from sysforge.primitives import toolchain_safety as _ts
+
+    monkeypatch.setattr(_ts, "check_std_export_parity",
+                        lambda pkgs: _ts.StdParity(None, "no signed stock llvm-libs-1-1"))
+    _err0, err2 = quiet_at_default(lambda: gates._report_std_export_parity([]))
+    assert "[INFO]" in err2 and "not checked" in err2 and "[WARN]" not in err2
+
+
+def test_gate2_audit_runs_parity_and_never_raises_on_it(tmp_path, monkeypatch):
+    from sysforge.pipeline.stages.toolchain import gate2_audit
+    from sysforge.primitives import toolchain_safety as _ts
+
+    pkg_dir = tmp_path / "llvm-libs"
+    pkg_dir.mkdir()
+    fake_pkg = pkg_dir / "llvm-libs-22.1.6-1-x86_64.pkg.tar.zst"
+    fake_pkg.touch()
+    monkeypatch.setattr(
+        "sysforge.pipeline.stages.toolchain.install.collect_packages",
+        lambda m: [fake_pkg],
+    )
+    seen = []
+    monkeypatch.setattr(_ts, "check_std_export_parity",
+                        lambda pkgs: seen.append(pkgs) or _ts.StdParity(("_ZNSt1x",), "d"))
+    assert gate2_audit(
+        {"llvm-libs": pkg_dir / "PKGBUILD"}, [], _g2_opts(), {}, dry_run=False,
+    ) == []
+    assert seen == [[fake_pkg]]
+

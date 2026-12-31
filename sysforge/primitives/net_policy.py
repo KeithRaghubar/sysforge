@@ -13,7 +13,7 @@ closed.
 
 The policy is resolved once at CLI entry and stored module-globally. The global
 is deliberate: the seams sit at very different depths (``aur_clone`` under the
-sync scheduler, the pkgver resolve under ``update_version``), and threading a
+sync scheduler, the pkgver resolve under ``update.version``), and threading a
 parameter through them reproduces the ``--offline`` weakness where a new call
 site defaults *permissive*. A consulted global defaults *denied*. For a security
 gate that asymmetry is the whole point.

@@ -245,9 +245,6 @@ def resolve_tristate_flag(value: bool | None, default) -> bool:
     return bool(default) if value is None else bool(value)
 
 
-BUILD_RUN_FLAGS = ("persist_log", "cache_report", "abi_check")
-
-
 def load_build_defaults(config: dict | None) -> dict:
     """``packages.toml [build]``, the standing defaults for build-run flags.
 
@@ -423,7 +420,7 @@ def find_pkgbuild(pkg: str, config: dict | None = None) -> Path:
                 # repository — so git exits 0 and leaves a .git-only tree,
                 # and resolution fails one step later with a confusing
                 # "PKGBUILD not found". Remap to the RPC record's PackageBase
-                # (same remap update_assemble.py does) before touching disk.
+                # (same remap update/assemble.py does) before touching disk.
                 pkgbase = info.get(pkg, {}).get("PackageBase") or pkg
                 if pkgbase != pkg:
                     clone_dest = pkgbuild_src_dir / pkgbase
@@ -432,7 +429,7 @@ def find_pkgbuild(pkg: str, config: dict | None = None) -> Path:
                     if dir_candidate.exists():
                         return dir_candidate.resolve()
                 # Route through the scheduler so repeated find_pkgbuild calls
-                # for the same pkg (fetch.py → update.py → makepkg_wrapper.py)
+                # for the same pkg (fetch.py → update/command.py → makepkg_wrapper.py)
                 # dedup to a single clone.
                 sync_result = get_scheduler().request(SyncRequest(
                     pkgbase=pkgbase, pkgbuild_dir=clone_dest, source="aur",

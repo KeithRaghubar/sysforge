@@ -7,7 +7,8 @@ import types
 
 import pytest
 
-from sysforge import build_cmd, fetch, update
+from sysforge import build_cmd, fetch
+from sysforge.update import command as update
 from sysforge.build_cmd import BuildVerb
 from sysforge.primitives import llvm_state
 

@@ -92,7 +92,7 @@ def main() -> int:
             ["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing),
              "-i", gif, "-filter_complex",
              f"[0:v]fps={FPS},format=rgb24[s];[1:v]fps={FPS},format=rgb24[g];"
-             "[s][g]vstack=shortest=1,split[a][b];[a]palettegen=stats_mode=diff[p];"
+             "[s][g]vstack=shortest=1,split[a][b];[a]palettegen=stats_mode=full[p];"
              "[b][p]paletteuse=dither=none:diff_mode=rectangle", out], check=True)
     return 0
 

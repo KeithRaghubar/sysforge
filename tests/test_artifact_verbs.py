@@ -522,6 +522,9 @@ class _FakeRegistry:
     def __init__(self, state_dir=None):
         self.state_dir = state_dir
 
+    def ensure_record(self):
+        pass
+
     def load(self):
         if isinstance(self.entries, Exception):
             raise self.entries
@@ -830,3 +833,45 @@ def test_unadopt_verb(managed, capsys):
     assert live.read_text() == "v1\n" and reg.load() == {}
     assert "is no longer managed" in _out(capsys)
     assert ArtifactUnadoptVerb().execute(args(), None).exit_code == 1
+
+
+# --- 4.2.0-F13: what `deploy --all` does with copies from an earlier installation ---
+
+@pytest.fixture
+def reinstalled(managed, tmp_path):
+    """The `managed` script and a unit, seen from a new system's empty registry."""
+    reg, live, args = managed
+    unit = tmp_path / "units" / "u.service"
+    unit.parent.mkdir()
+    unit.write_text("[Service]\n[Install]\nWantedBy=default.target\n")
+    artifacts.adopt(reg, unit, cls=artifacts.CLASS_UNIT)
+    live.unlink()
+    unit.unlink()
+    new_state = tmp_path / "new-state"
+    return live, unit, lambda **kw: args(state_dir=new_state, **kw)
+
+
+def test_list_shows_saved_copies_and_what_to_do(reinstalled, capsys):
+    from sysforge.verbs.artifact import ArtifactListVerb
+    live, unit, args = reinstalled
+    assert ArtifactListVerb().execute(args(), None).exit_code == 0
+    out = _out(capsys)
+    assert out.count("saved") >= 2 and str(unit) in out
+    assert "earlier installation" in out
+
+
+@pytest.mark.parametrize("answer, written", [("y", True), ("n", False), (None, False)])
+def test_deploy_all_shows_saved_copies_and_asks(reinstalled, monkeypatch, capsys,
+                                                answer, written):
+    from sysforge.verbs import artifact as verb
+    live, unit, args = reinstalled
+    monkeypatch.setattr(verb.prompt, "is_interactive", lambda: answer is not None)
+    monkeypatch.setattr(verb.prompt, "prompt_choice", lambda *a, **k: answer)
+    calls = []
+    monkeypatch.setattr(artifacts, "run_privileged", lambda argv, **kw: calls.append(argv))
+    assert verb.ArtifactDeployVerb().execute(args(all=True, name=None), None).exit_code == 0
+    out = _out(capsys)
+    assert str(live) in out and str(unit) in out
+    assert live.exists() is written
+    assert bool(calls) is written
+    assert ("sudo systemctl enable --now u.service" in out) is written

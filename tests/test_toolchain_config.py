@@ -7,26 +7,17 @@ toolchain/config.py + constants.py — toolchain.toml parsing and defaults.
 """
 import dataclasses
 from pathlib import Path
+from sysforge.pipeline.stages.toolchain import config as toolchain_config
 from sysforge.pipeline.stages.toolchain.config import ToolchainConfig
 from sysforge.pipeline.stages.toolchain.config import load_toolchain_config
 from sysforge.pipeline.stages.toolchain.config import package_lists
-from sysforge.pipeline.stages.toolchain.config import resolve_training_corpus
 from sysforge.pipeline.stages.toolchain.constants import DEFAULT_LLVM_LIB32
-from sysforge.pipeline.stages.toolchain.constants import DEFAULT_LLVM_NON_PGO
-from sysforge.pipeline.stages.toolchain.constants import DEFAULT_LLVM_PGO
-from sysforge.pipeline.stages.toolchain.constants import PGO_ALLOWED_MAKEPKG_FLAGS
-from sysforge.pipeline.stages.toolchain.constants import PROFRAW_SETTLE_SECS
-from sysforge.pipeline.stages.toolchain.profdata import do_profraw_merge
-from sysforge.pipeline.stages.toolchain.profdata import profraw_merge_daemon
-from unittest.mock import MagicMock
+from sysforge.pipeline.stages.toolchain.constants import DEFAULT_LLVM_SUITE
 from unittest.mock import patch
 import pytest
-import threading
 
 from tests.toolchain_helpers import (  # noqa: F401 — autouse fixture
-    _make_old_profraw,
     _toolchain_gates_clean,
-    fake_profdata_merge,
 )
 
 
@@ -38,10 +29,10 @@ def test_load_toolchain_config_absent_returns_none(tmp_path):
 
 def test_load_toolchain_config_reads_toml(tmp_path):
     p = tmp_path / "toolchain.toml"
-    p.write_text('compiler = "llvm"\npgo = false\n')
+    p.write_text('compiler = "llvm"\nskip_build = true\n')
     with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", p):
         result = load_toolchain_config()
-    assert result == {"compiler": "llvm", "pgo": False}
+    assert result == {"compiler": "llvm", "skip_build": True}
 
 def test_load_toolchain_config_bad_toml_raises(tmp_path):
     p = tmp_path / "toolchain.toml"
@@ -50,168 +41,70 @@ def test_load_toolchain_config_bad_toml_raises(tmp_path):
         with pytest.raises(RuntimeError, match="Failed to parse"):
             load_toolchain_config()
 
-def test_resolve_pgo_store_default_is_var_cache(monkeypatch):
-    from sysforge.primitives.makepkg_pgo import resolve_pgo_store
-    monkeypatch.delenv("SYSFORGE_PGO_STORE", raising=False)
-    assert resolve_pgo_store(None) == Path("/var/cache/sysforge/llvm-pgo")
-    assert resolve_pgo_store({}) == Path("/var/cache/sysforge/llvm-pgo")
-
-def test_resolve_pgo_store_env_override(monkeypatch):
-    from sysforge.primitives.makepkg_pgo import resolve_pgo_store
-    monkeypatch.setenv("SYSFORGE_PGO_STORE", "/tmp/env-pgo")
-    assert resolve_pgo_store(None) == Path("/tmp/env-pgo")
-
-def test_resolve_pgo_store_config_wins_over_env(monkeypatch):
-    from sysforge.primitives.makepkg_pgo import resolve_pgo_store
-    monkeypatch.setenv("SYSFORGE_PGO_STORE", "/tmp/env-pgo")
-    assert resolve_pgo_store({"pgo_store": "/cfg/pgo"}) == Path("/cfg/pgo")
-
 def test_resolve_profile_store_root_default(monkeypatch):
-    from sysforge.primitives.makepkg_pgo import resolve_profile_store_root
+    from sysforge.primitives.profile_store import resolve_profile_store_root
     monkeypatch.delenv("SYSFORGE_PROFILE_STORE", raising=False)
     assert resolve_profile_store_root(None) == Path("/var/cache/sysforge")
 
 def test_resolve_profile_store_root_env_then_config(monkeypatch):
-    from sysforge.primitives.makepkg_pgo import resolve_profile_store_root
+    from sysforge.primitives.profile_store import resolve_profile_store_root
     monkeypatch.setenv("SYSFORGE_PROFILE_STORE", "/tmp/env-prof")
     assert resolve_profile_store_root(None) == Path("/tmp/env-prof")
     # config wins over env
     assert resolve_profile_store_root({"profile_store": "/cfg/prof"}) == Path("/cfg/prof")
 
-def test_resolve_method_store_instr_pgo_aliases_legacy(monkeypatch):
-    # instr-pgo must keep returning the legacy llvm-pgo location so the existing
-    # pgo_store / SYSFORGE_PGO_STORE overrides stay authoritative.
-    from sysforge.primitives.makepkg_pgo import resolve_method_store
-    monkeypatch.delenv("SYSFORGE_PGO_STORE", raising=False)
-    assert resolve_method_store(None, "instr-pgo") == Path("/var/cache/sysforge/llvm-pgo")
-    monkeypatch.setenv("SYSFORGE_PGO_STORE", "/tmp/legacy")
-    assert resolve_method_store(None, "instr-pgo") == Path("/tmp/legacy")
+def test_the_removed_builds_store_is_still_found_where_it_was():
+    """An old pgo_store key says where `state profiles` finds the leftover."""
+    from sysforge.primitives import profile_store
+    assert profile_store.resolve_method_store(None, "instr-pgo") == Path(
+        profile_store._OLD_TOOLCHAIN_STORE)
+    assert profile_store.resolve_method_store({"pgo_store": "/x"}, "instr-pgo") == Path("/x")
 
 def test_resolve_method_store_sibling_subdirs(monkeypatch):
-    from sysforge.primitives.makepkg_pgo import resolve_method_store
+    from sysforge.primitives.profile_store import resolve_method_store
     monkeypatch.delenv("SYSFORGE_PROFILE_STORE", raising=False)
     assert resolve_method_store(None, "autofdo") == Path("/var/cache/sysforge/autofdo")
     assert resolve_method_store(None, "bolt") == Path("/var/cache/sysforge/bolt")
 
 def test_resolve_method_store_target_namespacing(monkeypatch):
-    from sysforge.primitives.makepkg_pgo import resolve_method_store
+    from sysforge.primitives.profile_store import resolve_method_store
     monkeypatch.delenv("SYSFORGE_PROFILE_STORE", raising=False)
     assert resolve_method_store(None, "propeller", "linux-sysforge") == Path(
         "/var/cache/sysforge/propeller/linux-sysforge"
     )
 
 def test_resolve_method_store_rejects_unknown_method():
-    from sysforge.primitives.makepkg_pgo import resolve_method_store
+    from sysforge.primitives.profile_store import resolve_method_store
     with pytest.raises(ValueError, match="unknown profile method"):
         resolve_method_store(None, "nonsense")
 
 def test_package_lists_llvm_defaults():
-    pgo, non_pgo, lib32 = package_lists({"compiler": "llvm", "pgo": True})
-    assert pgo == DEFAULT_LLVM_PGO
-    assert non_pgo == DEFAULT_LLVM_NON_PGO
+    suite, lib32 = package_lists({"compiler": "llvm"})
+    assert suite == DEFAULT_LLVM_SUITE and "spirv-llvm-translator" in suite
     assert lib32 == DEFAULT_LLVM_LIB32
 
-def test_package_lists_custom_override():
-    tcfg = {
-        "compiler": "llvm",
-        "pgo": True,
-        "packages": {
-            "pgo": ["llvm", "clang"],
-            "non_pgo": ["compiler-rt"],
-            "lib32": [],
-        },
-    }
-    pgo, non_pgo, lib32 = package_lists(tcfg)
-    assert pgo == ["llvm", "clang"]
-    assert non_pgo == ["compiler-rt"]
-    assert lib32 == []
+def test_package_lists_reads_suite_and_lib32():
+    """A name listed twice counts once."""
+    suite, lib32 = package_lists({"packages": {
+        "suite": ["llvm", "clang", "clang"], "lib32": ["lib32-llvm"]}})
+    assert suite == ["llvm", "clang"] and lib32 == ["lib32-llvm"]
 
-def test_training_corpus_default_is_llvm_only():
-    # Default ["llvm"] means no *extra* targets — historical behaviour.
-    assert resolve_training_corpus({}) == []
-    assert resolve_training_corpus({"packages": {}}) == []
 
-def test_training_corpus_strips_implicit_llvm_base():
-    # "llvm" is the implicit base; only the extras come back.
-    assert resolve_training_corpus(
-        {"packages": {"training_corpus": ["llvm", "mesa"]}}
-    ) == ["mesa"]
-
-def test_training_corpus_mesa_only_without_llvm():
-    # Omitting "llvm" still yields mesa (the self-build always trains LLVM
-    # regardless, so the base is implicit either way).
-    assert resolve_training_corpus(
-        {"packages": {"training_corpus": ["mesa"]}}
-    ) == ["mesa"]
-
-def test_training_corpus_drops_unknown_members(capsys):
-    out = resolve_training_corpus(
-        {"packages": {"training_corpus": ["mesa", "qt6", "llvm"]}}
-    )
-    assert out == ["mesa"]  # unknown "qt6" dropped
-
-def test_training_corpus_dedups_and_coerces_string():
-    assert resolve_training_corpus(
-        {"packages": {"training_corpus": "mesa"}}
-    ) == ["mesa"]
-    assert resolve_training_corpus(
-        {"packages": {"training_corpus": ["mesa", "mesa", "llvm"]}}
-    ) == ["mesa"]
-
-def test_do_profraw_merge_adaptive_shrink_on_failure(tmp_path):
-    """On merge failure, batch size halves and retries the same position."""
-    for i in range(4):
-        _make_old_profraw(tmp_path / f"p{i}.profraw")
-
-    attempts = []
-    call_n = [0]
-    def fail_first_only(cmd, **kwargs):
-        call_n[0] += 1
-        raws = [a for a in cmd if a.endswith(".profraw")]
-        attempts.append(len(raws))
-        result = MagicMock()
-        result.stderr = "OOM"
-        result.returncode = 1 if call_n[0] == 1 else 0  # first call fails
-        if result.returncode == 0:
-            out_idx = cmd.index("--output")
-            Path(cmd[out_idx + 1]).touch()
-        return result
-
-    with patch("sysforge.pipeline.stages.toolchain.constants.PROFRAW_MERGE_BATCH_MAX", 4), \
-         patch("sysforge.pipeline.stages.toolchain.constants.PROFRAW_MERGE_BATCH_MIN", 1), \
-         patch("subprocess.run", side_effect=fail_first_only):
-        count, n_batches = do_profraw_merge(tmp_path, "test")
-
-    # First attempt: batch=4 (max) → fails
-    # Second attempt: batch=2 → succeeds, then another batch=2 → succeeds
-    assert attempts[0] == 4   # first try at max batch
-    assert attempts[1] == 2   # retry at half
-    assert count == 4
-    assert n_batches == 2
-
-def test_profraw_merge_daemon_merges_on_wakeup(tmp_path):
-    """Daemon merges profraw files when stop_event fires while raws exist."""
-    _make_old_profraw(tmp_path / "a.profraw")
-    stop_event = threading.Event()
-
-    with patch("sysforge.pipeline.stages.toolchain.constants.PGO_MERGE_INTERVAL", 0), \
-         patch("subprocess.run", side_effect=fake_profdata_merge):
-        t = threading.Thread(target=profraw_merge_daemon,
-                             args=(tmp_path, stop_event), daemon=True)
-        t.start()
-        t.join(timeout=2)
-        stop_event.set()
-        t.join(timeout=2)
-
-    assert not (tmp_path / "a.profraw").exists()
-    assert (tmp_path / "clang.profdata").exists()
-
-def test_settle_secs_constant_is_positive():
-    assert PROFRAW_SETTLE_SECS > 0
-
-def test_pgo_allowed_flags_whitelist():
-    assert "-f" in PGO_ALLOWED_MAKEPKG_FLAGS
-    assert "--force" in PGO_ALLOWED_MAKEPKG_FLAGS
+@pytest.mark.parametrize("packages, unmerged, ignored", [
+    ({"pgo": ["llvm"]}, ("[packages] pgo",), ()),
+    ({"pgo": ["llvm"], "non_pgo": []}, ("[packages] pgo", "[packages] non_pgo"), ()),
+    ({"pgo": ["llvm"], "suite": ["llvm"]}, (), ("[packages] pgo",)),
+    ({"suite": ["llvm"]}, (), ()),
+])
+def test_the_old_package_lists_stop_a_run_unless_suite_is_set(packages, unmerged, ignored):
+    """4.3.0-F1: a shortened list must not turn into the whole default suite."""
+    cfg = ToolchainConfig.from_toml({"compiler": "llvm", "packages": packages})
+    assert (cfg.unmerged_keys, cfg.retired_keys) == (unmerged, ignored)
+    if unmerged:
+        with pytest.raises(RuntimeError, match="`suite`.*sysforge config clean"):
+            toolchain_config.require_merged_lists(cfg)
+    else:
+        toolchain_config.require_merged_lists(cfg)
 
 
 # ---------------------------------------------------------------------------
@@ -231,9 +124,9 @@ def test_empty_toml_gets_documented_defaults():
     assert cfg.require_multilib is True
     assert cfg.min_build_free_gb == 40.0
     assert cfg.rebuild_soname_consumers == "prompt"
-    assert cfg.pgo_pkgs == tuple(DEFAULT_LLVM_PGO)
-    assert cfg.non_pgo_pkgs == tuple(DEFAULT_LLVM_NON_PGO)
-    assert cfg.lib32_pkgs == ()          # lib32 is not in the toolchain pass
+    assert cfg.suite == tuple(DEFAULT_LLVM_SUITE)
+    assert cfg.lib32_pkgs == ()          # lib32 is opt-in
+    assert cfg.retired_keys == ()
 
 
 def test_compiler_default_is_the_same_everywhere():
@@ -246,22 +139,6 @@ def test_compiler_default_is_the_same_everywhere():
     """
     cfg = ToolchainConfig.from_toml({"enabled": True})
     assert cfg.compiler == "gcc"
-
-
-def test_pgo_is_meaningless_without_the_llvm_path():
-    """`pgo = true` under compiler = "gcc" is not a PGO run.
-
-    The GCC path never builds anything, so the raw flag must not be read as
-    "this is a PGO build" by any call site — hence a derived property rather
-    than the raw field.
-    """
-    gcc = ToolchainConfig.from_toml({"compiler": "gcc", "pgo": True})
-    assert gcc.pgo is True and gcc.pgo_enabled is False
-
-    llvm = ToolchainConfig.from_toml({"compiler": "llvm", "pgo": True})
-    assert llvm.pgo_enabled is True
-    assert ToolchainConfig.from_toml(
-        {"compiler": "llvm", "pgo": False}).pgo_enabled is False
 
 
 def test_unknown_soname_mode_warns_and_falls_back_to_prompt(capsys):
@@ -282,25 +159,6 @@ def test_config_is_frozen():
     cfg = ToolchainConfig.from_toml({})
     with pytest.raises(dataclasses.FrozenInstanceError):
         cfg.compiler = "llvm"
-
-
-def test_raw_survives_for_the_two_whole_table_consumers():
-    """resolve_pgo_store and the Pass-4 config_digest both take the raw table.
-
-    The digest in particular must keep hashing the raw dict: hashing a field
-    list instead would change every existing cache key and silently invalidate
-    every user's reuse cache.
-    """
-    data = {"enabled": True, "pgo_store": "/tmp/store"}
-    assert ToolchainConfig.from_toml(data).raw == data
-
-
-def test_training_corpus_is_resolved_at_parse_time():
-    """Extras only — "llvm" is the implicit base and is stripped."""
-    assert ToolchainConfig.from_toml({}).training_corpus == ()
-    cfg = ToolchainConfig.from_toml(
-        {"packages": {"training_corpus": ["llvm", "mesa"]}})
-    assert cfg.training_corpus == ("mesa",)
 
 
 def test_bench_corpus_parsed_and_defaulted():
@@ -333,36 +191,6 @@ def test_valid_bench_corpus_list_is_not_warned_about(capsys):
     assert capsys.readouterr().err == ""
 
 
-def test_reuse_digest_ignores_the_bench_table():
-    """[bench] tunes a read-only verb; editing it must not invalidate the Pass-4
-    reuse cache, and a config without it hashes exactly as before."""
-    base = {"enabled": True, "llvm": {"targets": ["X86"]}}
-    assert ToolchainConfig.from_toml(dict(base)).reuse_digest_raw == base
-    with_bench = dict(base, bench={"corpus": ["~/src/x"]})
-    assert ToolchainConfig.from_toml(with_bench).reuse_digest_raw == base
-
-
-def test_bench_after_build_parsed_and_defaulted_off():
-    """`[bench] after_build` (3.4.0-F11): opt-in, off unless set."""
-    assert ToolchainConfig.from_toml({}).bench_after_build is False
-    on = ToolchainConfig.from_toml({"bench": {"after_build": True}})
-    assert on.bench_after_build is True
-    # build-inert like the rest of [bench]: never part of the reuse digest
-    assert "bench" not in on.reuse_digest_raw
-
-
-def test_reuse_dep_match_defaults_to_strict():
-    assert ToolchainConfig.from_toml({}).reuse_dep_match == "strict"
-    assert ToolchainConfig.from_toml({"reuse_dep_match": "loose"}).reuse_dep_match == "loose"
-
-
-def test_unknown_reuse_dep_match_warns_and_falls_back_to_strict(capsys):
-    """4.0.1-F4: strict is the fail-safe direction (it can only over-invalidate)."""
-    cfg = ToolchainConfig.from_toml({"reuse_dep_match": "lose"})
-    assert cfg.reuse_dep_match == "strict"
-    assert "Unknown reuse_dep_match" in capsys.readouterr().err
-
-
 def _opts(**kw):
     from sysforge.pipeline.stages.base import RunOptions
     return RunOptions(**kw)
@@ -373,24 +201,25 @@ def test_run_overrides_absent_return_the_same_config():
     assert cfg.with_run_overrides(_opts()) is cfg
 
 
-def test_run_overrides_set_fields_raw_and_flag_names():
-    """4.0.1-F2: the raw table changes too, so the Pass-4 config_digest does."""
-    cfg = ToolchainConfig.from_toml({"compiler": "llvm", "bolt": {"libllvm": True}})
-    out = cfg.with_run_overrides(_opts(bolt=True, build_docs=True, bench_after_build=False))
-    assert out.bolt.enabled and out.bolt.libllvm
-    assert out.build_docs is True and out.bench_after_build is False
-    assert out.raw["bolt"] == {"libllvm": True, "enabled": True}
-    assert out.raw["build_docs"] is True and out.raw["bench"] == {"after_build": False}
-    assert cfg.raw == {"compiler": "llvm", "bolt": {"libllvm": True}}  # not mutated
-    assert out.decided_by("bolt", "[bolt] enabled") == "--bolt"
-    assert out.decided_by("bench_after_build", "") == "--no-bench"
-    assert cfg.decided_by("bolt", "[bolt] enabled") == "[bolt] enabled"
+@pytest.mark.parametrize("value, flag", [(True, "--bench"), (False, "--no-bench")])
+def test_run_overrides_apply_the_bench_flag(value, flag):
+    cfg = ToolchainConfig.from_toml({"compiler": "llvm", "bench": {"after_build": not value}})
+    out = cfg.with_run_overrides(_opts(bench_after_build=value))
+    assert out.bench_after_build is value and out.bench_flag == flag
+    assert cfg.bench_after_build is (not value) and cfg.bench_flag == ""
 
 
-def test_bolt_flag_changes_the_reuse_digest_but_bench_does_not():
-    from sysforge.primitives import build_fingerprint as bf
-    cfg = ToolchainConfig.from_toml({"compiler": "llvm"})
-    digest = bf.hash_obj(cfg.reuse_digest_raw)
-    assert bf.hash_obj(cfg.with_run_overrides(_opts(bolt=True)).reuse_digest_raw) != digest
-    assert bf.hash_obj(
-        cfg.with_run_overrides(_opts(bench_after_build=True)).reuse_digest_raw) == digest
+def test_retired_keys_are_named_and_change_nothing():
+    """4.0.1-F8: an old file still loads; pgo_store is read, so it is not listed."""
+    old = {"compiler": "llvm", "pgo": True, "pgo_store": "/x", "pgo_staging1": "/y",
+           "bolt": {"enabled": True}, "packages": {"training_corpus": ["llvm", "mesa"]}}
+    cfg = ToolchainConfig.from_toml(old)
+    assert set(cfg.retired_keys) == {"pgo", "pgo_staging1", "[bolt]", "[packages] training_corpus"}
+    assert dataclasses.replace(cfg, retired_keys=()) == ToolchainConfig.from_toml(
+        {"compiler": "llvm"})
+
+
+def test_bench_after_build_is_opt_in():
+    """`[bench] after_build` (3.4.0-F11): off unless set."""
+    assert ToolchainConfig.from_toml({}).bench_after_build is False
+    assert ToolchainConfig.from_toml({"bench": {"after_build": True}}).bench_after_build is True

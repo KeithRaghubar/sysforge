@@ -8,7 +8,7 @@ Covers:
                                   pacman / build_mode / scheduler-cache mocks
     offline / probe_fetch       — probe_fetch=False does NOT shell out to
                                   git fetch (asserts via monkeypatch)
-    evaluate_strict             — dirty + diverged + pgo-mismatch blockers,
+    evaluate_strict             — dirty + diverged blockers,
                                   allow_dirty override, profdata-mismatch is
                                   not suppressible
     render_preflight            — header + per-package line + blockers block
@@ -442,7 +442,6 @@ def _state(**kwargs) -> LlvmPackageState:
         installed_ver="20.0.0-1",
         pkgbuild_ver="20.0.0-1",
         build_mode=None,
-        pgo_profdata_mismatch=False,
     )
     base.update(kwargs)
     return LlvmPackageState(**base)
@@ -454,7 +453,6 @@ def _report(*states) -> LlvmPreflightReport:
         blockers=(),
         has_dirty=any(s.is_dirty for s in states),
         has_diverged=any(s.divergence == "diverged" for s in states),
-        has_pgo_profdata_mismatch=any(s.pgo_profdata_mismatch for s in states),
     )
 
 
@@ -487,15 +485,6 @@ def test_evaluate_strict_allow_dirty_suppresses_dirty_and_diverged():
     assert blockers == []
 
 
-def test_evaluate_strict_pgo_mismatch_not_suppressible():
-    blockers = evaluate_strict(
-        _report(_state(pgo_profdata_mismatch=True)),
-        allow_dirty=True,  # MUST NOT suppress profdata-mismatch
-    )
-    assert len(blockers) == 1
-    assert "profdata" in blockers[0]
-
-
 # ---------------------------------------------------------------------------
 # render_preflight
 # ---------------------------------------------------------------------------
@@ -504,7 +493,6 @@ def test_render_empty_returns_empty_string():
     report = LlvmPreflightReport(
         states=(), blockers=(),
         has_dirty=False, has_diverged=False,
-        has_pgo_profdata_mismatch=False,
     )
     assert render_preflight(report) == ""
 
@@ -529,7 +517,6 @@ def test_render_blockers_block_listed_at_end():
         states=(_state(is_dirty=True, dirty_reason="uncommitted changes"),),
         blockers=("llvm-git: dirty (uncommitted changes)",),
         has_dirty=True, has_diverged=False,
-        has_pgo_profdata_mismatch=False,
     )
     out = render_preflight(report)
     assert "blockers:" in out
@@ -547,7 +534,6 @@ def _repo_origin_noise_state(**kwargs):
         is_dirty=False,
         divergence="unknown",
         build_mode=None,
-        pgo_profdata_mismatch=False,
     )
     base.update(kwargs)
     return _state(**base)
@@ -636,44 +622,32 @@ def test_mismatch_disabled_returns_nothing():
 
 
 def test_mismatch_stock_install_flags_error():
-    """llvm+pgo configured but stock repo LLVM installed → error finding."""
+    """a source build configured but stock repo LLVM installed → error finding."""
     from sysforge.primitives.llvm_state import detect_toolchain_config_mismatch
 
     report = _report(_state(pkgbase="llvm", install_origin="repo"))
     with patch("sysforge.primitives.llvm_state.collect_llvm_state",
                return_value=report), \
-         patch("sysforge.primitives.llvm_state._toolchain_built_packages",
-               return_value=set()):
+         patch("sysforge.primitives.llvm_state._toolchain_entries",
+               return_value={}):
         result = detect_toolchain_config_mismatch(
-            {}, toolchain_cfg={"enabled": True, "compiler": "llvm", "pgo": True})
+            {}, toolchain_cfg={"enabled": True, "compiler": "llvm"})
     assert len(result) == 1
     assert result[0].check_id == "toolchain_stock_install"
     assert result[0].severity == "error"
-    assert "PGO LLVM" in result[0].message
+    assert "built from source" in result[0].message
 
 
 def test_mismatch_custom_install_is_clean():
-    """llvm+pgo configured and a custom (foreign) LLVM installed → no findings."""
+    """a source build configured and a custom (foreign) LLVM installed → no findings."""
     from sysforge.primitives.llvm_state import detect_toolchain_config_mismatch
 
     report = _report(_state(pkgbase="llvm", install_origin="foreign"))
     with patch("sysforge.primitives.llvm_state.collect_llvm_state",
                return_value=report):
         result = detect_toolchain_config_mismatch(
-            {}, toolchain_cfg={"enabled": True, "compiler": "llvm", "pgo": True})
+            {}, toolchain_cfg={"enabled": True, "compiler": "llvm"})
     assert result == ()
-
-
-def test_mismatch_profdata_skew_flags_error():
-    from sysforge.primitives.llvm_state import detect_toolchain_config_mismatch
-
-    report = _report(_state(pkgbase="llvm", install_origin="foreign",
-                            pgo_profdata_mismatch=True))
-    with patch("sysforge.primitives.llvm_state.collect_llvm_state",
-               return_value=report):
-        result = detect_toolchain_config_mismatch(
-            {}, toolchain_cfg={"enabled": True, "compiler": "llvm", "pgo": True})
-    assert [f.check_id for f in result] == ["toolchain_pgo_profdata_skew"]
 
 
 def test_mismatch_skip_build_suppresses_stock_install():
@@ -686,24 +660,9 @@ def test_mismatch_skip_build_suppresses_stock_install():
                return_value=report) as mock_collect:
         result = detect_toolchain_config_mismatch(
             {}, toolchain_cfg={"enabled": True, "compiler": "llvm",
-                               "pgo": True, "skip_build": True})
+                               "skip_build": True})
     assert result == ()
     mock_collect.assert_not_called()
-
-
-def test_mismatch_skip_build_suppresses_profdata_skew():
-    """skip_build = true also suppresses the profdata-skew finding — the stage
-    never rebuilds, so a stale profile is not actionable."""
-    from sysforge.primitives.llvm_state import detect_toolchain_config_mismatch
-
-    report = _report(_state(pkgbase="llvm", install_origin="foreign",
-                            pgo_profdata_mismatch=True))
-    with patch("sysforge.primitives.llvm_state.collect_llvm_state",
-               return_value=report):
-        result = detect_toolchain_config_mismatch(
-            {}, toolchain_cfg={"enabled": True, "compiler": "llvm",
-                               "pgo": True, "skip_build": True})
-    assert result == ()
 
 
 def test_mismatch_collect_failure_is_silent():
@@ -713,12 +672,12 @@ def test_mismatch_collect_failure_is_silent():
     with patch("sysforge.primitives.llvm_state.collect_llvm_state",
                side_effect=FileNotFoundError("pacman")):
         result = detect_toolchain_config_mismatch(
-            {}, toolchain_cfg={"enabled": True, "compiler": "llvm", "pgo": True})
+            {}, toolchain_cfg={"enabled": True, "compiler": "llvm"})
     assert result == ()
 
 
 def test_mismatch_suppressed_when_toolchain_built():
-    """In-place custom/PGO builds install stock-named packages (llvm, clang, …),
+    """In-place builds install stock-named packages (llvm, clang, …),
     which pacman classifies as repo (install_origin='repo') because their names
     exist in a sync DB. A toolchain-owned build_state record proves sysforge
     built them, so the stock-install finding must NOT fire (B5)."""
@@ -727,10 +686,10 @@ def test_mismatch_suppressed_when_toolchain_built():
     report = _report(_state(pkgbase="llvm", install_origin="repo"))
     with patch("sysforge.primitives.llvm_state.collect_llvm_state",
                return_value=report), \
-         patch("sysforge.primitives.llvm_state._toolchain_built_packages",
-               return_value={"llvm"}):
+         patch("sysforge.primitives.llvm_state._toolchain_entries",
+               return_value={"llvm": {"build_mode": "source_built"}}):
         result = detect_toolchain_config_mismatch(
-            {}, toolchain_cfg={"enabled": True, "compiler": "llvm", "pgo": True})
+            {}, toolchain_cfg={"enabled": True, "compiler": "llvm"})
     assert result == ()
 
 
@@ -742,15 +701,15 @@ def test_mismatch_still_flags_stock_when_never_built():
     report = _report(_state(pkgbase="llvm", install_origin="repo"))
     with patch("sysforge.primitives.llvm_state.collect_llvm_state",
                return_value=report), \
-         patch("sysforge.primitives.llvm_state._toolchain_built_packages",
-               return_value=set()):
+         patch("sysforge.primitives.llvm_state._toolchain_entries",
+               return_value={}):
         result = detect_toolchain_config_mismatch(
-            {}, toolchain_cfg={"enabled": True, "compiler": "llvm", "pgo": True})
+            {}, toolchain_cfg={"enabled": True, "compiler": "llvm"})
     assert [f.check_id for f in result] == ["toolchain_stock_install"]
 
 
-def test_mismatch_repo_mode_pacman_pgo_off_is_intended_stock():
-    """pgo off + packages.toml repo_mode=pacman → the stage installs the stock
+def test_mismatch_repo_mode_pacman_is_intended_stock():
+    """packages.toml repo_mode=pacman → the stage installs the stock
     LLVM suite from the repos on purpose, so a stock install is the chosen path,
     not a mismatch; the probe is skipped entirely."""
     from sysforge.primitives.llvm_state import detect_toolchain_config_mismatch
@@ -759,6 +718,29 @@ def test_mismatch_repo_mode_pacman_pgo_off_is_intended_stock():
          patch("sysforge.primitives.llvm_state._packages_repo_mode_is_pacman",
                return_value=True):
         result = detect_toolchain_config_mismatch(
-            {}, toolchain_cfg={"enabled": True, "compiler": "llvm", "pgo": False})
+            {}, toolchain_cfg={"enabled": True, "compiler": "llvm"})
     assert result == ()
     mock_collect.assert_not_called()
+
+
+@pytest.mark.parametrize("cfg, fix", [
+    ({"enabled": True, "compiler": "llvm"}, "sysforge run toolchain"),
+    # the stage would not touch LLVM, so it is not the way out
+    ({"enabled": True, "compiler": "gcc"}, "sysforge revert-to-stock clang llvm"),
+    ({"enabled": True, "compiler": "llvm", "skip_build": True},
+     "sysforge revert-to-stock clang llvm"),
+    ({}, "sysforge revert-to-stock clang llvm"),
+])
+def test_a_build_of_the_removed_pgo_toolchain_is_a_build_to_replace(cfg, fix):
+    """4.0.1-F8: every label it recorded still reads, and names the way out."""
+    from sysforge.primitives import llvm_state
+
+    entries = {"llvm": {"build_mode": "source_built", "toolchain_variant": "pgo_llvm"},
+               "clang": {"build_mode": "bolt_llvm", "toolchain_variant": "pgo_llvm"},
+               "lldb": {"build_mode": "source_built", "toolchain_variant": "stock_llvm"}}
+    with patch.object(llvm_state, "_toolchain_entries", return_value=entries), \
+         patch.object(llvm_state, "_packages_repo_mode_is_pacman", return_value=True):
+        [found] = llvm_state.detect_toolchain_config_mismatch({}, toolchain_cfg=cfg)
+    assert (found.check_id, found.severity, found.remediation) == (
+        "toolchain_removed_build", "warning", fix)
+    assert found.message.startswith("clang, llvm: ")

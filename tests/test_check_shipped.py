@@ -304,9 +304,9 @@ class TestProvisioning:
         repo = copy_shipped_tree(tmp_path)
         git = repo / "PKGBUILD-git"
         text = git.read_text()
-        # Drop the llvm-pgo line from the VCS PKGBUILD only.
+        # Drop the /var/cache line from the VCS PKGBUILD only.
         new = text.replace(
-            "        printf 'd /var/cache/sysforge/llvm-pgo 2775 root sysforge -\\n'\n",
+            "        printf 'd /var/cache/sysforge 2775 root sysforge -\\n'\n",
             "",
         )
         assert new != text
@@ -500,10 +500,10 @@ def _config_dataclass_reads() -> set[str]:
 
     path = REPO / "sysforge/pipeline/stages/toolchain/config.py"
     full = path.read_text(encoding="utf-8")
-    # Scope to from_toml (and the bolt reader it calls). config.py also holds
+    # Scope to from_toml. config.py also holds
     # resolve_packages_repo_mode, which reads *packages.toml* — scanning the
     # whole file would count its `build` key as a toolchain.toml key.
-    wanted = {"from_toml", "bolt_config"}
+    wanted = {"from_toml"}
     chunks = [
         _ast.get_source_segment(full, n)
         for n in _ast.walk(_ast.parse(full))
@@ -512,17 +512,12 @@ def _config_dataclass_reads() -> set[str]:
     assert len(chunks) == len(wanted), "config.py parse sites moved or were renamed"
     src = "\n".join(chunks)
     keys = set(_re2.findall(r'data\.get\(\s*"([a-z_][a-z0-9_]*)"', src))
-    keys |= set(_re2.findall(r'pkgs\.get\(\s*"([a-z_][a-z0-9_]*)"', src))
-    keys |= set(_re2.findall(r'bcfg\.get\(\s*"([a-z_][a-z0-9_]*)"', src))
     # Sub-tables are sections, not top-level keys; the [llvm] section is read by
     # llvm_targets straight off TOOLCHAIN_PATH, so name it explicitly.
-    keys |= {"packages", "bolt", "llvm"}
+    keys |= {"packages", "llvm"}
     # Keys the dataclass carries but resolves through a helper that takes the
     # whole table (asserted separately in the test that calls this).
-    keys |= {"pgo_store", "drift_detect", "profile_store"}
-    # [bolt]/[packages] member keys belong to their section, not the top level.
-    return keys - {"enabled", "libllvm", "training_workload", "pgo", "non_pgo",
-                   "lib32", "training_corpus"} | {"enabled", "pgo"}
+    return keys | {"profile_store"}
 
 
 def _documented_keys(rel_path: str) -> set[str]:
@@ -563,7 +558,7 @@ class TestAllowlistCodeParity:
         compared as sets instead of one-way containment plus a hand-maintained
         set of helper exemptions.
 
-        Three keys are still resolved elsewhere, by helpers that take the whole
+        Two keys are still resolved elsewhere, by helpers that take the whole
         table by design, and the indirection is asserted rather than assumed.
         """
         cs = _load_check_shipped()
@@ -571,13 +566,9 @@ class TestAllowlistCodeParity:
                  | cs._KNOWN_SECTIONS["toolchain.toml"])
         reads = _config_dataclass_reads()
 
-        # pgo_store is read inside primitives.makepkg_pgo.resolve_pgo_store(raw),
-        # which owns its config > env > default precedence and is shared with the
-        # wrapper's orphan-profraw guard.
-        helper = (REPO / "sysforge/primitives/makepkg_pgo.py").read_text()
-        assert 'get("pgo_store")' in helper
-        # profile_store likewise, in resolve_profile_store_root(raw), the root of
-        # the pgo/autofdo/propeller/bolt stores (allowlisted by 3.5.0-F18).
+        helper = (REPO / "sysforge/primitives/profile_store.py").read_text()
+        # profile_store is read in resolve_profile_store_root(raw), the root of the
+        # pgo/autofdo/propeller stores (allowlisted by 3.5.0-F18).
         assert 'get("profile_store")' in helper
         # drift_detect configures *update*'s same-variant drift fingerprint, not
         # anything the toolchain stage does; ToolchainConfig carries it so the
@@ -1197,8 +1188,8 @@ def test_completion_commands_clean_against_real_repo(tmp_path):
     (("sysforge.bash", 'compgen -W "prompt auto off"', 'compgen -W "auto"'),
      "run toolchain --rebuild-soname-consumers: value 'prompt' not offered"),
     # a hand-copied list drifting from its code constant
-    (("_sysforge", ":store:(instr-pgo pgo autofdo propeller bolt)", ":store:(pgo autofdo)"),
-     "list differs from makepkg_pgo.PROFILE_METHODS"),
+    (("_sysforge", ":store:(pgo autofdo propeller instr-pgo bolt)", ":store:(pgo autofdo)"),
+     "list differs from profile_store.PROFILE_METHODS"),
 ])
 def test_completion_commands_flags(tmp_path, edit, expect):
     found = _completion_findings(_completion_repo(tmp_path, edit))

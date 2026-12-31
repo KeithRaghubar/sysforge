@@ -227,7 +227,7 @@ def test_write_state_failure_leaves_the_old_file_and_no_temp(tmp_path, monkeypat
 
 def _writers(tmp_path):
     from sysforge.primitives import (
-        artifacts, build_fingerprint, kbuild_map, kernel_fdo, opt_out,
+        artifacts, kbuild_map, kernel_fdo, opt_out,
         pipeline_state, source_meta, stage_sentinel,
     )
     from sysforge.primitives.build_state import BuildState
@@ -239,7 +239,6 @@ def _writers(tmp_path):
         "opt_out": lambda: opt_out.OptOutList(tmp_path).save({}),
         "artifacts": lambda: artifacts.ArtifactRegistry(tmp_path, tmp_path).save({}),
         "artifacts_ignored": lambda: artifacts.IgnoreList(tmp_path).save({}),
-        "build_fingerprint": lambda: build_fingerprint.save_cache(tmp_path / "c.json", {}),
         "kernel_fdo": lambda: kernel_fdo.write_round(tmp_path, pkgver="1-1", build_dir=None),
         "kbuild_map": lambda: kbuild_map.save_map(tmp_path / "m.json", {}, None),
     }

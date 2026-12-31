@@ -112,7 +112,7 @@ Mechanism lives in the cited §DESIGN section.
   (`BooleanOptionalAction`, `default=None`) resolves via `config.resolve_tristate_flag`. A
   `store_true` flag can only say yes, so one resolved against a config default needs its
   opposite: `check_standards` group `flag_negation` (`4.0.1-B7`) fails it otherwise.
-  §primitives / §`update.py`.
+  §primitives / §`update`.
 - **`toolchain` profile-field expansion**: `profile._expand_toolchain`; `[defaults] toolchain` sync
   via `config.set_default_toolchain`. Distinct from `toolchain.toml compiler`/`toolchain_variant`.
 - **packages.toml `[group.*]` expansion**: `config.expand_package_groups` — never iterate
@@ -124,10 +124,10 @@ Mechanism lives in the cited §DESIGN section.
   `install_reconcile.resolve_installed_name` (the `-sysforge` rename) and then sweeps its `pkgbase`
   siblings, so a split set demotes as a unit (`3.2.0-B15`) — an exact-pkgname lookup silently misses
   both. A member displaced by a *differently named* stock package is surfaced, never demoted
-  (`update_split.annotate_split_members`, `3.2.0-B31`). Stop via `state forget`. §update.
+  (`update.split.annotate_split_members`, `3.2.0-B31`). Stop via `state forget`. §update.
   The *decision* to stop is the opt-out record (`opt_out.OptOutList`, `3.4.0-F4`): written only via
   `verbs.shared.forget_packages(opt_out=…)` (revert/forget, never uninstall), subtracted only in
-  `update_assemble._assemble_package_set`, cleared only by an explicit adoption.
+  `update.assemble._assemble_package_set`, cleared only by an explicit adoption.
 - **`revert-to-stock` branch = rename mode, not a suffix test**: `revert_cmd.plan_revert` classifies
   via `profile.is_optimized_build_mode` then `rename_mode_for_build_mode` — plain `source_built`→
   `reinstall` (`pacman -S <name>`), `conflict` optimized→`replace` (**one** `pacman -S` of every
@@ -161,12 +161,12 @@ Mechanism lives in the cited §DESIGN section.
 - **Hardcoded `-fuse-ld=` reconcile** (linker only; compiler stays `has_hardcoded_gcc`): detect
   `pkgbuild_meta.hardcoded_build_linker`, effective `makepkg_flags.resolve_effective_linker`, patch
   `pkgbuild_patcher.patch_build_linker`. §`pkgbuild_patcher.py`.
-- **Optimization rename/store + PGO/FDO/BOLT** (all coexist via `-sysforge` rename): gate
+- **Optimization rename/store + PGO/FDO** (all coexist via `-sysforge` rename): gate
   `profile.is_optimized_build_mode`; rename `pkgbuild_patcher.patch_package_suffix(mode=conflict|
   coexist)` — a thin wrapper over `patch_pkgbase_rename` (kernel local-rename via
   `BuildOptions.rename_pkgbase_to`, applied first so layers stack), validated G3; stores via
-  `makepkg_pgo.resolve_method_store`.
-  - **Instrumentation PGO** (`primitives/mesa_pgo.py`): `--pgo` on any package via the
+  `profile_store.resolve_method_store`.
+  - **Instrumentation PGO** (`primitives/package_pgo.py`): `--pgo` on any package via the
     `compiler_flags_extra` seam (no `-Db_pgo` patch); `record` keeps stock name, `use` earns
     `-sysforge`. Per-package stores `pgo/<pkgbase>` (mesa too since 4.0.0; `state repair` migrates the old `pgo-mesa`); durable reuse via
     `reuse_profdata`. LLVM-only; warn-list `config.pgo_warns_for`.
@@ -177,15 +177,10 @@ Mechanism lives in the cited §DESIGN section.
     `kernel_fdo.write_round`/`read_round`, `applied.toml` only via `kernel_fdo.write_applied`/
     `read_applied` (a `use` forces `-f` when the profile changed; every `record` forces).
     `capture` read-only; profiles go in via the `extra_env` make-var seam. LLVM-only. §Kernel stage.
-  - **BOLT post-link** (`primitives/bolt.py`, orchestration `toolchain/bolt.py::optimize_in_build`):
-    EXPERIMENTAL, default off. Runs on the Pass-4a **build tree** (unstripped, `--emit-relocs`),
-    then `makepkg --repackage`; never rewrites an installed file. Replace tree files only via
-    `bolt.replace_keep_mtime` (a changed mtime makes ninja relink and undo it). Targets
-    `libclang-cpp` (+ `libLLVM` behind `[bolt] libllvm`), never the clang driver.
   - §CLI Verb / §Flag-Profile / §`pkgbuild_patcher.py`.
 - **Bench engine**: `bench_core.run_toolchain_bench` (and `run_package_bench`, sharing its
   `_sysforge_clang`/`_stock_prefix`) is the one home, called by `bench_cmd` (the
-  verb), `state_cmd` (GAIN, via `bench_core.current_fingerprint`) and the toolchain stage
+  verb) and the toolchain stage
   (`toolchain/measure.py::after_install`, `[bench] after_build`). Never import `bench_cmd` from
   another verb or the pipeline. `bench.toml` only via `primitives/bench_state.py`. §CLI Verb.
 - **Stage step progress** (`3.5.0-F6`): a long stage counts its own steps with `progress.steps`
@@ -212,12 +207,12 @@ Mechanism lives in the cited §DESIGN section.
   in the reserved `[reverted]` namespace (keyed by artifact filename); `install_built` restores it via
   `_restore_reverted_state` when that file installs, so every `install_built` caller passes `state_dir`
   (`3.3.0-B2`). A file no record describes is never reused: `makepkg_wrapper.run` compiles it again
-  (`4.2.0-B15`), except for the kernel and toolchain stages (`owner_stage`, `pgo_managed`).
+  (`4.2.0-B15`), except for the kernel and toolchain stages (`owner_stage`).
 - **First-install notice**: `init_notice.maybe_emit_init_notice` (reads/deletes only; marker created
   solely by the PKGBUILD `post_install` scriptlet). §`init_notice.py`.
 - **Report-block presentation**: `primitives/render.py` (`arrow`, `version_pair`, `tag_header`) —
   the one home for the `[TAG]` gutter and `old → new` / `ver (=)` vocabulary shared by
-  `update_summary` and both `render_preflight`s. **Never hardcode `→` or re-inline the gutter
+  `update.summary` and both `render_preflight`s. **Never hardcode `→` or re-inline the gutter
   literal**; glyphs resolve at format time (idempotent with `log.ui`'s `downgrade_glyphs`).
   **Every pre-flight block emits via `log.ui`, never bare `print()`** — that is what mirrors it
   into the unified run-log; enforced by `tests/test_preflight_logging.py`.
@@ -225,8 +220,8 @@ Mechanism lives in the cited §DESIGN section.
   `version.vercmp_local`); only on a `ui()`/`print()` line, never in text that can reach `error()`.
 - **LLVM source-state**: `llvm_state.collect_llvm_state` — don't call `git_is_dirty`+URL-parse.
 - **Live-config schema and repair**: `primitives/config_schema.py` (`KNOWN_SECTIONS`/`KNOWN_TOP_KEYS`,
-  `OPEN_SECTIONS`, `RETIRED_KEYS`/`RETIRED_VALUES`, `shipped_text`, `inspect`, `clean_text`,
-  `reset_keys_text`); `tools/check_shipped.py` imports its schema. A retired config key or value
+  `OPEN_SECTIONS`, `RETIRED_KEYS`/`MERGED_KEYS`/`RETIRED_VALUES`/`RETIRED_SECTIONS`, `shipped_text`, `inspect`, `clean_text`,
+  `reset_keys_text`); `tools/check_shipped.py` imports its schema. A retired config key, section or value
   gets a row there in the same change; a new key is valid once the shipped default documents it.
 - **Editor/merge-tool launch**: `primitives/editor.py` (`resolve_editor`, `resolve_merge_tool`,
   `run_tty_argv`); `.sfnew` adoption in `config_cmd.ConfigMergeVerb`. §Config Layer.
@@ -268,7 +263,7 @@ Mechanism lives in the cited §DESIGN section.
 - **Sudo credential *lifetime*** (orthogonal to escalation): `primitives/sudo_session.py`
   — `authenticate()` (returns usability, so "not authorized, nothing ran" is
   distinguishable from "ran and failed") + `keepalive(tag=…, enabled=…)` context
-  manager. The two long-building stages, `build_core.build_and_install`, and `update`'s
+  manager. The kernel stage, `build_core.build_and_install`, and `update`'s
   `-Syu` + end-of-run prune window (`3.4.0-B2`) use it;
   never re-roll the daemon. **makepkg never escalates** (`3.4.0-F1`): strip `-s`/`-i`
   and install deps (`build_core.install_missing_repo_deps`) and artifacts
@@ -286,7 +281,7 @@ Mechanism lives in the cited §DESIGN section.
   `None` pkgbase, `3.5.0-B119`), and `auto_repair`'s subproject/submodule download
   (`KIND_SUBPROJECT_FETCH`) — the two `vcs_pkgver` seams must stay gated together. Every seam keys the `--thaw` lift
   on the **authoritative pkgbase**, threaded explicitly (never the checkout dir name — a rename
-  breaks it). A new code-ingress seam gets its own `KIND_*`, never a reuse. `update.py`'s single
+  breaks it). A new code-ingress seam gets its own `KIND_*`, never a reuse. `update/command.py`'s single
   `_raise_if_frozen` is the one home for the non-zero exit. `[aur] enabled = false` is a `NetPolicy`
   field (`KIND_AUR_CLONE`/`KIND_AUR_RPC`), enforced in `aur.py`'s four network functions plus the
   scheduler's `is_aur_checkout` gate; never by checking a `source` label alone. §Config Layer / §primitives-layer.
@@ -294,16 +289,13 @@ Mechanism lives in the cited §DESIGN section.
 ## Toolchain & kernel deep invariants (rationale: DESIGN.md §07)
 
 - **Both stages are packages, not modules** (`pipeline/stages/{toolchain,kernel}/`). Two rules keep
-  the split honest: modules call each other **module-qualified** (`profdata.pgo_install(...)`, never
+  the split honest: modules call each other **module-qualified** (`install.install_suite(...)`, never
   a bare imported name) so a test patch on the owning module reaches every caller; and a name that
   **crosses a module boundary is public**. Each `__init__` re-exports the public names, so the old
   flat import paths still resolve. §07.
 - **Stage config is parsed once at entry** into a frozen `ToolchainConfig`/`KernelConfig`
   (`<stage>/config.py::from_toml`) — **never re-read a TOML key at a use site**, and never default
-  one there. `raw` is kept only for the store resolvers (`resolve_pgo_store`,
-  `bolt.resolve_store`), `resolve_pkgbuild_src_dir` and the Pass-4 `config_digest` (which must
-  keep hashing the raw table, via `reuse_digest_raw` minus the build-inert `[bench]`, or every reuse
-  cache key changes).
+  one there. `raw` is kept only for the profile-store resolvers and `resolve_pkgbuild_src_dir`.
   `KernelConfig.compiler` is `str | None`: unset means "inherit from pipeline state". §Config Layer.
 
 - **Health = exactly two checkers**: `toolchain/verify.py::verify_llvm_install` (`run toolchain`) +
@@ -311,23 +303,11 @@ Mechanism lives in the cited §DESIGN section.
   `llvm_state.detect_toolchain_config_mismatch` are facts, **not** a third checker.
 - **Stages = 3 gates, build split from install, snapshot+auto-restore.** Build is `install=False`;
   Gate 2 outside `sentinel_scope`, install→Gate-3→rollback inside. **GCC path never builds GCC**
-  (register-only). LLVM `pgo=false` + repo_mode=`pacman` → install stock from repos, replacing
-  tracked sysforge builds (`toolchain_members`); **PGO always builds from source** and is
-  deprecated (`4.0.1-F7`): a new PGO-only key or flag warns in `toolchain/config.py`. `repo_mode` read via `config.resolve_repo_mode` only.
-- **The pgo PKGBUILD gets PGO only as LLVM cmake options** (`4.0.0-B12`): `BuildOptions.llvm_pgo`
-  → `pkgbuild_patcher.patch_llvm_pgo` (Pass 1 generate, Pass 4a + BOLT repackage use), never
-  `compiler_flags_extra`: makepkg's exported CFLAGS reach the runtimes sub-build, which the
-  just-built clang compiles. 4b/4c are separate PKGBUILDs and keep `-fprofile-use` CFLAGS.
-  Generate also appends `render_llvm_pgo_runtime_block` to `prepare()` (`4.0.0-B15`): the host
-  profile archive goes on `LLVM_PGO_HOST_TOOLS` only, never a runtimes-wide link setting (it
-  reaches compiler-rt's i386 links: probes drop i386 silently or `.so` links fail).
-- **Pass-4 builds non-pgo against the libLLVM it ships** (`CMAKE_PREFIX_PATH` **and** forced
-  `-DLLVM_DIR` via `patch_llvm_dir`; staging3 needs both `llvm-libs`+`llvm`). Build reuse opt-in via
-  `build_fingerprint.py` (`--reuse-built`, fail-safe to rebuild; bump `_SCHEMA` on new inputs).
-- **Pass-3 training corpus**: `resolve_training_corpus`; extras (mesa) compile with the instrumented
-  stage1 clang so profraw merges into the one `clang.profdata` — never installed, never
-  `-fprofile-use` (`pgo_reuse=False`), no profile-runtime force-load. Best-effort (a failure
-  warns and Pass 4 proceeds); toolchain builds are batch, so no menu abort exists. PGO path only.
+  (register-only). LLVM + repo_mode=`pacman` → install stock from repos, replacing
+  tracked sysforge builds (`toolchain_members`); `build_from_source` → one plain build of the suite. `repo_mode` read via `config.resolve_repo_mode` only.
+- **The PGO and BOLT toolchain build is gone** (`4.0.1-F8`, 5.0.0). Its labels (`pgo_llvm`, `bolt_llvm`)
+  and stores are read as leftovers to replace or delete, never written: `llvm_state._toolchain_entries`,
+  `profile_store.LEFTOVER_METHODS`, `toolchain/identity.py::installed_variant`. An old record must never error.
 - **libLLVM soname-bump → consumer rebuild**: `assess_libllvm_soname_impact` / `gates.gate_soname_consumers`
   (after Gate 3, outside sentinel). No parallel reverse-dep scanner.
 - **libLLVM `std::` export parity** (`3.5.0-F4`): the table is `primitives/llvm_std_exports.py`
@@ -350,5 +330,5 @@ Mechanism lives in the cited §DESIGN section.
   `pkgbuild_patcher.patch_kernel_subpackages` (disabling
   headers keeps the Gate-1 DKMS warning); boot-safety in `kernel_safety.py`/`device_probe`. §Kernel.
 
-`run toolchain`, `run kernel`, and the PGO profdata-reuse path are stable but default `enabled =
+`run toolchain` and `run kernel` are stable but default `enabled =
 false` (opt-in — don't flip). `run toolchain` defaults `compiler = "gcc"`.

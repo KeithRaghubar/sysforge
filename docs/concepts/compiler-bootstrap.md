@@ -115,8 +115,9 @@ That makes replacing a toolchain unusually risky:
 
 ## In sysforge
 
-With `pgo = true`, `sysforge run toolchain` runs this sequence for LLVM (deprecated: the
-repos' clang is now built this way itself): an instrumented build, training on the
-packages you choose, an optimized build, optionally BOLT, then an audit, one install of the
-whole suite with a snapshot to restore, and a verification. The toolchain section of the
-[PGO guide](../guides/pgo.md#toolchain-pgo-optimized-clang) covers running it.
+sysforge does not run this sequence: the clang in the Arch repos is already built with PGO and
+LTO. `sysforge run toolchain` installs that build, or with `repo_mode = "build_from_source"`
+compiles the suite once with the installed clang. Either way it follows the rules above for
+replacing a toolchain: for a source build, an audit first, then one install of the whole suite
+with a snapshot to restore, and a verification. The [PGO guide](../guides/pgo.md) covers
+profiles for packages and the kernel.

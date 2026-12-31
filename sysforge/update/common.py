@@ -5,10 +5,9 @@
 """Shared leaf for the update pipeline's cross-phase constants and predicates.
 
 These symbols are needed by more than one update phase module (the version
-check in ``update_version`` and the source-sync orchestration in ``update``),
+check in ``update.version`` and the source-sync orchestration in ``update``),
 so they live here — a pure leaf that imports only from the primitives layer —
-to avoid a facade-import-order cycle. ``update.py`` re-exports them so existing
-``from sysforge.update import _is_vcs`` call sites keep working.
+to keep the package's imports one-way.
 """
 
 from sysforge.primitives.source_sync import (

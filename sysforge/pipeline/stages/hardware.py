@@ -157,12 +157,6 @@ def _has_nvme(lspci_text: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# LLVM target detection (used by pkgbuild_patcher when building llvm/clang/
-# compiler-rt to filter LLVM_TARGETS_TO_BUILD down to what this host
-# actually uses).
-# ---------------------------------------------------------------------------
-
-# ---------------------------------------------------------------------------
 # Architecture-aware kconfig disable
 #
 # Each entry in _ARCH_OWNED_KCONFIG maps a kernel architecture "domain" to

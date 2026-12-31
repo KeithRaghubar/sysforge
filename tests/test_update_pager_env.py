@@ -19,7 +19,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from sysforge.update import _suppress_pagers_in_env
+from sysforge.update.command import _suppress_pagers_in_env
 
 
 _KEYS = ("PAGER", "GIT_PAGER", "SYSTEMD_PAGER", "LESS")
@@ -136,6 +136,6 @@ def test_terminal_reset_saves_cursor_before_leaving_alt_screen():
     prompt overwrote the run's output. A DECSC right before it makes that
     restore a no-op on the normal screen, while a real alt-screen exit still
     gets the cursor its ``?1049h`` saved (the saved cursor is per buffer)."""
-    from sysforge.update import _TERMINAL_RESET
+    from sysforge.update.command import _TERMINAL_RESET
 
     assert "\x1b7\x1b[?1049l" in _TERMINAL_RESET

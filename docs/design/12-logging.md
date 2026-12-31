@@ -34,7 +34,7 @@ Decision test for each site: *is this the answer, or narration about producing t
 3. Else the `[log] verbosity` key in `sysforge.toml` (integer 0–3, clamped; non-int/unreadable ignored → never aborts startup).
 4. Else 0.
 
-The shipped default stays 0; the config key lets a user opt into a quieter or more verbose baseline without changing it. Golden-output regression tests assert that default-level (`verbosity=0`) output of a representative dry-run carries no `[INFO]`/`[WARN]` lines — the primary guard against future features re-leaking narration into `ui()`. Two stages anchor the guard: the day-to-day `packages` stage (`_load_packages`) and, extending the sweep to the interactive/bootstrap path, the `configure` stage's dry-run (both in their respective stage tests). The re-levelling audit covers every stage — `partition`/`install`, `hardware`, `configure`, `reconfigure`, `kernel`, `toolchain` — demoting progress narration ("Probing hardware…", "Building kernel…", "[PGO] 3/4 complete", per-step "wrote/synced/installed" confirmations) to `info()` while keeping prompts, plan tables, section headers, dry-run previews, and check results as `ui()`. Tests run at verbosity 2 (all messages visible).
+The shipped default stays 0; the config key lets a user opt into a quieter or more verbose baseline without changing it. Golden-output regression tests assert that default-level (`verbosity=0`) output of a representative dry-run carries no `[INFO]`/`[WARN]` lines — the primary guard against future features re-leaking narration into `ui()`. Two stages anchor the guard: the day-to-day `packages` stage (`_load_packages`) and, extending the sweep to the interactive/bootstrap path, the `configure` stage's dry-run (both in their respective stage tests). The re-levelling audit covers every stage — `partition`/`install`, `hardware`, `configure`, `reconfigure`, `kernel`, `toolchain` — demoting progress narration ("Probing hardware…", "Building kernel…", per-step "wrote/synced/installed" confirmations) to `info()` while keeping prompts, plan tables, section headers, dry-run previews, and check results as `ui()`. Tests run at verbosity 2 (all messages visible).
 
 ### Colour
 
@@ -101,8 +101,7 @@ The lifecycle primitive (`log.open_unified_log` / `close_unified_log`) is the si
 | `--log-dir <path>` | `run pipeline`, `run packages`, `run kernel`, `build` | Override log file directory |
 | `--truncate-log` | `run pipeline` | Truncate unified log before run |
 | `--persist-log` | `run pipeline`, `run toolchain`, `run packages`, `run kernel`, `build` | Keep log files after success |
-| `--rebuild-profdata` | `run toolchain` | Force full 4-pass PGO build even if compatible profdata exists |
-| `--yes` | `run toolchain` | Bypass all PGO confirmation prompts (required for non-interactive PGO runs) |
+| `--yes` | `run toolchain` | Answer the confirmation before a from-source build |
 | `--cleansrc` | `build`, `update`, `fetch`, `run toolchain` | Purge each package's src dir and re-clone before fetching/building. Refuses (per package) on uncommitted changes, ahead-of-upstream commits, or `diverged_user` state |
 | `--cleansrc-force` | `build`, `update`, `fetch`, `run toolchain` | Like `--cleansrc` but bypasses the dirty/diverged guard. Use when the upstream rewrote history (e.g. Arch packaging repos force-push every release) and the local commits have no value to preserve |
 
@@ -162,7 +161,7 @@ emitted the bare names.
 
 **`[FLAG]` coverage (by design, partial).** Emitted for: CLI toolchain overrides (`--cc`, `--cxx`, `--ld`), linker token replacement and injection, linker guard stripping, RUSTFLAGS linker reconciliation, GCC thin-LTO rewrite, GCC+lld LTO disabling. Profile-side append-merge logging — conflict-group firing (group name, evicted tokens, inserted token) and prefix-match token replacement during `merge_extends` — moved to `[PROFILE]` in P3.1. Not emitted for: `apply_patch_pkgbuild` token changes (those use `[PATCH]`).
 
-`[PGO]` was retired in P2b.6c: PGO build narration now logs under `[BUILD]` (build path) and `[TOOLCHAIN]` (toolchain stage), with "PGO"/"profdata" carried in the message text rather than a dedicated tag.
+`[PGO]` was retired in P2b.6c: PGO build narration logs under `[BUILD]`, with "PGO"/"profdata" carried in the message text. `[PKGPGO]` is only the profile store and merge (`primitives/package_pgo.py`).
 
 **Profile / config subsystem:**
 
@@ -197,7 +196,7 @@ emitted the bare names.
 | `[PARTITION]` | Stage 1 (install): GPT partitioning, mkfs, mount |
 | `[PIPELINE]` | Stage sequencing, checkpoint events |
 | `[RECONFIGURE]` | Stage 4: pre-build checkpoint and config review |
-| `[TOOLCHAIN]` | Stage 5: LLVM/GCC build, PGO pass orchestration |
+| `[TOOLCHAIN]` | Stage 5: LLVM install or build, GCC registration |
 
 **Commands:**
 

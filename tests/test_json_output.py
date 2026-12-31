@@ -215,7 +215,7 @@ def test_update_dry_run_json_lists_flag_drift_promotion(
         update_scenario, capsys, verbose, monkeypatch):
     """3.5.0-B5: a dry run with --rebuild-on-flag-drift reports the package
     the real run would rebuild, not UP_TO_DATE."""
-    from sysforge import update
+    from sysforge.update import command as update
     from sysforge.primitives.flag_drift import STATUS_DRIFTED, FlagDriftResult
     monkeypatch.setattr(log, "_DRY_RUN", True)
     monkeypatch.setattr(update, "resolve_flag_drift",

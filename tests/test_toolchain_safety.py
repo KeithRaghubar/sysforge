@@ -303,31 +303,6 @@ def test_check_multilib_disabled_is_brick(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# detect_residual_instrumentation
-# ---------------------------------------------------------------------------
-
-def test_detect_residual_instrumentation_clean(tmp_path, monkeypatch):
-    monkeypatch.setattr(ts, "_USR_LIB", tmp_path)  # no libLLVM-*.so present
-    monkeypatch.setattr(ts, "_system_llvm_static_is_instrumented", lambda: False)
-    assert ts.detect_residual_instrumentation() == []
-
-
-def test_detect_residual_instrumentation_instrumented_shared_lib_warns(tmp_path, monkeypatch):
-    so = tmp_path / "libLLVM-22.so"
-    so.touch()
-    monkeypatch.setattr(ts, "_USR_LIB", tmp_path)
-    monkeypatch.setattr(ts, "_system_llvm_static_is_instrumented", lambda: False)
-    monkeypatch.setattr(
-        ts, "_run",
-        lambda cmd, **k: MagicMock(returncode=0, stdout="  [11] __llvm_prf_names\n", stderr=""),
-    )
-    findings = ts.detect_residual_instrumentation()
-    assert len(findings) == 1
-    assert not findings[0].is_brick  # advisory
-    assert "instrumented" in findings[0].message
-
-
-# ---------------------------------------------------------------------------
 # assess_libllvm_soname_impact — pre-build reverse-dependency assessment
 # ---------------------------------------------------------------------------
 

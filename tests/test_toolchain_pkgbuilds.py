@@ -286,28 +286,7 @@ def test_show_version_changes_tolerates_unreadable_pkgbuild(tmp_path, capsys):
 
 from sysforge.pipeline.stages.toolchain.pkgbuilds import (  # noqa: E402
     install_names,
-    partition_by_pkgbuild,
 )
-
-
-def test_partition_moves_names_built_by_a_pgo_pkgbuild_into_pgo(tmp_path):
-    """clang/lld come out of the llvm PKGBUILD now: building them in Pass 2 and
-    4b would rebuild the whole llvm tree twice more."""
-    llvm, spirv = tmp_path / "llvm/PKGBUILD", tmp_path / "spirv-llvm-translator/PKGBUILD"
-    pgo, non_pgo, lib32 = partition_by_pkgbuild(
-        {"llvm": llvm, "llvm-libs": llvm},
-        {"clang": llvm, "lld": llvm, "spirv-llvm-translator": spirv},
-        {},
-    )
-    assert pgo == {"llvm": llvm, "llvm-libs": llvm, "clang": llvm, "lld": llvm}
-    assert non_pgo == {"spirv-llvm-translator": spirv}
-    assert lib32 == {}
-
-
-def test_partition_leaves_the_split_layout_alone(tmp_path):
-    llvm, clang = tmp_path / "llvm/PKGBUILD", tmp_path / "clang/PKGBUILD"
-    pgo, non_pgo, _ = partition_by_pkgbuild({"llvm": llvm}, {"clang": clang}, {})
-    assert pgo == {"llvm": llvm} and non_pgo == {"clang": clang}
 
 
 def test_install_names_adds_installed_members_only(tmp_path, monkeypatch):
@@ -363,13 +342,6 @@ def test_preflight_with_no_llvm_in_scope_does_nothing(preflight):
 def test_preflight_strict_off_lets_dirty_trees_through(preflight):
     preflight.strict = False
     _run()
-
-
-def test_preflight_strict_off_still_refuses_a_profdata_mismatch(preflight):
-    preflight.strict = False
-    preflight.mismatch = True
-    with pytest.raises(RuntimeError, match="pre-flight refused"):
-        _run()
 
 
 def test_preflight_non_interactive_refuses_with_the_bypass_hint(preflight):

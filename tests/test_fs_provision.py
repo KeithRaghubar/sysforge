@@ -17,7 +17,6 @@ from sysforge.primitives.fs_provision import (
     SYSFORGE_GROUP,
     FsProvisionError,
     build_user,
-    empty_dir_contents,
     ensure_writable_dir,
 )
 
@@ -251,52 +250,6 @@ def test_ensure_writable_dir_sudo_missing_raises(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# empty_dir_contents
-# ---------------------------------------------------------------------------
-
-
-def test_empty_dir_contents_keeps_node_clears_tree(tmp_path):
-    """Contents (files + nested dirs) are removed; the node itself survives —
-    this is what avoids the rmtree-EACCES on a root-owned parent."""
-    pgo_store = tmp_path / "llvm-pgo"
-    pgo_store.mkdir()
-    (pgo_store / "clang.profdata").write_text("x")
-    nested = pgo_store / "sub" / "deep"
-    nested.mkdir(parents=True)
-    (nested / "run.profraw").write_text("y")
-
-    empty_dir_contents(pgo_store)
-
-    assert pgo_store.is_dir()
-    assert list(pgo_store.iterdir()) == []
-
-
-def test_empty_dir_contents_dry_run_and_missing(tmp_path):
-    pgo_store = tmp_path / "llvm-pgo"
-    pgo_store.mkdir()
-    (pgo_store / "f").write_text("x")
-    empty_dir_contents(pgo_store, dry_run=True)
-    assert (pgo_store / "f").exists()
-    # Missing path is a silent no-op.
-    empty_dir_contents(tmp_path / "does-not-exist")
-
-
-def test_empty_dir_contents_removes_symlink_without_following(tmp_path):
-    """A symlinked child is unlinked, never recursed into."""
-    pgo_store = tmp_path / "llvm-pgo"
-    pgo_store.mkdir()
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    (outside / "keep").write_text("keep")
-    (pgo_store / "link").symlink_to(outside)
-
-    empty_dir_contents(pgo_store)
-
-    assert list(pgo_store.iterdir()) == []
-    assert (outside / "keep").exists()  # link target untouched
-
-
-# ---------------------------------------------------------------------------
 # 3.5.0-B77: no sudo over a planted symlink
 # ---------------------------------------------------------------------------
 
@@ -337,63 +290,6 @@ def test_symlinked_ancestor_in_a_root_only_dir_is_fine(tmp_path):
     real.mkdir()
     (sysdir / "home").symlink_to(real)
     fs_provision._refuse_planted_symlink(sysdir / "home" / "x" / "y")  # no raise
-
-
-# ---------------------------------------------------------------------------
-# Private build prefixes in a shared directory (3.5.0-B54)
-# ---------------------------------------------------------------------------
-
-def test_ensure_private_dir_creates_0700(tmp_path):
-    import stat as _stat
-    d = fs_provision.ensure_private_dir(tmp_path / "stage1")
-    assert _stat.S_IMODE(d.stat().st_mode) == 0o700
-
-
-def test_ensure_private_dir_accepts_its_own_existing_dir(tmp_path):
-    d = tmp_path / "stage1"
-    d.mkdir(mode=0o755)
-    assert fs_provision.ensure_private_dir(d) == d
-
-
-def test_private_dir_refuses_a_symlink(tmp_path):
-    (tmp_path / "elsewhere").mkdir()
-    link = tmp_path / "stage1"
-    link.symlink_to(tmp_path / "elsewhere")
-    with pytest.raises(fs_provision.FsProvisionError, match="symlink"):
-        fs_provision.ensure_private_dir(link)
-    with pytest.raises(fs_provision.FsProvisionError, match="symlink"):
-        fs_provision.check_private_dir(link, check_mode=False)
-
-
-def test_private_dir_refuses_another_users_dir(tmp_path, monkeypatch):
-    d = tmp_path / "stage1"
-    d.mkdir(mode=0o700)
-    monkeypatch.setattr(fs_provision.os, "geteuid", lambda: d.stat().st_uid + 1)
-    with pytest.raises(fs_provision.FsProvisionError, match="owned by uid"):
-        fs_provision.ensure_private_dir(d)
-    with pytest.raises(fs_provision.FsProvisionError, match="owned by uid"):
-        fs_provision.check_private_dir(d, check_mode=False)
-
-
-def test_private_dir_refuses_a_dir_others_can_write(tmp_path):
-    d = tmp_path / "stage1"
-    d.mkdir()
-    d.chmod(0o777)
-    with pytest.raises(fs_provision.FsProvisionError, match="others can write"):
-        fs_provision.check_private_dir(d)
-    # About to be purged: its mode is irrelevant.
-    fs_provision.check_private_dir(d, check_mode=False)
-
-
-def test_private_dir_refuses_a_plain_file(tmp_path):
-    f = tmp_path / "stage1"
-    f.write_text("")
-    with pytest.raises(fs_provision.FsProvisionError, match="not a directory"):
-        fs_provision.check_private_dir(f)
-
-
-def test_check_private_dir_passes_a_missing_path(tmp_path):
-    fs_provision.check_private_dir(tmp_path / "absent")
 
 
 def test_remove_tree_never_follows_a_link(tmp_path):

@@ -49,7 +49,7 @@ def _check_instrumented_builds(bs) -> list[diag.Finding] | diag.Skip:
     binary. Fail-soft: a resolution error yields no findings.
     """
     try:
-        from sysforge.primitives import mesa_pgo
+        from sysforge.primitives import package_pgo
     except Exception:
         return diag.Skip("PGO store module unavailable")
     out: list[diag.Finding] = []
@@ -65,9 +65,9 @@ def _check_instrumented_builds(bs) -> list[diag.Finding] | diag.Skip:
             continue
         seen.add(pkgbase)
         try:
-            store = mesa_pgo.resolve_store(pkgbase=pkgbase)
-            profraw = mesa_pgo.list_profraw(store)
-            has_profdata = mesa_pgo.profdata_path(pkgbase=pkgbase).exists()
+            store = package_pgo.resolve_store(pkgbase=pkgbase)
+            profraw = package_pgo.list_profraw(store)
+            has_profdata = package_pgo.profdata_path(pkgbase=pkgbase).exists()
         except Exception:  # noqa: S112 — best-effort PGO-state probe, skip on failure
             continue
         if profraw and not has_profdata:
@@ -94,11 +94,11 @@ def _check_legacy_state(bs) -> list[diag.Finding]:
     pre-4.0.0 ``pgo-mesa`` profile store. sysforge reads neither any more, so
     an entry left as ``pgo_mesa`` is no longer treated as optimized; one
     ``state repair`` fixes both (3.5.0-F17)."""
-    from sysforge.primitives import mesa_pgo
+    from sysforge.primitives import package_pgo
     from sysforge.primitives.build_state import LEGACY_BUILD_MODE_TOKENS
     stale = sorted(name for name, rec in bs.all_packages().items()
                    if rec.get("build_mode") in LEGACY_BUILD_MODE_TOKENS)
-    moves = mesa_pgo.legacy_store_moves()
+    moves = package_pgo.legacy_store_moves()
     if not stale and not moves:
         return []
     parts = []

@@ -2,13 +2,13 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Tests for primitives/mesa_pgo.py — mesa instrumentation-PGO orchestration."""
+"""Tests for primitives/package_pgo.py — instrumentation-PGO orchestration."""
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from sysforge.primitives import mesa_pgo
+from sysforge.primitives import package_pgo
 from sysforge.primitives import run as run_seam
 
 
@@ -20,30 +20,30 @@ def test_store_is_pgo_method_target_subdir(monkeypatch):
     # Default root, no override: <profile_store_root>/pgo/mesa. Opts out of
     # conftest's store isolation (path only, no I/O).
     monkeypatch.delenv("SYSFORGE_PROFILE_STORE", raising=False)
-    store = mesa_pgo.resolve_store({})
+    store = package_pgo.resolve_store({})
     assert (store.parent.name, store.name) == ("pgo", "mesa")
     assert store.parent.parent.name == "sysforge"
 
 
 def test_store_honours_profile_store_override(tmp_path):
-    store = mesa_pgo.resolve_store({"profile_store": str(tmp_path)})
+    store = package_pgo.resolve_store({"profile_store": str(tmp_path)})
     assert store == tmp_path / "pgo" / "mesa"
 
 
 def test_profdata_path_under_store():
-    assert mesa_pgo.profdata_path({}).name == "mesa.profdata"
-    assert mesa_pgo.profdata_path({}).parent == mesa_pgo.resolve_store({})
+    assert package_pgo.profdata_path({}).name == "mesa.profdata"
+    assert package_pgo.profdata_path({}).parent == package_pgo.resolve_store({})
 
 
 def test_generate_flag_bakes_store_path(tmp_path):
-    assert mesa_pgo.generate_flag(tmp_path) == f"-fprofile-generate={tmp_path}"
+    assert package_pgo.generate_flag(tmp_path) == f"-fprofile-generate={tmp_path}"
 
 
 def test_build_mode_is_optimized():
     from sysforge.primitives.profile import is_optimized_build_mode
 
-    assert mesa_pgo.BUILD_MODE == "pgo"
-    assert is_optimized_build_mode(mesa_pgo.BUILD_MODE)
+    assert package_pgo.BUILD_MODE == "pgo"
+    assert is_optimized_build_mode(package_pgo.BUILD_MODE)
     # mesa's own token was retired in 4.0.0 (3.5.0-F17): no longer optimized.
     assert not is_optimized_build_mode("pgo_mesa")
 
@@ -53,7 +53,7 @@ def test_build_mode_is_optimized():
 # ---------------------------------------------------------------------------
 
 def test_list_profraw_empty_when_dir_absent(tmp_path):
-    assert mesa_pgo.list_profraw(tmp_path / "nope") == []
+    assert package_pgo.list_profraw(tmp_path / "nope") == []
 
 
 def test_list_profraw_finds_nested(tmp_path):
@@ -62,7 +62,7 @@ def test_list_profraw_finds_nested(tmp_path):
     sub.mkdir()
     (sub / "b.profraw").write_text("y")
     (tmp_path / "ignore.txt").write_text("z")
-    found = {p.name for p in mesa_pgo.list_profraw(tmp_path)}
+    found = {p.name for p in package_pgo.list_profraw(tmp_path)}
     assert found == {"a.profraw", "b.profraw"}
 
 
@@ -71,8 +71,8 @@ def test_list_profraw_finds_nested(tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_merge_no_profraw_raises_actionable(tmp_path):
-    with pytest.raises(mesa_pgo.MesaPgoError) as exc:
-        mesa_pgo.merge_profraw(tmp_path)
+    with pytest.raises(package_pgo.PackagePgoError) as exc:
+        package_pgo.merge_profraw(tmp_path)
     assert "--pgo=record" in str(exc.value)
 
 
@@ -81,29 +81,29 @@ def test_merge_no_profraw_reuses_existing_profdata(tmp_path, monkeypatch):
     # consuming build failed downstream) must NOT hard-abort: the merged
     # profdata is the durable, consumable artifact. Return it as-is without
     # invoking llvm-profdata.
-    out = tmp_path / mesa_pgo.profdata_name("mesa")
+    out = tmp_path / package_pgo.profdata_name("mesa")
     out.write_text("merged-already")
 
     def explode(*a, **kw):  # llvm-profdata must not be touched
         raise AssertionError("merge invoked despite an existing profdata + no raw")
 
     monkeypatch.setattr(run_seam.subprocess, "run", explode)
-    assert mesa_pgo.merge_profraw(tmp_path) == out
+    assert package_pgo.merge_profraw(tmp_path) == out
     assert out.read_text() == "merged-already"
 
 
 def test_merge_missing_tool_raises(tmp_path, monkeypatch):
     (tmp_path / "a.profraw").write_text("x")
-    monkeypatch.setattr(mesa_pgo.shutil, "which", lambda _t: None)
-    with pytest.raises(mesa_pgo.MesaPgoError) as exc:
-        mesa_pgo.merge_profraw(tmp_path)
+    monkeypatch.setattr(package_pgo.shutil, "which", lambda _t: None)
+    with pytest.raises(package_pgo.PackagePgoError) as exc:
+        package_pgo.merge_profraw(tmp_path)
     assert "llvm-profdata" in str(exc.value)
 
 
 def test_merge_success_invokes_llvm_profdata(tmp_path, monkeypatch):
     (tmp_path / "a.profraw").write_text("x")
     (tmp_path / "b.profraw").write_text("y")
-    monkeypatch.setattr(mesa_pgo.shutil, "which", lambda _t: "/usr/bin/llvm-profdata")
+    monkeypatch.setattr(package_pgo.shutil, "which", lambda _t: "/usr/bin/llvm-profdata")
 
     calls = {}
 
@@ -115,8 +115,8 @@ def test_merge_success_invokes_llvm_profdata(tmp_path, monkeypatch):
         return subprocess.CompletedProcess(argv, 0, "", "")
 
     monkeypatch.setattr(run_seam.subprocess, "run", fake_run)
-    out = mesa_pgo.merge_profraw(tmp_path)
-    assert out == tmp_path / mesa_pgo.profdata_name("mesa")
+    out = package_pgo.merge_profraw(tmp_path)
+    assert out == tmp_path / package_pgo.profdata_name("mesa")
     assert out.read_text() == "merged"
     assert calls["argv"][0] == "llvm-profdata"
     assert "merge" in calls["argv"]
@@ -131,7 +131,7 @@ def test_merge_prunes_profraw_after_success(tmp_path, monkeypatch):
     raws = [tmp_path / "a.profraw", tmp_path / "b.profraw"]
     for r in raws:
         r.write_text("raw")
-    monkeypatch.setattr(mesa_pgo.shutil, "which", lambda _t: "/usr/bin/llvm-profdata")
+    monkeypatch.setattr(package_pgo.shutil, "which", lambda _t: "/usr/bin/llvm-profdata")
 
     def fake_run(argv, **kw):
         out_idx = argv.index("--output") + 1
@@ -139,10 +139,10 @@ def test_merge_prunes_profraw_after_success(tmp_path, monkeypatch):
         return subprocess.CompletedProcess(argv, 0, "", "")
 
     monkeypatch.setattr(run_seam.subprocess, "run", fake_run)
-    out = mesa_pgo.merge_profraw(tmp_path)
+    out = package_pgo.merge_profraw(tmp_path)
     assert out.read_text() == "merged"
     # Raw inputs gone; only the merged profdata remains.
-    assert mesa_pgo.list_profraw(tmp_path) == []
+    assert package_pgo.list_profraw(tmp_path) == []
     for r in raws:
         assert not r.exists()
 
@@ -151,10 +151,10 @@ def test_merge_folds_existing_profdata(tmp_path, monkeypatch):
     # Pruning the raw is only safe if the accumulated signal lives in the
     # profdata — so a re-merge must pass the existing profdata as an input
     # (cumulative, like the toolchain), not start from scratch.
-    out = tmp_path / mesa_pgo.profdata_name("mesa")
+    out = tmp_path / package_pgo.profdata_name("mesa")
     out.write_text("prior")
     (tmp_path / "new.profraw").write_text("raw")
-    monkeypatch.setattr(mesa_pgo.shutil, "which", lambda _t: "/usr/bin/llvm-profdata")
+    monkeypatch.setattr(package_pgo.shutil, "which", lambda _t: "/usr/bin/llvm-profdata")
 
     calls = {}
 
@@ -165,26 +165,26 @@ def test_merge_folds_existing_profdata(tmp_path, monkeypatch):
         return subprocess.CompletedProcess(argv, 0, "", "")
 
     monkeypatch.setattr(run_seam.subprocess, "run", fake_run)
-    mesa_pgo.merge_profraw(tmp_path)
+    package_pgo.merge_profraw(tmp_path)
     # The prior profdata path is among the merge *inputs* (not just the
     # --output target), so accumulated signal survives the raw being pruned.
     argv = calls["argv"]
     out_idx = argv.index("--output") + 1
     inputs = [a for i, a in enumerate(argv) if i not in (0, out_idx - 1, out_idx)]
-    assert any(a.endswith(mesa_pgo.profdata_name("mesa")) for a in inputs)
+    assert any(a.endswith(package_pgo.profdata_name("mesa")) for a in inputs)
     assert out.read_text() == "remerged"
 
 
 def test_merge_tool_failure_raises_with_stderr(tmp_path, monkeypatch):
     (tmp_path / "a.profraw").write_text("x")
-    monkeypatch.setattr(mesa_pgo.shutil, "which", lambda _t: "/usr/bin/llvm-profdata")
+    monkeypatch.setattr(package_pgo.shutil, "which", lambda _t: "/usr/bin/llvm-profdata")
     monkeypatch.setattr(
         run_seam.subprocess,
         "run",
         lambda argv, **kw: subprocess.CompletedProcess(argv, 1, "", "corrupt profile"),
     )
-    with pytest.raises(mesa_pgo.MesaPgoError) as exc:
-        mesa_pgo.merge_profraw(tmp_path)
+    with pytest.raises(package_pgo.PackagePgoError) as exc:
+        package_pgo.merge_profraw(tmp_path)
     assert "corrupt profile" in str(exc.value)
 
 
@@ -194,26 +194,26 @@ def test_merge_tool_failure_raises_with_stderr(tmp_path, monkeypatch):
 
 def test_reuse_profdata_none_when_never_collected(tmp_path):
     # No prior --pgo=use ⇒ no merged profile ⇒ a plain rebuild stays stock.
-    assert mesa_pgo.reuse_profdata({"profile_store": str(tmp_path)}) is None
+    assert package_pgo.reuse_profdata({"profile_store": str(tmp_path)}) is None
 
 
 def test_reuse_profdata_returns_existing_merged_profile(tmp_path):
     # A prior `build mesa --pgo=use` left a merged mesa.profdata in the store;
     # a subsequent source rebuild reuses it instead of producing stock mesa.
-    store = mesa_pgo.resolve_store({"profile_store": str(tmp_path)})
+    store = package_pgo.resolve_store({"profile_store": str(tmp_path)})
     store.mkdir(parents=True)
-    pd = store / mesa_pgo.profdata_name("mesa")
+    pd = store / package_pgo.profdata_name("mesa")
     pd.write_text("merged")
-    assert mesa_pgo.reuse_profdata({"profile_store": str(tmp_path)}) == pd
+    assert package_pgo.reuse_profdata({"profile_store": str(tmp_path)}) == pd
 
 
 def test_reuse_profdata_ignores_bare_profraw(tmp_path):
     # record-only (profraw present, never merged) must NOT auto-reuse — there is
     # no consumable profdata yet, so the rebuild falls back to a normal build.
-    store = mesa_pgo.resolve_store({"profile_store": str(tmp_path)})
+    store = package_pgo.resolve_store({"profile_store": str(tmp_path)})
     store.mkdir(parents=True)
     (store / "a.profraw").write_text("raw")
-    assert mesa_pgo.reuse_profdata({"profile_store": str(tmp_path)}) is None
+    assert package_pgo.reuse_profdata({"profile_store": str(tmp_path)}) is None
 
 
 # ---------------------------------------------------------------------------
@@ -223,22 +223,22 @@ def test_reuse_profdata_ignores_bare_profraw(tmp_path):
 def test_mesa_family_gets_per_package_stores(tmp_path):
     # Since 4.0.0 mesa is no special case: each member has its own store.
     for pkgbase in ("mesa", "mesa-git", "lib32-mesa"):
-        store = mesa_pgo.resolve_store({"profile_store": str(tmp_path)}, pkgbase=pkgbase)
+        store = package_pgo.resolve_store({"profile_store": str(tmp_path)}, pkgbase=pkgbase)
         assert store == tmp_path / "pgo" / pkgbase
 
 
 def test_store_is_per_package_for_non_mesa(tmp_path):
     # A non-mesa target gets its own namespaced store under the generic `pgo`
     # method: <root>/pgo/<pkgbase>.
-    store = mesa_pgo.resolve_store({"profile_store": str(tmp_path)}, pkgbase="foo")
+    store = package_pgo.resolve_store({"profile_store": str(tmp_path)}, pkgbase="foo")
     assert store == tmp_path / "pgo" / "foo"
 
 
 def test_profdata_name_tracks_pkgbase(tmp_path):
     # mesa keeps mesa.profdata (== the pkgbase pattern); a generic package gets
     # <pkgbase>.profdata inside its own store.
-    assert mesa_pgo.profdata_path({}, pkgbase="mesa").name == "mesa.profdata"
-    pd = mesa_pgo.profdata_path({"profile_store": str(tmp_path)}, pkgbase="foo")
+    assert package_pgo.profdata_path({}, pkgbase="mesa").name == "mesa.profdata"
+    pd = package_pgo.profdata_path({"profile_store": str(tmp_path)}, pkgbase="foo")
     assert pd == tmp_path / "pgo" / "foo" / "foo.profdata"
 
 
@@ -259,7 +259,7 @@ def test_legacy_store_moves_route_by_pkgbase(tmp_path):
     root = tmp_path / "root"
     _legacy_store(root)
     moves = {src.name: dest for src, dest in
-             mesa_pgo.legacy_store_moves({"profile_store": str(root)})}
+             package_pgo.legacy_store_moves({"profile_store": str(root)})}
     assert moves == {
         "123.profraw": root / "pgo" / "mesa" / "123.profraw",
         "lib32-mesa.profdata": root / "pgo" / "lib32-mesa" / "lib32-mesa.profdata",
@@ -273,33 +273,33 @@ def test_legacy_store_moves_skip_an_existing_destination(tmp_path):
     _legacy_store(root)
     (root / "pgo" / "mesa").mkdir(parents=True)
     (root / "pgo" / "mesa" / "mesa.profdata").write_text("newer", encoding="utf-8")
-    names = {s.name for s, _ in mesa_pgo.legacy_store_moves({"profile_store": str(root)})}
+    names = {s.name for s, _ in package_pgo.legacy_store_moves({"profile_store": str(root)})}
     assert "mesa.profdata" not in names
 
 
 def test_no_legacy_store_no_moves(tmp_path):
-    assert mesa_pgo.legacy_store_moves({"profile_store": str(tmp_path)}) == []
+    assert package_pgo.legacy_store_moves({"profile_store": str(tmp_path)}) == []
 
 
 def test_reuse_profdata_per_package(tmp_path):
-    store = mesa_pgo.resolve_store({"profile_store": str(tmp_path)}, pkgbase="foo")
+    store = package_pgo.resolve_store({"profile_store": str(tmp_path)}, pkgbase="foo")
     store.mkdir(parents=True)
     pd = store / "foo.profdata"
     pd.write_text("merged")
-    assert mesa_pgo.reuse_profdata(
+    assert package_pgo.reuse_profdata(
         {"profile_store": str(tmp_path)}, pkgbase="foo"
     ) == pd
     # A different package with no profile is unaffected.
-    assert mesa_pgo.reuse_profdata(
+    assert package_pgo.reuse_profdata(
         {"profile_store": str(tmp_path)}, pkgbase="bar"
     ) is None
 
 
 def test_merge_profraw_names_output_per_package(tmp_path, monkeypatch):
-    store = mesa_pgo.resolve_store({"profile_store": str(tmp_path)}, pkgbase="foo")
+    store = package_pgo.resolve_store({"profile_store": str(tmp_path)}, pkgbase="foo")
     store.mkdir(parents=True)
     (store / "a.profraw").write_text("x")
-    monkeypatch.setattr(mesa_pgo.shutil, "which", lambda _t: "/usr/bin/llvm-profdata")
+    monkeypatch.setattr(package_pgo.shutil, "which", lambda _t: "/usr/bin/llvm-profdata")
 
     def fake_run(argv, **kw):
         out_idx = argv.index("--output") + 1
@@ -307,7 +307,7 @@ def test_merge_profraw_names_output_per_package(tmp_path, monkeypatch):
         return subprocess.CompletedProcess(argv, 0, "", "")
 
     monkeypatch.setattr(run_seam.subprocess, "run", fake_run)
-    out = mesa_pgo.merge_profraw(store, pkgbase="foo")
+    out = package_pgo.merge_profraw(store, pkgbase="foo")
     assert out == store / "foo.profdata"
 
 
@@ -316,7 +316,7 @@ def test_merge_profraw_names_output_per_package(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 
 def _fake_merge(monkeypatch):
-    monkeypatch.setattr(mesa_pgo.shutil, "which", lambda _t: "/usr/bin/llvm-profdata")
+    monkeypatch.setattr(package_pgo.shutil, "which", lambda _t: "/usr/bin/llvm-profdata")
 
     def fake_run(argv, **kw):
         Path(argv[argv.index("--output") + 1]).write_text("merged")
@@ -328,23 +328,23 @@ def _fake_merge(monkeypatch):
 def test_merge_records_the_collected_version_sidecar(tmp_path, monkeypatch):
     (tmp_path / "a.profraw").write_text("x")
     _fake_merge(monkeypatch)
-    out = mesa_pgo.merge_profraw(tmp_path, collected_version="1:26.1.3-2")
-    assert mesa_pgo.version_sidecar(out).read_text().strip() == "1:26.1.3-2"
+    out = package_pgo.merge_profraw(tmp_path, collected_version="1:26.1.3-2")
+    assert package_pgo.version_sidecar(out).read_text().strip() == "1:26.1.3-2"
 
 
 def test_profile_verdict_current_when_sidecar_matches_target(tmp_path):
     pd = tmp_path / "mesa.profdata"
     pd.write_text("merged")
-    mesa_pgo.version_sidecar(pd).write_text("1:26.1.7-1\n")
-    status, msg = mesa_pgo.profile_version_verdict(pd, "1:26.1.7-1")
+    package_pgo.version_sidecar(pd).write_text("1:26.1.7-1\n")
+    status, msg = package_pgo.profile_version_verdict(pd, "1:26.1.7-1")
     assert (status, msg) == ("current", None)
 
 
 def test_profile_verdict_older_names_both_versions(tmp_path):
     pd = tmp_path / "mesa.profdata"
     pd.write_text("merged")
-    mesa_pgo.version_sidecar(pd).write_text("1:26.1.3-2\n")
-    status, msg = mesa_pgo.profile_version_verdict(pd, "1:26.1.7-1")
+    package_pgo.version_sidecar(pd).write_text("1:26.1.3-2\n")
+    status, msg = package_pgo.profile_version_verdict(pd, "1:26.1.7-1")
     assert status == "older"
     assert "1:26.1.3-2" in msg and "1:26.1.7-1" in msg
     assert "--pgo=record" in msg
@@ -355,7 +355,7 @@ def test_profile_verdict_unknown_age_without_sidecar(tmp_path):
     never discarded, never presented as current."""
     pd = tmp_path / "mesa.profdata"
     pd.write_text("merged")
-    status, msg = mesa_pgo.profile_version_verdict(pd, "1:26.1.7-1")
+    status, msg = package_pgo.profile_version_verdict(pd, "1:26.1.7-1")
     assert status == "unknown"
     assert "unknown" in msg and "--pgo=record" in msg
 
@@ -363,16 +363,16 @@ def test_profile_verdict_unknown_age_without_sidecar(tmp_path):
 def test_reuse_notice_is_plain_when_profile_is_current(tmp_path):
     pd = tmp_path / "mesa.profdata"
     pd.write_text("merged")
-    mesa_pgo.version_sidecar(pd).write_text("1:26.1.7-1\n")
-    line = mesa_pgo.reuse_notice(pd, "mesa", "1:26.1.7-1")
+    package_pgo.version_sidecar(pd).write_text("1:26.1.7-1\n")
+    line = package_pgo.reuse_notice(pd, "mesa", "1:26.1.7-1")
     assert "re-applying" in line and "collected against" not in line
 
 
 def test_reuse_notice_names_the_staleness(tmp_path):
     pd = tmp_path / "mesa.profdata"
     pd.write_text("merged")
-    mesa_pgo.version_sidecar(pd).write_text("1:26.1.3-2\n")
-    line = mesa_pgo.reuse_notice(pd, "mesa", "1:26.1.7-1")
+    package_pgo.version_sidecar(pd).write_text("1:26.1.3-2\n")
+    line = package_pgo.reuse_notice(pd, "mesa", "1:26.1.7-1")
     assert "re-applying" in line
     assert "collected against 1:26.1.3-2, building 1:26.1.7-1" in line
 
@@ -385,47 +385,47 @@ _MISMATCH = ("warning: src/gallium/drivers/llvmpipe/lp_rast.c: function control 
 
 @pytest.fixture(autouse=True)
 def _clean_skew_state():
-    mesa_pgo.reset_skew_session()
+    package_pgo.reset_skew_session()
     yield
-    mesa_pgo.reset_skew_session()
+    package_pgo.reset_skew_session()
 
 
 def test_use_flags_has_no_inert_suppressions(tmp_path):
-    assert mesa_pgo.use_flags(tmp_path / "mesa.profdata") == \
+    assert package_pgo.use_flags(tmp_path / "mesa.profdata") == \
         f"-fprofile-use={tmp_path / 'mesa.profdata'}"
 
 
 def test_observe_counts_unique_file_function_pairs():
-    mesa_pgo.arm_skew_count()
-    mesa_pgo.observe_line(_MISMATCH)
-    mesa_pgo.observe_line(_MISMATCH)  # same TU compiled twice / ccache replay
-    mesa_pgo.observe_line(_MISMATCH.replace("lp_rast_triangle", "lp_rast_clear"))
-    mesa_pgo.observe_line("error: " + _MISMATCH.split("warning: ", 1)[1])
-    mesa_pgo.observe_line("[42/900] Compiling C object foo.o")
-    assert mesa_pgo.take_skew_count() == {
+    package_pgo.arm_skew_count()
+    package_pgo.observe_line(_MISMATCH)
+    package_pgo.observe_line(_MISMATCH)  # same TU compiled twice / ccache replay
+    package_pgo.observe_line(_MISMATCH.replace("lp_rast_triangle", "lp_rast_clear"))
+    package_pgo.observe_line("error: " + _MISMATCH.split("warning: ", 1)[1])
+    package_pgo.observe_line("[42/900] Compiling C object foo.o")
+    assert package_pgo.take_skew_count() == {
         ("src/gallium/drivers/llvmpipe/lp_rast.c", "lp_rast_triangle"),
         ("src/gallium/drivers/llvmpipe/lp_rast.c", "lp_rast_clear"),
     }
 
 
 def test_observe_is_noop_unarmed():
-    mesa_pgo.observe_line(_MISMATCH)
-    assert mesa_pgo.take_skew_count() is None
+    package_pgo.observe_line(_MISMATCH)
+    assert package_pgo.take_skew_count() is None
 
 
 def test_take_disarms():
-    mesa_pgo.arm_skew_count()
-    assert mesa_pgo.take_skew_count() == set()
-    mesa_pgo.observe_line(_MISMATCH)
-    assert mesa_pgo.take_skew_count() is None
+    package_pgo.arm_skew_count()
+    assert package_pgo.take_skew_count() == set()
+    package_pgo.observe_line(_MISMATCH)
+    assert package_pgo.take_skew_count() is None
 
 
 def test_profile_function_total_parses(monkeypatch, tmp_path):
     out = ("Instrumentation level: IR  entry_first = 0\n"
            "Total functions: 18210\nMaximum function count: 9\n")
-    monkeypatch.setattr(mesa_pgo.run, "capture",
+    monkeypatch.setattr(package_pgo.run, "capture",
                         lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, stdout=out))
-    assert mesa_pgo.profile_function_total(tmp_path / "m.profdata") == 18210
+    assert package_pgo.profile_function_total(tmp_path / "m.profdata") == 18210
 
 
 @pytest.mark.parametrize("result", [
@@ -434,32 +434,32 @@ def test_profile_function_total_parses(monkeypatch, tmp_path):
     subprocess.CompletedProcess([], 0, stdout="garbage\n"),
 ])
 def test_profile_function_total_none_when_unavailable(monkeypatch, tmp_path, result):
-    monkeypatch.setattr(mesa_pgo.run, "capture", lambda cmd, **kw: result)
-    assert mesa_pgo.profile_function_total(tmp_path / "m.profdata") is None
+    monkeypatch.setattr(package_pgo.run, "capture", lambda cmd, **kw: result)
+    assert package_pgo.profile_function_total(tmp_path / "m.profdata") is None
 
 
 def test_staleness_line_below_threshold():
-    r = mesa_pgo.SkewReport("mesa", 412, 18210)
-    assert mesa_pgo.staleness_line(r, 0.5) == \
+    r = package_pgo.SkewReport("mesa", 412, 18210)
+    assert package_pgo.staleness_line(r, 0.5) == \
         "PGO profile mesa: 412 of 18,210 profiled functions no longer match the source (2.3%)"
-    assert not mesa_pgo.is_stale(r, 0.5)
+    assert not package_pgo.is_stale(r, 0.5)
 
 
 def test_staleness_line_at_threshold_points_at_record():
-    r = mesa_pgo.SkewReport("mesa", 50, 100)
-    line = mesa_pgo.staleness_line(r, 0.5)
-    assert mesa_pgo.is_stale(r, 0.5)
+    r = package_pgo.SkewReport("mesa", 50, 100)
+    line = package_pgo.staleness_line(r, 0.5)
+    assert package_pgo.is_stale(r, 0.5)
     assert line.endswith("profile is stale; refresh with `sysforge build mesa --pgo=record`")
 
 
 def test_staleness_line_without_total_is_never_stale():
-    r = mesa_pgo.SkewReport("mesa", 412, None)
-    assert mesa_pgo.staleness_line(r, 0.5) == \
+    r = package_pgo.SkewReport("mesa", 412, None)
+    assert package_pgo.staleness_line(r, 0.5) == \
         "PGO profile mesa: 412 profiled functions no longer match the source"
-    assert not mesa_pgo.is_stale(r, 0.5)
+    assert not package_pgo.is_stale(r, 0.5)
 
 
 def test_skew_reports_drain():
-    mesa_pgo.record_skew_report(mesa_pgo.SkewReport("mesa", 1, 2))
-    assert [r.pkgbase for r in mesa_pgo.take_skew_reports()] == ["mesa"]
-    assert mesa_pgo.take_skew_reports() == []
+    package_pgo.record_skew_report(package_pgo.SkewReport("mesa", 1, 2))
+    assert [r.pkgbase for r in package_pgo.take_skew_reports()] == ["mesa"]
+    assert package_pgo.take_skew_reports() == []

@@ -867,8 +867,9 @@ def _ran(findings, *check_ids) -> diag.AxisResult:
 
 
 def _collect_toolchain_findings(config) -> diag.AxisResult:
-    """Configured-vs-installed toolchain provenance (custom LLVM requested but
-    stock repo LLVM installed, or PGO profdata skew). Built on
+    """Configured-vs-installed toolchain provenance (an LLVM build requested
+    but stock repo LLVM installed, or LLVM left by the PGO build 5.0.0 removed).
+    Built on
     ``llvm_state.detect_toolchain_config_mismatch`` — provenance reporting, not
     a third toolchain health probe.
 
@@ -975,9 +976,19 @@ def _collect_hardware_findings() -> diag.AxisResult:
         roster.skipped.append((
             "kernel_boot_config",
             "running kernel config not exposed (/proc/config.gz)"))
-    # The whole axis reads the running kernel's config + bound drivers.
-    return diag.AxisResult(
-        _with_reboot_hint(diag.adapt_many("hardware", findings)), roster)
+    # These read the running kernel's config + bound drivers.
+    out = _with_reboot_hint(diag.adapt_many("hardware", findings))
+    # Fixed by reloading a driver, so it carries no reboot hint.
+    out += diag.record_many(roster, "bluetooth_controller", _bluetooth_findings())
+    return diag.AxisResult(out, roster)
+
+
+def _bluetooth_findings() -> list[diag.Finding] | diag.Skip:
+    from sysforge.primitives import device_probe
+    result = device_probe.check_bluetooth_controller()
+    if isinstance(result, diag.Skip):
+        return result
+    return [result] if result else []
 
 
 def _collect_graphics_findings(config) -> diag.AxisResult:
@@ -1047,7 +1058,7 @@ def _collect_config_findings() -> diag.AxisResult:
     from sysforge.primitives.paths import CONFIG_DIR
     out = []
     for i in config_schema.inspect(CONFIG_DIR):
-        retired = i.kind in ("retired_key", "retired_value")
+        retired = i.kind.startswith("retired_")
         out.append(diag.Finding(
             "config", diag.SEV_ERROR if i.kind == "parse_error" else diag.SEV_WARN,
             f"config:{i.file}:{i.line}",
@@ -1821,9 +1832,9 @@ def _add_system_axis_flags(p):
              "the identity.")
     p.add_argument("--toolchain", action="store_true",
         help="Check that the configured toolchain matches what's installed: when "
-             "toolchain.toml requests a custom LLVM toolchain (compiler = llvm, "
-             "optionally PGO) but stock repo LLVM is installed, or the PGO "
-             "profdata is version-skewed, report it. Also report installed "
+             "the configuration asks for an LLVM built from source but stock "
+             "repo LLVM is installed, or the installed LLVM was built by the PGO "
+             "toolchain build that 5.0.0 removed, report it. Also report installed "
              "programs that no longer load against the system libLLVM (e.g. "
              "after building it with fewer LLVM targets).")
     p.add_argument("--rust", action="store_true",

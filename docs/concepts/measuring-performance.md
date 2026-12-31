@@ -138,7 +138,7 @@ sampling the kernel may need `kernel.perf_event_paranoid` lowered, or root.
 
 ## In sysforge
 
-`sysforge bench toolchain` applies these rules to the compiler it builds: it compiles a fixed
-workload with the stock and the optimized clang, alternating between them after a warm-up,
-and reports each one's median and spread. The "Did it help?" section of the
-[PGO guide](../guides/pgo.md#did-it-help) covers it.
+`sysforge bench toolchain` applies these rules to a compiler it built: it compiles a fixed
+workload with the stock and the installed clang, alternating between them after a warm-up,
+and reports each one's median and spread. The "Measuring your clang" section of
+the [PGO guide](../guides/pgo.md#measuring-your-clang) covers it.

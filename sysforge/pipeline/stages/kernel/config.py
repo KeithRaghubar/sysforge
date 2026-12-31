@@ -276,11 +276,6 @@ def pkgbuild_path(kernel_cfg):
 
 
 # ---------------------------------------------------------------------------
-# lsmod snapshot
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
 # Typed config (3.2.0-F6)
 # ---------------------------------------------------------------------------
 
@@ -455,4 +450,3 @@ def resolve_config_review(kernel_cfg: KernelConfig, options) -> bool:
                   "true) but no terminal is attached: skipping it. Pass "
                   "--no-review-config to make this explicit.")
     return False
-

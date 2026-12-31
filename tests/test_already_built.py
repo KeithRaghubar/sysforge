@@ -77,10 +77,10 @@ def test_build_core_catch_site_routes_through_seam():
 
 
 def test_toolchain_build_pkg_reuses_on_already_built(tmp_path):
-    """A stale artifact in PKGDEST must not crash a toolchain pass (was: no
-    catch at all — AlreadyBuilt propagated and killed a 5-pass PGO run)."""
+    """A stale artifact in PKGDEST must not crash the toolchain build (was: no
+    catch at all, so AlreadyBuilt killed the run)."""
 
-    from sysforge.pipeline.stages.toolchain import passes as tc
+    from sysforge.pipeline.stages.toolchain import build as tc
     from sysforge.primitives.makepkg_invoke import AlreadyBuilt
 
     pkgbuild = tmp_path / "PKGBUILD"
@@ -93,7 +93,7 @@ def test_toolchain_build_pkg_reuses_on_already_built(tmp_path):
     ), patch.object(
         tc, "make_build_options", return_value=object()
     ), patch(
-        "sysforge.pipeline.stages.toolchain.passes.resolve_already_built",
+        "sysforge.pipeline.stages.toolchain.build.resolve_already_built",
         wraps=__import__(
             "sysforge.primitives.already_built", fromlist=["x"]
         ).resolve_already_built,

@@ -87,7 +87,7 @@
 #                 # added by sysforge except on an interactive build)
 #
 #   # SysForge behaviour keys  (not written to conf or env)
-#   build_mode    = "source_built"      # "source_built" | "pgo_llvm_toolchain" | "kernel"
+#   build_mode    = "source_built"      # "source_built" | "kernel"
 #                                     # omit for standard builds
 #   clean_builddir = true             # makepkg --cleanbuild: remove $srcdir first (default: false)
 #   batch          = true             # abort on failure without prompting (default: false)
@@ -181,10 +181,6 @@ CFLAGS = "-march=native -O3 -pipe -fno-plt"
 # lld-only and is stripped when another linker is in use.
 LDFLAGS = "-Wl,-O1,--sort-common,--as-needed,-z,relro,-z,now,--icf=all"
 
-[profiles.pgo_llvm_toolchain]
-extends = "optimized"
-build_mode = "pgo_llvm_toolchain"
-
 [profiles.patched]
 extends = "optimized"
 build_mode = "source_built"
@@ -246,7 +242,7 @@ append_groups = ["cosmic-patched"]
 
 [[rules]]
 pkgnames = ["llvm", "clang", "lld"]
-profile = "pgo_llvm_toolchain"
+profile = "patched"
 priority = 20
 append_groups = ["pgo"]
 

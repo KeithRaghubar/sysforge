@@ -61,8 +61,7 @@ def _own_dependencies() -> list:
 # Every list of official package names in sysforge. A new one gets a row.
 NAMED = {
     "toolchain_preflight.LLVM_LOCKSTEP_SUITE": toolchain_preflight.LLVM_LOCKSTEP_SUITE,
-    "toolchain constants (pgo, non_pgo)":
-        constants.DEFAULT_LLVM_PGO + constants.DEFAULT_LLVM_NON_PGO,
+    "toolchain constants.DEFAULT_LLVM_SUITE": constants.DEFAULT_LLVM_SUITE,
     "toolchain gates._BOOTSTRAP_PKG_FOR": gates._BOOTSTRAP_PKG_FOR.values(),
     "toolchain.toml lib32": _opt_in_lib32_suite(),
     "bench_core stock packages": (*bench_core._STOCK_PKGS, *bench_core._STOCK_OPTIONAL),

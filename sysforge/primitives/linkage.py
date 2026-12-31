@@ -31,7 +31,7 @@ Two consumers of ``broken_packages``:
     transaction.
   - ``sysforge update`` reads the sentinel (``install_reconcile.linkage_targets``),
     checks those packages again, and promotes the ones still broken to rebuilds
-    (``update._promote_broken_linkage``).
+    (``update.command._promote_broken_linkage``).
 """
 from __future__ import annotations
 

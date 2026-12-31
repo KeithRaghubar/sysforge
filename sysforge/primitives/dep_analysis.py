@@ -194,12 +194,6 @@ def _filesystem_soname_set(lib32: bool) -> frozenset[str]:
     return frozenset(names)
 
 
-def _reset_soname_caches() -> None:
-    """Clear the lib-dir and filesystem-soname caches. For tests."""
-    _resolve_lib_dirs.cache_clear()
-    _filesystem_soname_set.cache_clear()
-
-
 def soname_available(entry, ldconfig_set, *, lib32=False):
     """
     True if the soname is satisfied by ``ldconfig_set`` OR present on disk

@@ -11,17 +11,15 @@ stay free of shared mutable state — every input arrives as an argument and
 the only output is an ``_UpdateResult`` (or ``None`` to skip).
 
 The module imports downward only (primitives + the update leaves
-``update_result`` / ``update_common``); ``update.py`` re-exports
-``_check_one_pkgbase`` so existing ``from sysforge.update import
-_check_one_pkgbase`` call sites and tests are unchanged.
+``update.result`` / ``update.common``).
 """
 
 import re
 from pathlib import Path
 
 from sysforge import log
-from sysforge.update_result import _UpdateResult
-from sysforge.update_common import _SYNC_STATUS_TO_ACTION, _is_vcs
+from sysforge.update.result import _UpdateResult
+from sysforge.update.common import _SYNC_STATUS_TO_ACTION, _is_vcs
 from sysforge.primitives.version import format_version, same_vcs_commit, vercmp
 from sysforge.primitives.pkgbuild_meta import parse_pkgbuild
 from sysforge.primitives.pkgbuild_patcher import PATCHED_PKGBUILD_NAME

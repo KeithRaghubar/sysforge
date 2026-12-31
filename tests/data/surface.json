@@ -534,31 +534,22 @@
     "--allow-low-build-space": null,
     "--allow-version-skew": null,
     "--bench": null,
-    "--bolt": null,
-    "--bolt-only": null,
     "--cache-report": null,
     "--cleansrc": null,
     "--cleansrc-force": null,
-    "--docs": null,
     "--dry-run": null,
-    "--install-only": null,
     "--makepkg": null,
     "--no-abi-check": null,
     "--no-bench": null,
-    "--no-bolt": null,
     "--no-cache-report": null,
-    "--no-docs": null,
     "--no-persist-log": null,
-    "--no-reuse-built": null,
     "--no-update": null,
     "--persist-log": null,
-    "--rebuild-profdata": null,
     "--rebuild-soname-consumers": [
      "auto",
      "off",
      "prompt"
     ],
-    "--reuse-built": null,
     "--state-dir": null,
     "--yes": null
    },
@@ -712,7 +703,6 @@
   "SYSFORGE_EDITOR",
   "SYSFORGE_MERGE",
   "SYSFORGE_PACMAN_NO_PYALPM",
-  "SYSFORGE_PGO_STORE",
   "SYSFORGE_PROFILE_STORE",
   "SYSFORGE_PROGRESS_TRACE",
   "SYSFORGE_PTY_RAW_DUMP",
@@ -885,21 +875,13 @@
   },
   "toolchain.toml": {
    "top_level": [
-    "build_docs",
     "compiler",
     "drift_detect",
     "enabled",
     "min_build_free_gb",
-    "pgo",
-    "pgo_staging",
-    "pgo_staging1",
-    "pgo_staging3",
-    "pgo_store",
     "profile_store",
     "rebuild_soname_consumers",
     "require_multilib",
-    "reuse_dep_match",
-    "reuse_unchanged",
     "skip_build"
    ],
    "sections": {
@@ -907,19 +889,12 @@
      "after_build",
      "corpus"
     ],
-    "bolt": [
-     "enabled",
-     "libllvm",
-     "training_workload"
-    ],
     "llvm": [
      "targets"
     ],
     "packages": [
      "lib32",
-     "non_pgo",
-     "pgo",
-     "training_corpus"
+     "suite"
     ]
    }
   }

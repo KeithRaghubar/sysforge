@@ -61,7 +61,7 @@ _log = log.get_logger("RECONCILE")
 
 # Fixed by the shipped libalpm hook + tmpfiles.d (see PKGBUILD). The buildstate
 # sentinel is written by root (the hook); the self-install sentinel is written
-# by the build user via the group-writable state dir. update.py owns the same
+# by the build user via the group-writable state dir. update/command.py owns the same
 # directory as ``_SENTINEL_DIR`` and threads it into the dir-taking functions
 # below so there is one effective path in production and one patch point in
 # tests.
@@ -106,11 +106,6 @@ def _parse_stamped_events(text: str) -> list[tuple[str, set[str]]]:
     if started:
         events.append((stamp, current))
     return events
-
-
-def _parse_events(text: str) -> list[set[str]]:
-    """Parse appended sentinel blocks into a list of pkgname sets."""
-    return [names for _, names in _parse_stamped_events(text)]
 
 
 def _looks_like_timestamp(line: str) -> bool:

@@ -17,7 +17,7 @@ import pytest
 
 from sysforge import log
 from sysforge.ui import progress
-from sysforge.update import _TERMINAL_RESET
+from sysforge.update.command import _TERMINAL_RESET
 from term_model import FLAVORS, Terminal, UnknownSequence
 
 ROWS, COLS = 10, 50

@@ -305,15 +305,6 @@ def test_compiler_flags_extra_skips_cxxflags_when_delegates_to_cflags():
     assert "$CFLAGS" in conf["CXXFLAGS"]
 
 
-def test_strip_full_lto_clears_ltoflags():
-    """strip_full_lto=True sets LTOFLAGS to empty to prevent makepkg's lto option
-    from re-injecting ThinLTO flags at build time."""
-    profile = {"CFLAGS": "-O3"}
-    with emit_makepkg_conf(profile, None, strip_full_lto=True) as conf_path:
-        conf = read_conf(conf_path)
-    assert conf.get("LTOFLAGS") == ""
-
-
 def test_compiler_flags_extra_no_base_creates_entry():
     """compiler_flags_extra with no existing value creates the key."""
     profile = {}

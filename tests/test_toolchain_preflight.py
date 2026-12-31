@@ -395,7 +395,7 @@ def test_auto_remediate_does_not_shell_inject_from_pin(monkeypatch):
     untrusted PKGBUILD's RUSTUP_TOOLCHAIN) must reach subprocess.run as a single
     literal argv token, never a shell string — no shell=True, no interpretation.
 
-    The payload is space-free because the extraction regex (update.py) captures
+    The payload is space-free because the extraction regex (update/command.py) captures
     ``[^\\s"';#]+`` — excluding whitespace/quotes/`;`/`#` but still admitting the
     command-substitution characters ``$``, ``(``, ``)``, which is the real vector."""
     injected = "$(reboot)"

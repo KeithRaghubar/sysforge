@@ -3,9 +3,9 @@
 # SPDX-License-Identifier: MIT
 
 """
-update_plan.py — what one ``sysforge update`` run is about to change (3.1.0-F4).
+update/plan.py — what one ``sysforge update`` run is about to change (3.1.0-F4).
 
-Pure model and renderer behind the confirmation gate (``update._phase_confirm``)
+Pure model and renderer behind the confirmation gate (``update.command._phase_confirm``)
 and the text ``--dry-run`` answer, so both show the same list. The header line
 states the protections the run will build under (review, sandbox, freeze, AUR)
 alongside what it will change.

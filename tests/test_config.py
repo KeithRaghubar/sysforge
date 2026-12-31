@@ -84,7 +84,7 @@ class TestResolveRepoMode:
     def test_profiled_raises_from_resolve_repo_mode_directly(self):
         """The reject must live in resolve_repo_mode itself, not only at the
         _load_packages whitelist gate — five of six callers (build_cmd,
-        reconfigure x2, update_assemble, toolchain, llvm_state) read
+        reconfigure x2, update.assemble, toolchain, llvm_state) read
         packages.toml directly and call resolve_repo_mode without ever passing
         through that gate. If only the gate rejected "profiled", those callers
         would still silently downgrade to "pacman"."""

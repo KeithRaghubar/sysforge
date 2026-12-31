@@ -12,8 +12,7 @@ libLLVM changes soname, everything linked against the old one must be rebuilt
 or it breaks on next use.
 
 The GCC path skips all of it: it installs nothing and builds nothing, so there
-is nothing to gate. Snapshot/rollback is here rather than in ``pgo.py`` because
-its purpose is the same as the gates' — the suite is installed as a set, and a
+is nothing to gate. Snapshot/rollback is here too: the suite is installed as a set, and a
 half-installed LLVM is worse than no new LLVM.
 """
 from pathlib import Path
@@ -23,7 +22,7 @@ from sysforge.primitives import linkage, toolchain_safety
 from sysforge.primitives.stage_sentinel import Recovery, sentinel_scope
 from sysforge.primitives.toolchain_preflight import LLVM_LOCKSTEP_SUITE
 
-from sysforge.pipeline.stages.toolchain import config, profdata, verify
+from sysforge.pipeline.stages.toolchain import config, install, verify
 
 from sysforge.primitives import prompt
 from sysforge.primitives import pacman
@@ -64,24 +63,11 @@ _BOOTSTRAP_PKG_FOR: dict[str, str] = {
 }
 
 
-def no_build_mode(options) -> str | None:
-    """The flag of the no-build mode *options* asks for, else ``None``.
-
-    ``--bolt-only`` (3.5.0-F7) BOLTs and repackages what the last run built;
-    ``--install-only`` (3.5.0-F8) installs it as is. Neither builds, so the
-    plan, Gate 1's space check and the confirmation describe them, not a build.
-    """
-    if getattr(options, "bolt_only", False):
-        return "--bolt-only"
-    if getattr(options, "install_only", False):
-        return "--install-only"
-    return None
-
 def install_bootstrap_compilers(findings, options, tcfg: "config.ToolchainConfig"):
-    """Install any missing Pass-1 bootstrap compiler, then re-probe.
+    """Install any missing bootstrap compiler, then re-probe.
 
-    The LLVM path is a 4-pass PGO bootstrap: Pass 1 must be compiled by an
-    already-installed clang, and lld links every pass. Both are needed *before*
+    The LLVM build is compiled by an already-installed clang and linked by lld.
+    Both are needed *before*
     ``build_core.batch_install_makedeps`` runs, and neither appears in the llvm
     PKGBUILD's makedepends (upstream builds with gcc) — so on a clean machine
     nothing in the pipeline would ever install them and the stage bricked with
@@ -129,8 +115,7 @@ def install_bootstrap_compilers(findings, options, tcfg: "config.ToolchainConfig
 
 
 def gate1_preflight(
-    lib32_pkgs, staging1, staging, pgo_store,
-    pkgbuild_map, options, tcfg: "config.ToolchainConfig", *, snapshot,
+    lib32_pkgs, pkgbuild_map, options, tcfg: "config.ToolchainConfig", *, snapshot,
 ) -> None:
     """Cheap pre-build safety checks. Hard-fails before anything is built.
 
@@ -140,8 +125,7 @@ def gate1_preflight(
     (``--allow-low-build-space`` / ``min_build_free_gb``); [multilib] disabled
     while a lib32-* is in scope (``require_multilib``). In dry-run every brick
     is downgraded to a warning so the run can still preview. Advisory (warn):
-    residual instrumentation; incomplete rollback snapshot. Runs for BOTH the
-    PGO and non-PGO paths.
+    incomplete rollback snapshot.
     """
     dry_run = options.dry_run
     allow_skew = bool(getattr(options, "allow_version_skew", False))
@@ -173,7 +157,7 @@ def gate1_preflight(
     else:
         _log.warn("--allow-version-skew: skipping the PKGBUILD pkgver lockstep check")
 
-    # Brick: clang must compile + lld must be present (both paths now).
+    # Brick: clang must compile + lld must be present.
     # A *missing* bootstrap compiler is self-healing: unlike every other build
     # prerequisite it is needed before build_core's makedep installer runs, and
     # upstream's llvm PKGBUILD doesn't list it (upstream builds with gcc), so
@@ -184,14 +168,12 @@ def gate1_preflight(
     for finding in findings:
         _abort_or_warn(finding)
 
-    # Brick: build filesystems must have headroom. --bolt-only and
-    # --install-only build nothing (a repackage needs a fraction of
-    # min_build_free_gb), so they are exempt.
-    if mode := no_build_mode(options):
-        _log.info(f"{mode}: nothing is built; skipping the build-space headroom check")
-    elif not allow_low_space:
+    # Brick: build filesystems must have headroom.
+    if not allow_low_space:
+        builddir = pacman.get_builddir()
         space = toolchain_safety.check_build_space(
-            [staging1, staging, pgo_store, *(p.parent for p in pkgbuild_map.values())],
+            [*([Path(builddir)] if builddir else []),
+             *(p.parent for p in pkgbuild_map.values())],
             min_free_gb,
         )
         if space is not None:
@@ -204,13 +186,6 @@ def gate1_preflight(
         ml = toolchain_safety.check_multilib_enabled(lib32_in_scope)
         if ml is not None:
             _abort_or_warn(ml)
-
-    # Advisory: residual instrumentation from a prior aborted Pass 1.
-    for finding in toolchain_safety.detect_residual_instrumentation():
-        _log.warn(f"Gate 1 [{finding.severity.upper()}] {finding.check_id}: "
-                  f"{finding.message}")
-        if finding.remediation:
-            _log.info(f"  → {finding.remediation}")
 
     # Advisory: rollback-snapshot completeness. Warn up front when auto-undo
     # won't be able to fully restore (a suite member's cached .pkg.tar is gone).
@@ -463,8 +438,7 @@ def gate2_audit(
 ) -> list[str]:
     """Scan the built ``.pkg.tar*`` for ABI hazards before any install.
 
-    Runs *outside* the install sentinel, between build and install, for BOTH the
-    PGO and non-PGO paths (previously only PGO's ``pgo_install`` scanned). Two
+    Runs *outside* the install sentinel, between build and install. Two
     arms:
 
       1. ``scan_abi_hazards`` — the built suite's own std::-bound-to-LLVM hazard
@@ -477,8 +451,8 @@ def gate2_audit(
          LLVM backend / target-init symbol) hard-abort here, before any
          ``pacman -U`` — the live ``/usr`` is untouched and no sentinel is left
          behind. *Healable* findings (the same-soname std:: re-export drift —
-         the ``-fprofile-use`` libLLVM inlined away the weak libstdc++ copies the
-         stock build re-exported) do NOT abort: the installed libLLVM consumers
+         a libLLVM that inlined away the weak libstdc++ copies the stock
+         build re-exports) do NOT abort: the installed libLLVM consumers
          are captured (per ``rebuild_soname_consumers`` mode) and returned for
          rebuild after Gate 3, exactly like a soname bump.
 
@@ -488,7 +462,7 @@ def gate2_audit(
     if dry_run:
         _log.ui("[dry-run] would audit built packages for ABI hazards (Gate 2)")
         return []
-    pkgs = profdata.collect_pgo_packages(built_map)
+    pkgs = install.collect_packages(built_map)
     if not pkgs:
         # Nothing to audit (e.g. AlreadyBuilt with PKGDEST cleared) — the
         # install step will surface a missing-package error of its own.
@@ -502,8 +476,7 @@ def gate2_audit(
             "[TOOLCHAIN] Gate 2: built packages contain C++ stdlib symbols "
             "bound to the LLVM version namespace; refusing to install (the "
             "live toolchain would be unable to resolve std::string methods at "
-            f"runtime). Nothing was installed.\n{joined}\n"
-            "Restart with: sysforge run toolchain --rebuild-profdata"
+            f"runtime). Nothing was installed.\n{joined}"
         )
 
     # Profile data a stage tool wrote into $pkgdir (4.0.0-B18). Split members
@@ -554,7 +527,7 @@ def gate2_audit(
     _log.warn(
         "Gate 2: the freshly-built libLLVM no longer re-exports libstdc++ "
         "symbols an installed graphics consumer imports from the LLVM version "
-        f"namespace (same-soname PGO re-export drift):\n{joined}"
+        f"namespace (same-soname re-export drift):\n{joined}"
     )
     return resolve_abi_consumers_to_rebuild(all_names, options, tcfg)
 
@@ -661,13 +634,13 @@ def snapshot_suite(
 def install_adds(built_map: dict[str, Path], install_set: "set[str]") -> tuple[str, ...]:
     """The members the install puts on the system that are not installed now.
 
-    The same selection ``profdata.pgo_install`` makes (3.5.0-F2), so a member a
+    The same selection ``install.install_suite`` makes (3.5.0-F2), so a member a
     selected package depends on counts: the first build after clang 23.1.3-4
     adds ``clang-libs``, which takes over files the installed clang owns
     (3.5.0-B146). Sorted; empty when the build left no archives (a dry run).
     """
-    chosen = profdata.select_install_members(
-        profdata.collect_pgo_packages(built_map), set(install_set))
+    chosen = install.select_install_members(
+        install.collect_packages(built_map), set(install_set))
     names = {n for p in chosen if (n := pacman.read_pkgname_from_file(p))}
     return tuple(sorted(n for n in names if pacman.get_installed_version(n) is None))
 
@@ -748,19 +721,17 @@ def snapshot_recovery_cmd(
 
 
 def log_toolchain_resolution_summary(
-    *, compiler, pgo, variant, pgo_pkgs, non_pgo_pkgs, lib32_pkgs,
-    staging1, staging, staging3, pgo_store, tcfg: "config.ToolchainConfig",
+    *, compiler, variant, pkgbuild_map, tcfg: "config.ToolchainConfig",
     options, snapshot,
 ) -> None:
     """Emit one labelled block of the resolved toolchain-build plan.
 
-    Kernel-parity: consolidates compiler/pgo/variant, package counts, staging
-    + pgo_store paths, the Gate-1 settings (min_build_free_gb, skew/space
-    overrides, require_multilib), and rollback-snapshot availability so the
-    operator can eyeball it before a multi-hour build — and so ``--dry-run`` has
-    a readable summary rather than only scattered ``[dry-run] would …`` lines.
+    Kernel-parity: consolidates compiler/variant, package counts, the Gate-1
+    settings (min_build_free_gb, skew/space overrides, require_multilib) and
+    rollback-snapshot availability so the operator can eyeball it before an
+    hours-long build — and so ``--dry-run`` has a readable summary rather than
+    only scattered ``[dry-run] would …`` lines.
     """
-    n_total = len(pgo_pkgs) + len(non_pgo_pkgs) + len(lib32_pkgs)
     cached = sum(1 for p in snapshot.values() if p is not None)
     overrides = []
     if getattr(options, "allow_version_skew", False):
@@ -772,80 +743,16 @@ def log_toolchain_resolution_summary(
         f"require_multilib={'on' if tcfg.require_multilib else 'off'}"
         + (f" overrides={','.join(overrides)}" if overrides else "")
     )
-    # --bolt-only / --install-only build nothing: no staging, no passes.
-    mode = no_build_mode(options)
-    if mode == "--bolt-only":
-        _log.ui("Toolchain plan (--bolt-only: BOLT the last llvm build tree, "
-                "repackage, install; nothing is built):")
-    elif mode == "--install-only":
-        _log.ui("Toolchain plan (--install-only: install the last built "
-                "toolchain; nothing is built):")
-    else:
-        _log.ui("Toolchain build plan:")
-    _log.ui(f"  compiler:   {compiler}  pgo={pgo}  variant={variant}")
-    _log.ui(f"  packages:   {n_total} total "
-            f"({len(pgo_pkgs)} pgo / {len(non_pgo_pkgs)} non-pgo / {len(lib32_pkgs)} lib32)")
-    if pgo and not mode:
-        _log.ui(f"  staging1:   {staging1}")
-        _log.ui(f"  staging2:   {staging}")
-        _log.ui(f"  staging3:   {staging3}")
-        _log.ui(f"  pgo_store:  {pgo_store}")
-    if compiler == "llvm":
-        _log.ui(f"  bolt:       {_bolt_plan(tcfg, pgo=pgo, pgo_pkgs=pgo_pkgs, mode=mode)}")
-    if pgo and not mode:
-        extras = list(tcfg.training_corpus)
-        _log.ui("  corpus:     " + " + ".join(["llvm", *extras])
-                + " (Pass-3 profile training; extras are never installed)")
-    if compiler == "llvm" and not mode:
-        flag = getattr(options, "reuse_built", None)
-        if flag is True:
-            reuse = "on (--reuse-built)"
-        elif flag is False:
-            reuse = "off (--no-reuse-built; every package rebuilds)"
-        elif tcfg.reuse_unchanged:
-            reuse = "on (reuse_unchanged)"
-        else:
-            reuse = "off (every package rebuilds)"
-        if reuse.startswith("on"):
-            reuse += f", deps={tcfg.reuse_dep_match} (reuse_dep_match)"
-        _log.ui(f"  reuse:      {reuse}")
+    builds = sorted({p.parent.name for p in pkgbuild_map.values()})
     soname = (getattr(options, "rebuild_soname_consumers", None)
               or tcfg.rebuild_soname_consumers)
     bench = "on" if tcfg.bench_after_build else "off"
-    bench_src = tcfg.decided_by("bench_after_build", "")
-    if bench_src:
-        bench += f" ({bench_src})"
+    if tcfg.bench_flag:
+        bench += f" ({tcfg.bench_flag})"
+    _log.ui("Toolchain build plan:")
+    _log.ui(f"  compiler:   {compiler}  variant={variant}")
+    _log.ui(f"  packages:   {len(pkgbuild_map)} from {len(builds)} PKGBUILD(s): "
+            f"{', '.join(builds)}")
     _log.ui(f"  after:      soname-consumers={soname} bench={bench}")
-    if compiler == "llvm" and pgo and not mode:
-        docs = "on" if tcfg.build_docs else "off"
-        _log.ui(f"  docs:       {docs} ({tcfg.decided_by('build_docs', 'build_docs')})")
     _log.ui(f"  gates:      {gates}")
     _log.ui(f"  snapshot:   {cached}/{len(snapshot)} suite package(s) cached for offline rollback")
-
-
-def _bolt_plan(tcfg: "config.ToolchainConfig", *, pgo: bool, pgo_pkgs, mode) -> str:
-    """The plan's ``bolt:`` value: whether BOLT runs, on what, and where.
-
-    Mirrors the gates :func:`bolt.optimize_in_build` applies so the plan never
-    promises a BOLT the build will skip: it acts only in the PGO passes (Pass 4a
-    links with ``--emit-relocs`` only then), needs clang built by the PGO
-    PKGBUILD, and ``--bolt-only`` forces it on regardless of ``[bolt] enabled``.
-    """
-    bcfg = tcfg.bolt
-    libs = "libclang-cpp" + (" + libLLVM" if bcfg.libllvm else "")
-    training = bcfg.training_workload or "tree compile sample"
-    if mode == "--bolt-only":
-        return f"{libs} in the last Pass-4a build tree, then repackage (training={training})"
-    if mode == "--install-only":
-        return "off (nothing is built)"
-    src = tcfg.decided_by("bolt", "[bolt] enabled")
-    if not bcfg.enabled:
-        return f"off ({'[bolt] enabled = false' if src.startswith('[') else src})"
-    if not pgo:
-        return f"not applied ({src}, but BOLT runs only in the pgo build)"
-    if "clang" not in pgo_pkgs:
-        return ("skipped (clang is not built by the pgo PKGBUILD, so libclang-cpp "
-                "is not in its build tree)")
-    via = f", {src}" if src.startswith("--") else ""
-    return (f"{libs} after Pass-4a, in the build tree before install "
-            f"(training={training}{via})")

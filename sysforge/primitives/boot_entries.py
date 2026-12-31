@@ -29,7 +29,6 @@ from sysforge.primitives.privilege import privileged_argv
 from sysforge.primitives.resource_guard import lift_for_child
 
 MANAGED_HEADER_PREFIX = "# sysforge-managed"
-ROLES = ("plain", "profiling", "autofdo", "propeller")
 _ROLE_TITLES = {
     "plain": "sysforge",
     "profiling": "sysforge, profiling",

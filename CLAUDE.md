@@ -29,6 +29,7 @@ make demo-gif TAPE=docs/assets/X.tape  # re-record (real commands in a container
 make demo-compare    # play re-recorded gifs beside the committed ones
 make surface         # regenerate tests/data/surface.json after any user-facing change
 make check-surface   # guard: snapshot current; surface changes vs main named in release notes
+make check-dead-code # guard: no top-level name in sysforge/ that only tests use
 make sync-config     # adopt new shipped defaults into untracked live config (add-only)
 make container-smoke[-cachyos]  # packaging + portability checks in a container (needs make vm-pkg-stable first)
 make ci-local        # replay the CI job (.github/workflows/ci.yml) in a clean Arch container
@@ -91,7 +92,7 @@ Shipped-file edits must pass `make check-shipped`; doc/design edits `make check-
   `docs/ROADMAP-ABANDONED.md` entries carry no tag and are outside the table. `make roadmap-view SORT=<col> [REVERSE=1]` prints the same table sorted by
   any column (read-only — it never rewrites the committed triage ordering).
 - **User guides track their feature** (`docs/guides/*.md`, linked from README): a change to a
-  guided surface (e.g. `--pgo`, `run toolchain` PGO keys, `--autofdo`/`--propeller`, `state
+  guided surface (e.g. `--pgo`, `bench`, `--autofdo`/`--propeller`, `state
   profiles`, profile store paths) updates its guide in the same change. Order: after README.
   Concept pages (`docs/concepts/*.md`) explain the technique, not sysforge: no sysforge
   vocabulary outside the closing "In sysforge" section, upstream sources cited, no numbers

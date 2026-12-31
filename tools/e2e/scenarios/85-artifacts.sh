@@ -50,6 +50,18 @@ sysforge artifact deploy e2e-root </dev/null
 sudo grep -q '# edited' "$rootscript" || fail "deploy did not write the root-owned script"
 [[ $(sudo stat -c %a "$rootscript") == 750 ]] || fail "deploy changed the script's permissions"
 
+step "a new system with the same home offers the copies back (4.2.0-F13)"
+rm "$live"
+mv "$STATE_DIR/artifacts.toml" ~/e2e/artifacts.toml
+output_has saved sysforge artifact list </dev/null || fail "the kept copy is not listed as saved"
+# e2e-root is not readable by this user, so it can't be told apart from a
+# different file: --all refuses it and exits 1.
+sysforge artifact deploy --all </dev/null && fail "deploy --all did not refuse the unreadable script"
+[[ ! -e $live ]] || fail "deploy --all wrote a saved file without asking"
+sysforge artifact deploy e2e-tool </dev/null
+grep -q '# edited' "$live" || fail "the saved copy was not put back"
+[[ -x $live ]] || fail "the restored script is not executable"
+
 step "remove it from the live system and from management"
 sysforge artifact remove e2e-tool --purge </dev/null
 [[ ! -e $live ]] || fail "artifact remove left the live file"
@@ -65,6 +77,6 @@ output_has "$other" sysforge artifact list --unmanaged </dev/null \
 output_has "No candidates to review" sysforge artifact review </dev/null \
     || fail "review offered back an unadopted script"
 rm -f "$other"
-sysforge artifact remove e2e-root --purge </dev/null
+sysforge artifact remove e2e-root --purge --force </dev/null
 [[ ! -e $rootscript ]] || fail "artifact remove left the root-owned script"
 assert_no_sentinel

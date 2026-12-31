@@ -9,16 +9,23 @@ sysforge manages a *curated* set of personally-created artifacts (shell
 scripts, systemd units, pacman hooks). The live system is input to curation,
 never a template: discovery proposes candidates, the user adopts deliberately.
 
-Three locations, three roles:
+Where things live:
 
   * ``USER_DATA_DIR/artifacts/``  — authoritative content. Irreplaceable.
+  * ``USER_DATA_DIR/artifacts.toml`` — the record kept beside it: where each
+    copy belongs, its class and its permissions. It is what lets a reinstall
+    that keeps the home directory put the files back (4.2.0-F13).
   * ``<state_dir>/artifacts.toml`` — registry metadata: where each file
     belongs, its class, and what was last deployed. Follows the same state-dir
     chain as ``build_state.py`` (explicit arg > ``SYSFORGE_STATE_DIR`` > ``/var/lib/sysforge``).
   * the live filesystem — deploy target, owned by the OS.
 
-The registry stores **metadata only**, never content, so the authoritative
-copy has exactly one home and the two cannot silently diverge.
+The registry and the record store **metadata only**, never content, so the
+authoritative copy has exactly one home and they cannot silently diverge.
+
+An artifact's name is its file name, a systemd drop-in's its unit directory
+too (``bluetooth.service.d/override.conf``), with parent directories added
+only where two files would share one; see :func:`_free_name`.
 
 Status is *computed*, never stored — see :func:`status_of`. The filesystem is
 the untrusted side; it must be read, not remembered.
@@ -28,12 +35,13 @@ from __future__ import annotations
 import difflib
 import hashlib
 import os
+import re
 import stat
 import tempfile
 import tomllib
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from sysforge import log
 from sysforge.primitives import atomic_write
@@ -51,6 +59,7 @@ CLASS_HOOK = "pacman-hook"
 ARTIFACT_CLASSES = (CLASS_SCRIPT, CLASS_UNIT, CLASS_HOOK)
 
 _REGISTRY_NAME = "artifacts.toml"
+_RECORD_NAME = "artifacts.toml"
 _IGNORE_NAME = "artifacts-ignored.toml"
 
 
@@ -131,6 +140,28 @@ class Artifact:
     mode: int | None = None
     # `remove` disabled the unit, so a later deploy can say it stays disabled.
     was_enabled: bool = False
+    # Known only from the record beside the copies: another installation (or
+    # one before a reinstall) put it there, and nothing here deployed it.
+    saved: bool = False
+
+
+# A systemd drop-in directory: NAME.service.d, or service.d for every service.
+_DROP_IN_DIR_RE = re.compile(
+    r"(?:.+\.)?(?:service|socket|timer|target|mount|automount|path|slice|scope|swap|device)\.d")
+
+
+def is_drop_in(path, cls: str) -> bool:
+    """Whether *path* is a systemd drop-in: a ``.conf`` that changes a unit
+    rather than being one, so there is nothing to enable or disable."""
+    path = Path(path)
+    return (cls == CLASS_UNIT and path.suffix == ".conf"
+            and _DROP_IN_DIR_RE.fullmatch(path.parent.name) is not None)
+
+
+def _safe_name(name: str) -> bool:
+    """Whether a name read from disk stays inside the content directory."""
+    parts = PurePosixPath(name).parts
+    return bool(parts) and not name.startswith("/") and ".." not in parts
 
 
 def _mode_from_row(value) -> int | None:
@@ -197,7 +228,82 @@ class ArtifactRegistry:
         """Authoritative content path for *name*."""
         return self.content_dir / name
 
+    @property
+    def record_path(self) -> Path:
+        """The record kept beside the managed copies."""
+        return self._data_dir / _RECORD_NAME
+
     def load(self) -> dict[str, Artifact]:
+        """The registry's artifacts, plus those only the record beside the
+        copies knows (``saved``): the ones a reinstall left behind."""
+        out = self._load_registry()
+        dests = {art.dest for art in out.values()}
+        for name, row in self._load_record().items():
+            dest, cls = Path(row.get("dest", "")), row.get("class")
+            if (name in out or dest in dests or cls not in ARTIFACT_CLASSES
+                    or not dest.is_absolute()):
+                continue
+            digest = hash_file(self.content_path(name)) if _safe_name(name) else None
+            if digest is None:
+                continue
+            out[name] = Artifact(
+                name=name, dest=dest, cls=cls, auth_hash=digest,
+                deployed_hash=None, deployed_at=None,
+                mode=_mode_from_row(row.get("mode")), saved=True,
+            )
+        return out
+
+    def _load_record(self) -> dict[str, dict]:
+        """The record's rows. Raises when it is there but unusable, as the
+        registry does: the next save rewrites it."""
+        try:
+            raw = tomllib.loads(self.record_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}
+        except (tomllib.TOMLDecodeError, UnicodeDecodeError, OSError) as exc:
+            raise ArtifactRegistryError(
+                f"the record of managed files at {self.record_path} could not be read "
+                f"({exc}); repair it by hand, or remove it (the next `sysforge artifact` "
+                "change writes a new one from the registry)"
+            ) from exc
+        return {name: row for name, row in raw.items() if isinstance(row, dict)}
+
+    def _record_rows(self, entries: dict[str, Artifact]) -> dict[str, dict]:
+        rows = {}
+        for name, art in entries.items():
+            if not self.content_path(name).is_file():
+                continue
+            rows[name] = {"dest": str(art.dest), "class": art.cls}
+            if art.mode is not None:
+                rows[name]["mode"] = f"{art.mode:04o}"
+        return rows
+
+    def _save_record(self, rows: dict[str, dict]) -> None:
+        lines = [
+            "# Where each file in artifacts/ belongs. Keep it with them: after a",
+            "# reinstall, `sysforge artifact list` reads it to offer them back.",
+            "# Managed by `sysforge artifact`; hand-edits are overwritten.",
+            "",
+        ]
+        for name in sorted(rows):
+            lines.append(f'["{_toml_escape(name)}"]')
+            lines += [f'{key} = "{_toml_escape(value)}"' for key, value in rows[name].items()]
+            lines.append("")
+        self.record_path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write.write_state(self.record_path, "\n".join(lines))
+
+    def ensure_record(self) -> None:
+        """Write the record when it lacks something the registry knows, which
+        is every artifact adopted before 4.2.0-F13. Best effort: a caller that
+        only reads must not fail over it."""
+        try:
+            rows, recorded = self._record_rows(self.load()), self._load_record()
+            if any(row != recorded.get(name) for name, row in rows.items()):
+                self._save_record(rows)
+        except (ArtifactError, OSError) as exc:
+            log.debug("artifacts", f"record beside the managed copies not written: {exc}")
+
+    def _load_registry(self) -> dict[str, Artifact]:
         """Parse the registry.
 
         A genuinely missing (or missing-parent) file yields an empty
@@ -240,7 +346,8 @@ class ArtifactRegistry:
         return out
 
     def save(self, entries: dict[str, Artifact]) -> None:
-        """Write the registry atomically (temp file + replace)."""
+        """Write the registry, then the record beside the copies, each
+        atomically. A ``saved`` artifact goes in the record only."""
         self._state_dir = _state_dir_for_write(self._state_dir, self._explicit)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         lines: list[str] = [
@@ -250,6 +357,8 @@ class ArtifactRegistry:
         ]
         for name in sorted(entries):
             art = entries[name]
+            if art.saved:
+                continue
             lines.append(f'["{_toml_escape(name)}"]')
             lines.append(f'dest = "{_toml_escape(art.dest)}"')
             lines.append(f'class = "{_toml_escape(art.cls)}"')
@@ -264,6 +373,10 @@ class ArtifactRegistry:
                 lines.append("was_enabled = true")
             lines.append("")
         atomic_write.write_state(self.path, "\n".join(lines))
+        try:
+            self._save_record(self._record_rows(entries))
+        except OSError as exc:
+            raise ArtifactError(f"cannot write {self.record_path}: {exc}") from exc
 
 
 def _parent_present(path: Path) -> bool:
@@ -469,6 +582,19 @@ def _sysforge_owned_names() -> set:
     return {p.name for p in _sysforge_owned_paths()}
 
 
+def _drop_ins_under(children) -> list:
+    """The drop-in files in the drop-in directories among *children*."""
+    out = []
+    for child in children:
+        if child.is_symlink() or not _DROP_IN_DIR_RE.fullmatch(child.name):
+            continue
+        try:
+            out += [p for p in sorted(child.iterdir()) if is_drop_in(p, CLASS_UNIT)]
+        except OSError:
+            continue
+    return out
+
+
 def scan(roots=None) -> list:
     """Discover candidate artifacts under *roots*.
 
@@ -478,7 +604,8 @@ def scan(roots=None) -> list:
 
     Three-stage filter: structural noise excluded by rule, package-owned files
     excluded (the OS already knows what it shipped), sysforge-owned files kept
-    but labelled read-only. Only regular files at root level are considered.
+    but labelled read-only. Only regular files at root level are considered,
+    plus the drop-ins one level down in a systemd root (4.2.0-F14).
     """
     pairs = roots if roots is not None else roots_from_config()
     found: list[tuple[Path, str]] = []
@@ -490,6 +617,8 @@ def scan(roots=None) -> list:
             children = sorted(root.iterdir())
         except (PermissionError, OSError):
             continue
+        if cls == CLASS_UNIT:
+            children += _drop_ins_under(children)
         for child in children:
             if child.is_dir():
                 continue  # enablement dirs and any other nesting: not candidates
@@ -562,7 +691,8 @@ def iter_drifted(registry) -> list:
     removed outside sysforge (:data:`STATUS_MISSING`), the shapes a pacman
     transaction can leave behind, or whose managed copy is gone
     (:data:`STATUS_LOST`). One taken away with `artifact remove`
-    (:data:`STATUS_REMOVED`) is where the user put it. Pure read; the sole home for managed-drift
+    (:data:`STATUS_REMOVED`), or only saved by another installation
+    (:data:`STATUS_SAVED`), is not drift. Pure read; the sole home for managed-drift
     enumeration (consumers never re-run a ``status_of`` loop).
     """
     out: list = []
@@ -585,6 +715,7 @@ STATUS_CONFLICT = "conflict"
 STATUS_MISSING = "missing"
 STATUS_REMOVED = "removed"
 STATUS_LOST = "lost"
+STATUS_SAVED = "saved"
 
 
 def status_of(registry, art) -> str:
@@ -604,6 +735,9 @@ def status_of(registry, art) -> str:
     if auth is None:
         return STATUS_LOST
     live = hash_file(art.dest)
+    if live is None and art.saved:
+        # One this user can't read is there all the same, and may differ.
+        return STATUS_CONFLICT if os.path.lexists(art.dest) else STATUS_SAVED
     if live is None:
         # Only `remove` clears deployed_hash, so this one was taken away on
         # purpose rather than deleted behind sysforge's back.
@@ -690,9 +824,39 @@ def class_for_path(path, roots=None) -> str | None:
             resolved = root.resolve()
         except OSError:
             continue
-        if target.parent == resolved:
+        if target.parent == resolved or (
+                target.parent.parent == resolved and is_drop_in(target, cls)):
             return cls
     return None
+
+
+def _free_name(entries: dict, dest: Path, cls: str) -> str:
+    """The name *dest* is managed under: its file name, with a drop-in's unit
+    directory, and with more parent directories while another artifact has it.
+
+    A name is also a path under the content directory, so one that would need
+    another's file to be a directory (or the reverse) counts as taken.
+    """
+    parts = dest.parts[1:]
+    taken = [PurePosixPath(n) for n in entries]
+    for count in range(2 if is_drop_in(dest, cls) else 1, len(parts) + 1):
+        name = PurePosixPath(*parts[-count:])
+        if not any(name == t or name in t.parents or t in name.parents for t in taken):
+            return str(name)
+    raise ArtifactError(f"{dest}: no free name to manage it under")
+
+
+def _delete_managed(registry, name: str) -> None:
+    """Delete the managed copy of *name* and the directories that leaves empty."""
+    path = registry.content_path(name)
+    path.unlink(missing_ok=True)
+    for parent in path.parents:
+        if parent == registry.content_dir:
+            break
+        try:
+            parent.rmdir()
+        except OSError:
+            break
 
 
 def _write_managed(registry, name: str, data: bytes, mode: int) -> None:
@@ -744,22 +908,34 @@ def adopt(registry, src, cls: str | None = None):
         raise ArtifactError(f"{src} not found or unreadable: {exc}") from exc
 
     entries = registry.load()
-    if src.name in entries:
-        held = entries[src.name].dest
+    digest = hash_bytes(data)
+    held = next((art for art in entries.values() if art.dest == src), None)
+    if held is not None and held.saved and held.auth_hash != digest:
         raise ArtifactError(
-            f"{src.name} is already managed" if held == src else
-            f"the name {src.name} is already taken by {held}: two managed "
-            "files cannot share a name"
+            f"{held.name} has a different managed copy, kept from an earlier installation: "
+            f"`sysforge artifact deploy {held.name} --adopt-live` keeps the live file, "
+            "`--force` puts the saved one back"
+        )
+    if held is not None and not held.saved:
+        raise ArtifactError(f"{src} is already managed, as {held.name}")
+
+    name = held.name if held is not None else _free_name(entries, src, cls)
+    # A copy no entry accounts for: left by a reinstall before the record
+    # existed (4.2.0-F13), and possibly the only one.
+    left = registry.content_path(name)
+    if left.exists() and hash_file(left) != digest:
+        raise ArtifactError(
+            f"{left} is a managed copy left by an earlier installation, and it differs "
+            f"from {src}. Move it away (or delete it) first; adopting would overwrite it."
         )
 
-    _write_managed(registry, src.name, data, mode)
+    _write_managed(registry, name, data, mode)
 
-    digest = hash_bytes(data)
     art = Artifact(
-        name=src.name, dest=src, cls=cls,
+        name=name, dest=src, cls=cls,
         auth_hash=digest, deployed_hash=digest, deployed_at=_now_iso(), mode=mode,
     )
-    entries[src.name] = art
+    entries[name] = art
     registry.save(entries)
     return art
 
@@ -880,6 +1056,17 @@ def unit_was_enabled(unit: str) -> bool:
     return cp is not None and (cp.stdout or "").strip() in ("enabled", "enabled-runtime")
 
 
+def can_be_enabled(registry, art) -> bool:
+    """Whether the managed copy is a unit `systemctl enable` works on."""
+    if art.cls != CLASS_UNIT or is_drop_in(art.dest, art.cls):
+        return False
+    try:
+        lines = registry.content_path(art.name).read_text(errors="replace").splitlines()
+    except OSError:
+        return False
+    return any(line.strip() == "[Install]" for line in lines)
+
+
 def _deploy_mode(art) -> int:
     """The live file's own permissions, else those it was adopted with, else
     the class default: a deploy changes content, not who may read it."""
@@ -947,11 +1134,13 @@ def reload_after_change(art) -> None:
 
 def pre_remove(art) -> None:
     """Class pre-remove action. Stop/disable a live unit before unlinking it.
+    A drop-in leaves the unit it changes alone.
 
     Pacman hooks get no pre-action beyond a caller-side warning (Task 13) —
     there is nothing systemd-equivalent to quiesce for a hook.
     """
-    if art.cls == CLASS_UNIT and unit_is_enabled(art.dest.name):
+    if (art.cls == CLASS_UNIT and not is_drop_in(art.dest, art.cls)
+            and unit_is_enabled(art.dest.name)):
         run_privileged(
             ["systemctl", "disable", "--now", art.dest.name], tag="artifact"
         )
@@ -998,7 +1187,7 @@ def deploy(registry, name: str, *, force: bool = False,
     ``conflict`` (the drift it resolves), ``lost`` (no managed copy to
     overwrite) and ``ok`` (a no-op). It refuses on ``pending`` — where it would
     silently discard an undeployed managed edit — and on ``missing`` /
-    ``removed`` — where there is no live file to adopt. The live file is the
+    ``removed`` / ``saved`` — where there is no live file to adopt. The live file is the
     winner there, so it is read and not written: no sudo, no changed mode.
     """
     if force and adopt_live:
@@ -1017,7 +1206,7 @@ def deploy(registry, name: str, *, force: bool = False,
             f"you have not deployed yet with the older live file. Deploy the "
             f"pending change first (plain `deploy`), or re-edit the managed copy."
         )
-    if adopt_live and status in (STATUS_MISSING, STATUS_REMOVED):
+    if adopt_live and status in (STATUS_MISSING, STATUS_REMOVED, STATUS_SAVED):
         raise ArtifactError(
             f"{name}: the live file is absent, so there is nothing to adopt. "
             f"Deploy without --adopt-live to (re)create it from the managed copy."
@@ -1032,6 +1221,10 @@ def deploy(registry, name: str, *, force: bool = False,
         )
 
     if status == STATUS_OK:
+        if art.saved:  # identical to the saved copy: only this system's record is missing
+            entries[name] = replace(
+                art, deployed_hash=art.auth_hash, deployed_at=_now_iso(), saved=False)
+            registry.save(entries)
         return STATUS_OK
     if status == STATUS_LOST and (not adopt_live or hash_file(art.dest) is None):
         _refuse_lost(registry, art)
@@ -1055,7 +1248,7 @@ def deploy(registry, name: str, *, force: bool = False,
     entries = registry.load()
     entries[name] = replace(
         art, auth_hash=digest, deployed_hash=digest, deployed_at=_now_iso(),
-        was_enabled=False,
+        was_enabled=False, saved=False,
     )
     registry.save(entries)
     if not adopt_live:
@@ -1130,7 +1323,7 @@ def unadopt(registry, ignore, name: str, *, force: bool = False):
     del entries[name]
     registry.save(entries)
     try:
-        registry.content_path(name).unlink(missing_ok=True)
+        _delete_managed(registry, name)
     except OSError as exc:
         raise ArtifactError(f"cannot delete the managed copy of {name}: {exc}") from exc
     return art
@@ -1168,21 +1361,31 @@ def remove(registry, name: str, *, purge: bool = False, force: bool = False) -> 
         )
     if status == STATUS_LOST and not force and hash_file(art.dest) is not None:
         _refuse_lost(registry, art)
+    if status == STATUS_SAVED:
+        if not purge:
+            raise ArtifactError(
+                f"{name} is not on this system, only its saved copy is: "
+                "--purge deletes that too")
+        _delete_managed(registry, name)
+        del entries[name]
+        registry.save(entries)
+        return
 
     was_enabled = art.was_enabled or (
-        art.cls == CLASS_UNIT and unit_was_enabled(art.dest.name))
+        art.cls == CLASS_UNIT and not is_drop_in(art.dest, art.cls)
+        and unit_was_enabled(art.dest.name))
     # The permissions go with the file, so keep them for a later deploy.
     mode = _deploy_mode(art)
     pre_remove(art)
     remove_live(art)
 
     if purge:
-        registry.content_path(name).unlink(missing_ok=True)
+        _delete_managed(registry, name)
         del entries[name]
     else:
         entries[name] = replace(
             art, deployed_hash=None, deployed_at=None, mode=mode,
-            was_enabled=was_enabled,
+            was_enabled=was_enabled, saved=False,
         )
     registry.save(entries)
     reload_after_change(art)

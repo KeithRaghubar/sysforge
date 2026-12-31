@@ -614,7 +614,7 @@ def _py_words(text: str, *, strings: bool) -> set[str]:
     A renamed helper's old name survives in prose, a comment or a docstring
     that was not updated with it, and that prose kept stale design citations
     passing (4.0.0-DEV5). String literals count when ``strings`` (a config key
-    lives in the code only as ``"reuse_unchanged"``), but not in ``tests/``,
+    lives in the code only as ``"rebuild_soname_consumers"``), but not in ``tests/``,
     whose strings are as often fixture code as real names.
     """
     try:
@@ -931,7 +931,7 @@ _EXAMPLE_MARKER_RE = re.compile(
 # The line before a ```toml fence names what the block is.
 _TOML_FENCE_MARKER_RE = re.compile(r"<!--\s*(?:shipped-example:\s*\S+.*|illustrative)\s*-->")
 # A shipped default is a key line commented out with no space after `#`
-# (`#reuse_unchanged = false`); prose comments read `# key — what it does`.
+# (`#skip_build = false`); prose comments read `# key — what it does`.
 _SHIPPED_DEFAULT_RE = re.compile(r"^#([A-Za-z_\[].*)$")
 _EXAMPLE_LINE_RE = re.compile(r"^\s*([A-Za-z_][\w-]*)\s*=.*#\s*example\b")
 
@@ -2343,7 +2343,7 @@ def _ref_resolves(target: str, headings: list[str], slugs: set[str],
         if len(prefix) >= 3 and any(h.startswith(prefix) or prefix in h.split(" → ")
                                     for h in headings):
             return True
-        # a module name (`update.py`, `build_state`) resolves to any heading naming it
+        # a module name (`update/command.py`, `build_state`) resolves to any heading naming it
         if n == 1 and any(prefix.removesuffix(".py") in h for h in headings):
             return True
     return False
@@ -2667,9 +2667,9 @@ def check_flag_negation(repo: Path) -> list[Finding]:
     """A flag resolved against a config default by
     ``config.resolve_flag_default`` (``store_true``, so it can only say yes)
     has its opposite on the same command, or a global one, so a run can undo
-    what the config sets (4.0.1-B7: ``--reuse-built`` and five others could
-    not). A ``--X``/``--no-X`` pair resolved by ``resolve_tristate_flag``
-    satisfies this by construction. Exceptions live in ``_ON_ONLY_FLAGS``."""
+    what the config sets (4.0.1-B7: six flags could not). A ``--X``/``--no-X``
+    pair resolved by ``resolve_tristate_flag`` satisfies this by construction.
+    Exceptions live in ``_ON_ONLY_FLAGS``."""
     import json
     path = repo / "tests/data/surface.json"
     if not path.is_file():

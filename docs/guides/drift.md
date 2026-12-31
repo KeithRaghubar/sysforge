@@ -100,7 +100,7 @@ sysforge update --explain-drift
 (`+` for a flag key that is new, `-` for one that is gone, `old → new` for one that changed):
 
 ```text
-[SYSFORGE] No toolchain drift. Active variant: pgo_llvm.
+[SYSFORGE] No toolchain drift. Active variant: stock_llvm.
 [SYSFORGE] 2 package(s) resolve to different flags than when built:
   mesa
   CFLAGS: '-O2 -march=native ...' → '-O3 -march=native ...'
@@ -176,18 +176,18 @@ Three cases never show flag drift:
 
 ## Toolchain drift
 
-Every source build records which toolchain built it (`gcc`, `stock_llvm` or `pgo_llvm`) and a
-fingerprint of the compiler. A package drifts when either one differs from the active
+Every source build records which toolchain built it (`gcc` or `stock_llvm`; `pgo_llvm`
+marks a clang from the PGO build that 5.0.0 removed) and a fingerprint of the compiler. A package drifts when either one differs from the active
 toolchain:
 
 - **different variant:** you switched `toolchain.toml` from `compiler = "gcc"` to LLVM, and
   older packages still carry `gcc`;
-- **same variant, rebuilt toolchain:** `sysforge run toolchain` rebuilt clang (fresh PGO
-  profile, same version), so packages built with the old binary differ from what you would
+- **same variant, rebuilt toolchain:** `sysforge run toolchain` rebuilt clang (other targets
+  or flags, same version), so packages built with the old binary differ from what you would
   get now.
 
 ```text
-toolchain drift: 40 package(s) built under a different toolchain than active (pgo_llvm): mesa (gcc), ...
+toolchain drift: 40 package(s) built under a different toolchain than active (stock_llvm): mesa (gcc), ...
 Pass --rebuild-on-toolchain-drift to rebuild, or --explain-drift to list.
 ```
 

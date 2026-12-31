@@ -342,26 +342,6 @@ def test_interactive_strips_noconfirm(tmp_path):
     assert "--syncdeps" in cmd
 
 
-def _capture_popen_kwargs(pkgbuild_path, conf_path, resolved_profile, **kwargs):
-    """Same as _capture_invoke but returns the full kwargs dict passed to Popen."""
-    captured = {}
-
-    def fake_popen(cmd, **kw):
-        captured["kwargs"] = dict(kw)
-        m = MagicMock()
-        m.stdout = iter(())
-        m.wait.return_value = 0
-        m.returncode = 0
-        return m
-
-    clean_env = {"PATH": "/usr/bin:/bin", "HOME": "/root", "USER": "testuser", "LANG": "C"}
-    with patch.dict(os.environ, clean_env, clear=True):
-        with patch("sysforge.primitives.makepkg_invoke.subprocess.Popen",
-                   side_effect=fake_popen):
-            invoke_makepkg(pkgbuild_path, conf_path, resolved_profile, **kwargs)
-    return captured.get("kwargs", {})
-
-
 def test_interactive_runs_under_the_two_way_pty_proxy(tmp_path, monkeypatch):
     """interactive=True: makepkg runs under run_with_pty's interactive proxy
     (3.2.0-F19), which keeps prompts and nconfig working (the child owns a
@@ -671,7 +651,7 @@ def test_already_built_raises_on_message_match(tmp_path):
 def test_already_built_propagates_through_run_build(tmp_path):
     """Regression: _run_build's catch-all `except Exception` previously
     laundered AlreadyBuilt into RuntimeError("[tempfile_write_failed] ..."),
-    so update.py's `except AlreadyBuilt` branch never fired and packages
+    so update/command.py's `except AlreadyBuilt` branch never fired and packages
     with an existing .pkg.tar were misreported as build failures
     (`sysforge update --all --devel` surfaced the raw makepkg error).
     """

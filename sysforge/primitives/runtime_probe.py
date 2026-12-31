@@ -16,7 +16,7 @@ for the running kernel), not here, to avoid double-reporting.
 
 Returns ``diagnostics.Finding`` objects directly. Every external command is
 guarded so an absent tool or permission error yields no findings rather than a
-crash (``run_axes`` also isolates exceptions as a backstop).
+crash (``run_axis`` also isolates exceptions as a backstop).
 """
 from __future__ import annotations
 

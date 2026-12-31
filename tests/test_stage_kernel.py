@@ -1951,11 +1951,11 @@ def test_kernel_stage_sync_diverged_interactive_decline_aborts(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_kernel_recovery_command_targets_mkinitcpio():
+def test_kernel_recovery_targets_mkinitcpio():
     """The recovery command must regenerate the initramfs — that's the step
     whose absence makes the system unbootable after an interrupted install."""
-    from sysforge.pipeline.stages.kernel import kernel_recovery_command
-    cmd = kernel_recovery_command()
+    from sysforge.pipeline.stages.kernel import constants
+    cmd = constants.kernel_recovery().display()
     assert "mkinitcpio" in cmd
     assert cmd.startswith("sudo ")
 
@@ -2579,7 +2579,7 @@ def test_run_logs_pgo_llvm_nudge_when_compiler_unset(tmp_path):
     p = make_kernel_toml(tmp_path, builds)
     logs = _run_kernel_with_state(tmp_path, (state, p))
 
-    assert any("pgo_llvm" in m and "PGO clang" in m for m in _warn_messages(logs)), \
+    assert any("pgo_llvm" in m and "inherit the clang" in m for m in _warn_messages(logs)), \
         f"expected pgo_llvm nudge, got warns: {_warn_messages(logs)}"
 
 
@@ -2594,7 +2594,7 @@ def test_run_logs_stock_llvm_info_when_compiler_unset(tmp_path):
     assert any("stock_llvm" in m and "inherit clang" in m for m in _info_messages(logs)), \
         f"expected stock_llvm info, got infos: {_info_messages(logs)}"
     # pgo_llvm warn must NOT fire
-    assert not any("pgo_llvm" in m and "PGO clang" in m for m in _warn_messages(logs))
+    assert not any("pgo_llvm" in m and "inherit the clang" in m for m in _warn_messages(logs))
 
 
 @pytest.mark.parametrize("variant, cc", [
@@ -2641,7 +2641,7 @@ def test_run_no_nudge_when_compiler_explicit(tmp_path):
     )
     logs = _run_kernel_with_state(tmp_path, (state, p))
 
-    assert not any("PGO clang" in m or "inherit clang" in m
+    assert not any("inherit the clang" in m or "inherit clang" in m
                    for m in _warn_messages(logs) + _info_messages(logs))
 
 

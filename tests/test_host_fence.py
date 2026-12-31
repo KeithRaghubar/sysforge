@@ -103,7 +103,7 @@ def test_no_makepkg_path_resolves_to_the_hosts():
 
 
 def test_modules_that_bound_the_parser_at_import_are_covered_too():
-    from sysforge import update
+    from sysforge.update import command as update
     from sysforge.build import makepkg_wrapper
     from sysforge.primitives import makepkg_conf
     for module in (update, makepkg_wrapper, makepkg_conf):

@@ -1276,7 +1276,7 @@ def test_cleansrc_under_freeze_keeps_the_checkout(tmp_path):
 def test_renamed_vcs_pkgbase_is_still_vcs():
     """3.5.0-B78: `foo-git-sysforge` must take the --devel pkgver() path."""
     from sysforge.primitives.source_sync import is_vcs_pkgbase
-    from sysforge.update_common import _is_vcs
+    from sysforge.update.common import _is_vcs
     assert is_vcs_pkgbase("foo-git-sysforge") and _is_vcs("foo-git-sysforge")
     assert not is_vcs_pkgbase("mesa-sysforge")
     assert is_vcs_pkgbase("foo-git")

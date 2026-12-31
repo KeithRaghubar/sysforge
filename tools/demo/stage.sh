@@ -53,6 +53,10 @@ case ${1:-} in
         # the review, so that the rebuild has nothing new to ask about.
         sysforge build cbonsai -si
         sudo sed -i 's/^profile = "standard"/profile = "optimized"/' /etc/sysforge/profiles.toml ;;
+    own-files)
+        mkdir -p ~/.local/bin
+        printf '#!/bin/sh\n# Copy my documents to the backup disk.\nrsync -a ~/Documents/ /mnt/backup/\n' > ~/.local/bin/backup.sh
+        chmod +x ~/.local/bin/backup.sh ;;
     undo)
         sysforge build tree -si --force </dev/null
         sysforge build cbonsai -si --no-review </dev/null ;;

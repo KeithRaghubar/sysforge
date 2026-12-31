@@ -1082,7 +1082,7 @@ def _desktops():
 
 
 def _profile_methods():
-    from sysforge.primitives.makepkg_pgo import PROFILE_METHODS
+    from sysforge.primitives.profile_store import PROFILE_METHODS
     return set(PROFILE_METHODS)
 
 
@@ -1090,7 +1090,7 @@ _MIRRORED_LISTS = (
     ("pkg_catalog.DESKTOP_CATALOG", _desktops,
      (("completions/_sysforge", "_sysforge_packages_add_group"),
       ("completions/sysforge.bash", "_sysforge_packages"))),
-    ("makepkg_pgo.PROFILE_METHODS", _profile_methods,
+    ("profile_store.PROFILE_METHODS", _profile_methods,
      (("completions/_sysforge", "_sysforge_state_profiles"),)),
 )
 # A zsh `(a b c)` value list or a bash `compgen -W "a b c"` word list.
@@ -1497,7 +1497,6 @@ _PROVISIONED_DIRS = {
     "/var/lib/sysforge",
     "/var/lib/sysforge/sentinels",
     "/var/cache/sysforge",
-    "/var/cache/sysforge/llvm-pgo",
 }
 _EXPECTED_DIR_MODE = "2775"
 _EXPECTED_DIR_OWNER = ("root", "sysforge")

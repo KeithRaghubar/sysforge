@@ -95,8 +95,6 @@ change your flags, it shows which packages were built with the old ones and rebu
 
 One guide each:
 
-- [Profile-guided optimization (PGO)](docs/guides/pgo.md): for a package, and for the kernel with
-  AutoFDO and Propeller, with `sysforge bench` to measure what it gained.
 - [Sandboxed builds](docs/guides/sandbox.md) in a clean chroot, and
   [freezing sources](docs/guides/freeze.md) so nothing new is fetched without your say.
 - [Your own scripts, units and hooks](docs/guides/own-files.md): notice when one changes, and put it
@@ -104,6 +102,8 @@ One guide each:
 - [Custom kernels](docs/guides/kernel.md) and [boot entries](docs/guides/boot-entries.md).
 - [A fresh install from the Arch ISO](docs/guides/fresh-install.md), with your package list built from
   source.
+- [Profile-guided optimization (PGO)](docs/guides/pgo.md): for a package, and for the kernel with
+  AutoFDO and Propeller, with `sysforge bench` to measure what it gained.
 
 The [concept pages](docs/concepts/) explain the techniques themselves, independent of SysForge, and
 the [glossary](docs/concepts/glossary.md) defines the terms.

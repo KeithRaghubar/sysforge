@@ -8,7 +8,7 @@ stage_sentinel.py — durable marker for in-progress install-bearing stages.
 The toolchain/kernel/packages stages mutate the live system via
 `sudo pacman -U` / `pacman -S`. If the process is interrupted (SIGINT,
 crash, power loss) partway through, the live system can end up with a
-mismatched set of packages — e.g. a Pass-1 ``llvm-libs`` installed
+mismatched set of packages — e.g. a new ``llvm-libs`` installed
 against the prior ``llvm``/``clang``/``lld`` versions.
 
 This primitive writes a small TOML sentinel into ``<state_dir>/
@@ -31,7 +31,6 @@ Schema (TOML):
     stage         = "toolchain"
     started_at    = "2026-05-14T15:00:00Z"
     compiler      = "llvm"       # optional per-stage metadata
-    pgo           = true
     recovery_kind = "pacman_sync"            # optional, see Recovery
     recovery_args = ["llvm", "llvm-libs"]
     # ... arbitrary additional keys
@@ -468,7 +467,7 @@ class StageSentinel:
         """Record that ``stage`` has begun a system-mutating operation.
 
         ``started_at`` is set to the current UTC time in ISO-8601. Extra
-        ``metadata`` keys (e.g. ``compiler="llvm"``, ``pgo=True``) are
+        ``metadata`` keys (e.g. ``compiler="llvm"``) are
         serialised verbatim and surfaced in the recovery prompt so the
         user knows what was in flight.
         """
@@ -598,7 +597,7 @@ def sentinel_scope(
             run to refuse on. The lock is still taken on entry. The stages
             keep the default: they open their scope around the install itself.
         **metadata: extra fields persisted in the sentinel (e.g.
-            ``compiler="llvm"``, ``pgo=True``).
+            ``compiler="llvm"``).
 
     Raises:
         RuntimeError: when another sysforge run already holds the stage lock

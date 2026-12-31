@@ -3,13 +3,11 @@
 # SPDX-License-Identifier: MIT
 
 """
-update_summary.py — the ``sysforge update`` Phase 4 summary display.
+update/summary.py — the ``sysforge update`` Phase 4 summary display.
 
 Renders the per-package version-check results (``_UpdateResult``) into the
 totals header and per-package lines. Pure presentation: it only formats and
 prints — no logging, no state, no external dependencies beyond the result type.
-``update.py`` re-imports ``_print_summary`` for the orchestrator and the test
-surface.
 """
 
 from collections.abc import Callable
@@ -17,7 +15,7 @@ from dataclasses import dataclass, field
 
 from sysforge import log
 from sysforge.primitives import render
-from sysforge.update_result import _UpdateResult
+from sysforge.update.result import _UpdateResult
 
 # (tag, count_label, line_template) per action. line_template is formatted
 # with the _UpdateResult fields plus a trailing {star} ("" or " *"). Order
@@ -191,7 +189,6 @@ class ResultSummary:
     not_installed: dict[str, str] = field(default_factory=dict)
     pacman_upgrade_pkgs: list[str] = field(default_factory=list)
     installed_deps: list[str] = field(default_factory=list)
-    pgo_skipped_pkgs: list[str] = field(default_factory=list)
     cleansrc_failures: list[str] = field(default_factory=list)
     install_only: bool = False
     pacman_upgrade_failed: bool = False
@@ -283,7 +280,7 @@ def _print_result_summary(
     """Render the end-of-run summary line-by-line through ``emit``.
 
     ``emit`` defaults to :func:`print` (stdout only), keeping the renderer pure
-    and its tests stdout-based. ``update.py`` passes ``log.ui`` so the summary
+    and its tests stdout-based. ``update/command.py`` passes ``log.ui`` so the summary
     is mirrored into the unified log the same way the old inline block was.
     """
     built_label = "installed" if summary.install_only else "built"
@@ -294,8 +291,6 @@ def _print_result_summary(
         + (f"{len(summary.not_installed)} NOT installed, "
            if summary.not_installed else "")
         + f"{len(summary.failed_pkgs)} failed, {summary.skipped} skipped"
-        + (f", {len(summary.pgo_skipped_pkgs)} pgo-skipped"
-           if summary.pgo_skipped_pkgs else "")
         + (f", {len(summary.review_refused)} refused at review"
            if summary.review_refused else "")
         + (f", {len(summary.pacman_upgrade_pkgs)} pacman-upgraded"
@@ -377,13 +372,6 @@ def _print_result_summary(
             "with local work; commit/push or resolve manually before retrying."
         )
 
-    if summary.pgo_skipped_pkgs:
-        _section(
-            "PGO-skipped:",
-            [f"{' '.join(summary.pgo_skipped_pkgs)} "
-             "(run 'sysforge run toolchain' to rebuild profdata)"],
-        )
-
     if summary.stage_owned_updates:
         emit("  Stage-owned updates available:")
         for pkgbase, installed_ver, upstream_ver, owner_stage in summary.stage_owned_updates:
@@ -429,7 +417,7 @@ def render_versions_report(
 ) -> None:
     """Render the ``--versions`` table line-by-line through ``emit``.
 
-    Pure presentation, mirroring :func:`_print_result_summary`: ``update.py``
+    Pure presentation, mirroring :func:`_print_result_summary`: ``update/command.py``
     passes ``log.ui`` so the block lands in the unified run-log the same way
     every other pre-flight block does.
 

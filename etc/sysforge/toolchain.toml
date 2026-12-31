@@ -29,7 +29,7 @@
 enabled = false
 
 # How `sysforge update` fingerprints the active toolchain to detect a
-# *same-variant* rebuild — a toolchain rebuilt with fresh PGO codegen but the
+# *same-variant* rebuild — a toolchain rebuilt with different codegen but the
 # same variant name and the same libLLVM soname. (A variant-name change or a
 # soname bump is already caught elsewhere; this covers the ABI-compatible,
 # different-codegen case only.) Advisory by default — a flagged package is
@@ -43,53 +43,22 @@ enabled = false
 #                  safe, so this is accepted rather than engineered around.
 #   "content_hash" — sha256 of the resolved libLLVM.so (the real codegen
 #                  carrier) + the version line. Precise: catches a same-version
-#                  libLLVM PGO rebuild the stat method would miss. PERFORMANCE:
+#                  libLLVM rebuild the stat method would miss. PERFORMANCE:
 #                  hashes a ~100 MB+ shared object on every drift check.
 drift_detect = "fingerprint"
 
-# compiler — "gcc" (default when unset) or "llvm". With "llvm" and PGO off
-#   (below), the stage installs the repos' LLVM suite, or builds it once when
+# compiler — "gcc" (default when unset) or "llvm". With "llvm"
+#   the stage installs the repos' LLVM suite, or builds it once when
 #   packages.toml sets repo_mode to "build_from_source".
 #compiler = "gcc"
-
-# pgo — DEPRECATED, removed in 5.0.0 with every key below that only affects
-#   it: pgo_staging*, pgo_store, reuse_unchanged, reuse_dep_match, build_docs
-#   and training_corpus, plus the whole [bolt] table. LLVM only: build LLVM
-#   with PGO instead of installing it. The repos' clang is already built with
-#   PGO and ThinLTO, and a new profile cannot be trained on Arch's llvm
-#   PKGBUILD.
-#   false puts the repos' LLVM back, replacing a build sysforge installed.
-#   Unset: a saved profile is reused (with a warning); with none to reuse on a
-#   PKGBUILD that cannot be trained on, the same as false.
-#pgo     = false
 
 # skip_build — default false. true registers the existing system compiler
 #   into pipeline state without building anything (useful to re-propagate
 #   CC/CXX to later stages).
 #skip_build = false
 
-# Staging dirs where each pass's binaries are extracted for use as CC/CXX by
-# the next pass (kept off the live /usr). Each must be on the same filesystem
-# as /usr with ~2 GB free. Defaults shown; override only to relocate them.
-#
-# pgo_staging1 — pass-1 (bootstrap) staging
-#pgo_staging1 = "/var/tmp/sysforge-llvm-stage1"
-#
-# pgo_staging — pass-3 (instrumented) staging
-#pgo_staging  = "/var/tmp/sysforge-llvm-stage2"
-#
-# pgo_staging3 — pass-4 (optimized) staging
-#pgo_staging3 = "/var/tmp/sysforge-llvm-stage3"
-
-# pgo_store — path where profraw files are written during pass 3 and merged
-#   to profdata. Profraw files are deleted after merging; profdata is
-#   preserved for reuse. On subsequent runs, compatible profdata (same LLVM
-#   major) skips passes 1-3. Use --rebuild-profdata to force a full 4-pass
-#   build. Needs ~500 MB free during pass 3.
-#pgo_store = "/var/cache/sysforge/llvm-pgo"
-#
-# profile_store — root directory of the other profile stores: build --pgo's
-#   pgo/<pkgbase>, the kernel's autofdo/ and propeller/, and bolt/. When unset,
+# profile_store — root directory of the profile stores: build --pgo's
+#   pgo/<pkgbase>, and the kernel's autofdo/ and propeller/. When unset,
 #   SYSFORGE_PROFILE_STORE is used if set, else the default shown.
 #profile_store = "/var/cache/sysforge"
 
@@ -101,9 +70,9 @@ drift_detect = "fingerprint"
 # ---------------------------------------------------------------------------
 
 # min_build_free_gb — minimum free space (GiB) required on each filesystem
-#   hosting the staging dirs / pgo_store / build output. A full 4-pass LLVM
-#   build needs substantial scratch space; falling short mid-build leaves a
-#   half-built tree. Override a trip with --allow-low-build-space.
+#   hosting the build trees and the built packages. An LLVM build needs
+#   substantial scratch space; falling short mid-build leaves a half-built
+#   tree. Override a trip with --allow-low-build-space.
 #min_build_free_gb = 40
 
 # require_multilib — require the [multilib] repo to be enabled in
@@ -116,7 +85,7 @@ drift_detect = "fingerprint"
 # rebuild_soname_consumers — what to do when the built libLLVM changes its
 #   soname (an LLVM version bump, e.g. libLLVM.so.22.1 → libLLVM.so.23.0) and
 #   would break installed consumers that link the old soname (mesa's
-#   radeonsi/radv/llvmpipe drivers, and others). A same-version PGO rebuild
+#   radeonsi/radv/llvmpipe drivers, and others). A same-version rebuild
 #   never changes the soname, so this only fires on a version bump. Modes
 #   (CLI --rebuild-soname-consumers overrides this key):
 #     "prompt" (default) — pre-build, warn + list consumers + ask before
@@ -130,84 +99,13 @@ drift_detect = "fingerprint"
 #                          you to rebuild manually (`sysforge build <pkgs>`).
 #rebuild_soname_consumers = "prompt"
 
-# reuse_unchanged — DEPRECATED with the PGO build. Opt-in input-fingerprint
-#   reuse for the multi-package PGO build (Pass 4 only). When true (or with
-#   --reuse-built), a Pass-4 package whose inputs are unchanged — PKGBUILD
-#   content, source commit, profdata, resolved flags, compiler identity, and
-#   installed build-dep versions — and whose built artifact is still on disk is
-#   NOT rebuilt; the cached artifact is reused. This lets a rerun after a late
-#   package failure (e.g. spirv-llvm-translator) skip re-optimizing the
-#   identical llvm/llvm-libs. Any input change, config edit, or missing
-#   artifact forces a rebuild — it never reuses a stale build. Off by default
-#   (a fresh 4-pass build always rebuilds everything; --rebuild-profdata also
-#   bypasses the cache). --no-reuse-built rebuilds everything for one run when
-#   this is true.
-#reuse_unchanged = false
-
-# reuse_dep_match — DEPRECATED with the PGO build. How reuse_unchanged compares
-#   the installed build dependencies of a Pass-4 package with the ones its
-#   cached build saw.
-#   "strict" (default) — each dependency's exact version (pkgver-pkgrel), so
-#              any repo rebuild of, e.g., libffi or xz rebuilds llvm.
-#   "loose"    — a library dependency is compared by the shared-library
-#              versions it provides (libffi.so=8-64), so a patch release that
-#              keeps them still reuses the build. Dependencies that provide no
-#              shared library (cmake, ninja, python-sphinx) keep the exact
-#              version. Trades a small risk (a header or inline change in a
-#              same-soname release reaching the build) for skipping an
-#              hours-long rebuild.
-#   Changing this setting rebuilds Pass 4 once, like any edit to this file.
-#reuse_dep_match = "strict"
-
-# build_docs — DEPRECATED with the PGO build. Build the man pages (Sphinx) in
-#   the PGO build's final pass.
-#   Off by default: the installed clang, llvm, lld, lldb and polly packages
-#   then carry no man pages (`man clang` finds nothing; `--help` still works).
-#   On costs a Sphinx run in that pass. The intermediate passes (1 to 3) never
-#   build docs, unittests or run check(), since nothing they build is
-#   installed. Changing it rebuilds Pass 4 even with reuse_unchanged.
-#   `run toolchain --docs` / `--no-docs` decide it for one run.
-#build_docs = false
-
-# ---------------------------------------------------------------------------
-# BOLT post-link optimization (LLVM/PGO path only) — DEPRECATED, removed in
-# 5.0.0 with the PGO build
-#
-# After the PGO passes build the optimized LLVM, BOLT (Binary Optimization and
-# Layout Tool) rewrites clang's library from a profile of it compiling code: the
-# PGO→BOLT stack. It runs inside the llvm build, right after the
-# optimized build and before anything is installed: sysforge instruments
-# libclang-cpp (and libLLVM with `libllvm`), compiles a sample of LLVM's own
-# sources with it, rewrites the libraries, checks the result still compiles,
-# and repackages. It uses the BOLT tools built in the same tree, so it needs the
-# repos' single `llvm` package, and it profiles by instrumentation, so it does
-# not need `perf` or any CPU feature. Every step is best-effort: a failure warns
-# and the PGO toolchain installs without BOLT. Off by default.
-#
-[bolt]
-# enabled — opt-in; BOLT libclang-cpp inside the llvm build.
-#   `run toolchain --bolt` / `--no-bolt` decide it for one run.
-enabled = false
-
-# libllvm — also BOLT libLLVM.so. Every program that uses LLVM loads it
-#   (mesa, lldb, …), so it is the riskier half: leave off unless you want it.
-#   libclang-cpp is BOLTed whenever BOLT is on.
-#libllvm = false
-
-# training_workload — path to a .cpp the instrumented clang compiles to collect
-#   the profile; empty = a sample of LLVM's own compile commands from the build
-#   (clang's front-end sources first).
-#training_workload = ""
-# ---------------------------------------------------------------------------
-
 # ---------------------------------------------------------------------------
 # `sysforge bench toolchain`: stock repo clang vs the installed build
 #
 [bench]
 # corpus — files or directories of .c/.cc/.cpp/.cxx sources compiled as the
-#   timed workload. Empty (default) uses the bench's built-in synthetic TUs,
-#   which are not a PGO or BOLT training input. Point this at code the profile
-#   was not trained on for a held-out measurement. Each file is compiled on
+#   timed workload. Empty (default) uses the bench's built-in synthetic TUs.
+#   Point this at the code you want measured. Each file is compiled on
 #   its own with only -O2 -c (-std=c++17 for C++), no include paths or
 #   defines, so use standalone or preprocessed (clang -E) sources.
 #corpus = ["~/bench-sources"]
@@ -227,37 +125,24 @@ enabled = false
 #
 # A name is built with the PKGBUILD that builds it, not by its own name: the
 # repos now build clang, lld, polly, compiler-rt and openmp (and lldb, libclc,
-# …) from the one llvm PKGBUILD, so those names go through the PGO passes with
-# llvm, and only separate packages such as spirv-llvm-translator build in the
-# non-PGO slots. Installing replaces the packages listed here plus every
-# member of those PKGBUILDs that is already installed (e.g. lldb); members you
-# never installed are built but left out.
+# …) from the one llvm PKGBUILD, so those names are one build, and only
+# separate packages such as spirv-llvm-translator are another. Installing
+# replaces the packages listed here plus every member of those PKGBUILDs that
+# is already installed (e.g. lldb); members you never installed are built but
+# left out.
 #
 # The [packages] section only applies to compiler = "llvm" (the GCC path is
 # register-only — no build, no package list).
-# pgo and non_pgo are shown at their defaults.
 #
 [packages]
-#pgo     = ["llvm", "llvm-libs", "clang", "lld", "polly", "compiler-rt", "openmp"]
-#non_pgo = ["spirv-llvm-translator"]
+# suite — the 64-bit packages, shown at its default.
+#suite = ["llvm", "llvm-libs", "clang", "lld", "polly", "compiler-rt", "openmp", "spirv-llvm-translator"]
 
 # lib32 — default: [] (none). The value shown is the full lib32 suite, for
 #   opting in. Leave it unset normally: `sysforge update` and pacman already
 #   keep the lib32 LLVM packages current, and they gain nothing from being
 #   built here.
-#lib32   = ["lib32-llvm", "lib32-llvm-libs", "lib32-clang", "lib32-spirv-llvm-translator"]
-
-# training_corpus — DEPRECATED with the PGO build. Extra packages compiled by
-#   the instrumented stage1 clang during Pass 3 to enrich clang.profdata.
-#   "llvm" is the implicit base (the self-build always trains on LLVM); adding
-#   "mesa" broadens the corpus toward graphics/C-heavy codegen the LLVM
-#   self-compilation under-exercises, so the resulting clang is faster at
-#   compiling that style of code. Corpus members are NEVER installed and never
-#   become -fprofile-use targets — the profile stays clang-keyed. Built with
-#   --nodeps, so each extra's makedepends must already be installed; a corpus
-#   build failure is non-fatal (the run continues with LLVM-only data). Default
-#   ["llvm"] (self-build only). LLVM/PGO path only.
-#training_corpus = ["llvm", "mesa"]
+#lib32 = ["lib32-llvm", "lib32-llvm-libs", "lib32-clang", "lib32-spirv-llvm-translator"]
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------

@@ -159,7 +159,8 @@ def test_stage_config_notice_names_toolchain_settings(tmp_path, capsys):
     out = "".join(capsys.readouterr())
     assert "toolchain.toml" in out
     assert "compiler" in out
-    assert "pgo" in out.lower()
+    assert "repo_mode (in packages.toml)" in out
+    assert "pgo" not in out.lower()  # the PGO build is gone (4.0.1-F8)
 
 
 def test_stage_config_notice_never_raises_on_a_broken_state(tmp_path):

@@ -1577,7 +1577,7 @@ def test_provision_toolchain_installs_the_conf_named_linker(tmp_path):
 
 
 def test_host_profile_data_finds_the_referenced_profdata(tmp_path):
-    """The exact 3.2.0-B10 failure. The PGO stage injects
+    """The exact 3.2.0-B10 failure. A PGO build injects
     ``-fprofile-use=/var/cache/sysforge/pgo/mesa/mesa.profdata`` into the
     flags, that path exists only on the host, and clang treats an unreadable
     profile as a hard error — which meson reports as ``Compiler clang cannot
@@ -2389,7 +2389,7 @@ def test_seam_refuses_an_uninstallable_seed_set_before_the_build(tmp_path):
 
 
 def test_on_line_feeds_pgo_counter(tmp_path):
-    from sysforge.primitives import mesa_pgo
+    from sysforge.primitives import package_pgo
     pb, conf = _pkg_and_conf(tmp_path)
     line = ("warning: a.c: function control flow change detected (hash mismatch) "
             "f Hash = 1 up to 0 count discarded [-Wbackend-plugin]")
@@ -2398,12 +2398,12 @@ def test_on_line_feeds_pgo_counter(tmp_path):
         line_callback(line)
         return 0
 
-    mesa_pgo.reset_skew_session()
-    mesa_pgo.arm_skew_count()
+    package_pgo.reset_skew_session()
+    package_pgo.arm_skew_count()
     with patch.dict(os.environ, {"PATH": "/usr/bin", "HOME": "/root"}, clear=True), \
             patch("sysforge.primitives.makepkg_invoke.run_with_pty", side_effect=fake_pty):
         invoke_makepkg(pb, conf, {})
-    assert mesa_pgo.take_skew_count() == {("a.c", "f")}
+    assert package_pgo.take_skew_count() == {("a.c", "f")}
 
 
 # ---------------------------------------------------------------------------

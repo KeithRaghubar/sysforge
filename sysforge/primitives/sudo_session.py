@@ -94,7 +94,7 @@ def _keepalive_daemon(stop_event: threading.Event, tag: str) -> None:
 def keepalive(*, tag: str, enabled: bool = True) -> Generator[None, None, None]:
     """Refresh sudo credentials for the duration of the block.
 
-    *tag* is the bare log tag of the owning stage (e.g. ``"PGO"``,
+    *tag* is the bare log tag of the owning stage (e.g. ``"KERNEL"``,
     ``"KERNEL"``) — bracketed here, so callers pass it undecorated. Pass
     ``enabled=False`` — for a dry run, or when already root — to make the whole
     thing a no-op while keeping one code path at the call site.

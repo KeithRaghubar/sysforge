@@ -14,8 +14,7 @@ Mocks makepkg_wrapper.run() and subprocess so nothing real is built.
 """
 from pathlib import Path
 from sysforge.pipeline.stages.toolchain.constants import DEFAULT_LLVM_LIB32
-from sysforge.pipeline.stages.toolchain.constants import DEFAULT_LLVM_NON_PGO
-from sysforge.pipeline.stages.toolchain.constants import DEFAULT_LLVM_PGO
+from sysforge.pipeline.stages.toolchain.constants import DEFAULT_LLVM_SUITE
 from sysforge.pipeline.stages.toolchain.stage import ToolchainStage
 from sysforge.pipeline.state import PipelineState
 from unittest.mock import MagicMock
@@ -24,10 +23,8 @@ import pytest
 
 from tests.toolchain_helpers import (  # noqa: F401 — autouse fixture
     _bootstrap_missing,
-    _make_old_profraw,
-    _pgo_setup,
     _sentinel_exists,
-    _single_pass_setup,
+    _source_build_setup,
     _toolchain_gates_clean,
     _write_packages_repo_mode,
     make_options,
@@ -60,7 +57,7 @@ def test_toolchain_stage_gcc_registers_paths_without_building(tmp_path):
     options = make_options(dry_run=False)
 
     with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
-         patch("sysforge.pipeline.stages.toolchain.passes.makepkg_run") as makepkg_mock, \
+         patch("sysforge.pipeline.stages.toolchain.build.makepkg_run") as makepkg_mock, \
          patch("sysforge.pipeline.stages.toolchain.pkgbuilds"
                ".resolve_all_pkgbuilds") as resolve_mock:
         ToolchainStage().run(config, state, options)
@@ -84,7 +81,7 @@ def test_toolchain_stage_default_compiler_is_gcc_register_only(tmp_path):
     options = make_options(dry_run=False)
 
     with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
-         patch("sysforge.pipeline.stages.toolchain.passes.makepkg_run") as makepkg_mock:
+         patch("sysforge.pipeline.stages.toolchain.build.makepkg_run") as makepkg_mock:
         ToolchainStage().run(config, state, options)
 
     result = state.get_stage_result("toolchain")
@@ -94,12 +91,12 @@ def test_toolchain_stage_default_compiler_is_gcc_register_only(tmp_path):
     assert result["variant"] == "gcc"
     makepkg_mock.assert_not_called()
 
-def test_toolchain_stage_llvm_no_pgo_dry_run(tmp_path):
+def test_toolchain_stage_llvm_dry_run(tmp_path):
     toml_path = tmp_path / "toolchain.toml"
-    toml_path.write_text('enabled = true\ncompiler = "llvm"\npgo = false\n')
+    toml_path.write_text('enabled = true\ncompiler = "llvm"\n')
 
     pkgbuild_dir = tmp_path / "builds"
-    for name in DEFAULT_LLVM_PGO + DEFAULT_LLVM_NON_PGO + DEFAULT_LLVM_LIB32:
+    for name in DEFAULT_LLVM_SUITE + DEFAULT_LLVM_LIB32:
         make_pkgbuild(pkgbuild_dir, name)
 
     state = PipelineState(tmp_path / "state")
@@ -115,84 +112,11 @@ def test_toolchain_stage_llvm_no_pgo_dry_run(tmp_path):
     assert result["ld"] == "lld"
     assert result["variant"] == "stock_llvm"
 
-def test_toolchain_stage_llvm_pgo_dry_run(tmp_path):
-    staging = tmp_path / "staging"
-    toml_path = tmp_path / "toolchain.toml"
-    toml_path.write_text(
-        f'enabled = true\ncompiler = "llvm"\npgo = true\npgo_staging = "{staging}"\n'
-    )
-
-    pkgbuild_dir = tmp_path / "builds"
-    for name in DEFAULT_LLVM_PGO + DEFAULT_LLVM_NON_PGO + DEFAULT_LLVM_LIB32:
-        make_pkgbuild(pkgbuild_dir, name)
-
-    state = PipelineState(tmp_path / "state")
-    config = {"paths": {"pkgbuild_src_dir": str(pkgbuild_dir)}}
-    options = make_options(dry_run=True)
-
-    with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path):
-        ToolchainStage().run(config, state, options)
-
-    result = state.get_stage_result("toolchain")
-    assert result["cc"] == "/usr/bin/clang"
-    assert result["cxx"] == "/usr/bin/clang++"
-    assert result["ld"] == "lld"
-    assert result["variant"] == "pgo_llvm"
-
-def test_toolchain_stage_header_states_only_what_is_known(tmp_path, capsys):
-    """3.5.0-B28: before PKGBUILD resolution folds split packages, the
-    pgo/non-pgo split is unknown (the build plan prints the real one), and PGO
-    reads on/off rather than a Python bool."""
-    toml_path = tmp_path / "toolchain.toml"
-    toml_path.write_text(
-        f'enabled = true\ncompiler = "llvm"\npgo = true\npgo_staging = "{tmp_path / "s"}"\n'
-    )
-    pkgbuild_dir = tmp_path / "builds"
-    for name in DEFAULT_LLVM_PGO + DEFAULT_LLVM_NON_PGO + DEFAULT_LLVM_LIB32:
-        make_pkgbuild(pkgbuild_dir, name)
-    config = {"paths": {"pkgbuild_src_dir": str(pkgbuild_dir)}}
-    with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path):
-        ToolchainStage().run(config, PipelineState(tmp_path / "state"),
-                             make_options(dry_run=True))
-    out, err = capsys.readouterr()
-    header = next(ln for ln in (out + err).splitlines() if "Compiler:" in ln)
-    total = len(DEFAULT_LLVM_PGO + DEFAULT_LLVM_NON_PGO + DEFAULT_LLVM_LIB32)
-    assert "PGO: on" in header and "True" not in header
-    assert header.rstrip().endswith(f"Packages: {total}")
-
-
-def test_toolchain_stage_llvm_pgo_dry_run_keeps_staging3(tmp_path):
-    """3.3.0-B9: Pass 4 cleared staging3 before re-extracting even on a dry run.
-    A real `run toolchain` in Pass 4b compiles clang against that prefix, so a
-    concurrent dry run deleted its headers mid-build (clang 23 then fell back
-    to /usr/include's LLVM 22 headers)."""
-    staging3 = tmp_path / "stage3"
-    header = staging3 / "usr" / "include" / "llvm" / "ADT" / "DenseMap.h"
-    header.parent.mkdir(parents=True)
-    header.touch()
-    toml_path = tmp_path / "toolchain.toml"
-    toml_path.write_text(
-        f'enabled = true\ncompiler = "llvm"\npgo = true\n'
-        f'pgo_staging = "{tmp_path / "staging"}"\npgo_staging3 = "{staging3}"\n'
-    )
-
-    pkgbuild_dir = tmp_path / "builds"
-    for name in DEFAULT_LLVM_PGO + DEFAULT_LLVM_NON_PGO + DEFAULT_LLVM_LIB32:
-        make_pkgbuild(pkgbuild_dir, name)
-
-    state = PipelineState(tmp_path / "state")
-    config = {"paths": {"pkgbuild_src_dir": str(pkgbuild_dir)}}
-
-    with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path):
-        ToolchainStage().run(config, state, make_options(dry_run=True))
-
-    assert header.exists()
-
-def test_toolchain_stage_llvm_no_pgo_pacman_installs_from_repo(tmp_path):
-    """compiler=llvm, pgo=false, repo_mode=pacman → install the LLVM suite from
+def test_toolchain_stage_llvm_pacman_installs_from_repo(tmp_path):
+    """compiler=llvm, repo_mode=pacman → install the LLVM suite from
     the repos via install_repo_pkgs; never resolve PKGBUILDs or build."""
     toml_path = tmp_path / "toolchain.toml"
-    toml_path.write_text('enabled = true\ncompiler = "llvm"\npgo = false\n')
+    toml_path.write_text('enabled = true\ncompiler = "llvm"\n')
 
     state = PipelineState(tmp_path / "state")
     # Empty pkgbuild dir: any build path would raise on resolution.
@@ -210,7 +134,7 @@ def test_toolchain_stage_llvm_no_pgo_pacman_installs_from_repo(tmp_path):
 
     install_mock.assert_called_once()
     installed = install_mock.call_args.args[0]
-    assert set(DEFAULT_LLVM_PGO + DEFAULT_LLVM_NON_PGO).issubset(set(installed))
+    assert set(DEFAULT_LLVM_SUITE).issubset(set(installed))
     resolve_mock.assert_not_called()
 
     result = state.get_stage_result("toolchain")
@@ -219,10 +143,10 @@ def test_toolchain_stage_llvm_no_pgo_pacman_installs_from_repo(tmp_path):
     assert result["ld"] == "lld"
     assert result["variant"] == "stock_llvm"
 
-def test_toolchain_stage_llvm_no_pgo_pacman_dry_run_skips_install(tmp_path):
+def test_toolchain_stage_llvm_pacman_dry_run_skips_install(tmp_path):
     """Dry-run repo-install: log intent, write state, but never call pacman."""
     toml_path = tmp_path / "toolchain.toml"
-    toml_path.write_text('enabled = true\ncompiler = "llvm"\npgo = false\n')
+    toml_path.write_text('enabled = true\ncompiler = "llvm"\n')
 
     state = PipelineState(tmp_path / "state")
     config = {
@@ -239,14 +163,14 @@ def test_toolchain_stage_llvm_no_pgo_pacman_dry_run_skips_install(tmp_path):
     result = state.get_stage_result("toolchain")
     assert result["variant"] == "stock_llvm"
 
-def test_toolchain_stage_llvm_no_pgo_source_mode_builds(tmp_path):
-    """compiler=llvm, pgo=false, repo_mode=build_from_source → single-pass build
+def test_toolchain_stage_llvm_source_mode_builds(tmp_path):
+    """compiler=llvm, repo_mode=build_from_source → single-pass build
     (no repo install)."""
     toml_path = tmp_path / "toolchain.toml"
-    toml_path.write_text('enabled = true\ncompiler = "llvm"\npgo = false\n')
+    toml_path.write_text('enabled = true\ncompiler = "llvm"\n')
 
     pkgbuild_dir = tmp_path / "builds"
-    for name in DEFAULT_LLVM_PGO + DEFAULT_LLVM_NON_PGO + DEFAULT_LLVM_LIB32:
+    for name in DEFAULT_LLVM_SUITE + DEFAULT_LLVM_LIB32:
         make_pkgbuild(pkgbuild_dir, name)
 
     state = PipelineState(tmp_path / "state")
@@ -264,368 +188,11 @@ def test_toolchain_stage_llvm_no_pgo_source_mode_builds(tmp_path):
     result = state.get_stage_result("toolchain")
     assert result["variant"] == "stock_llvm"
 
-def test_toolchain_stage_llvm_pgo_pacman_still_builds_from_source(tmp_path):
-    """PGO wins over repo_mode: pgo=true, repo_mode=pacman → build from source,
-    never a repo install."""
-    staging = tmp_path / "staging"
-    toml_path = tmp_path / "toolchain.toml"
-    toml_path.write_text(
-        f'enabled = true\ncompiler = "llvm"\npgo = true\npgo_staging = "{staging}"\n'
-    )
-
-    pkgbuild_dir = tmp_path / "builds"
-    for name in DEFAULT_LLVM_PGO + DEFAULT_LLVM_NON_PGO + DEFAULT_LLVM_LIB32:
-        make_pkgbuild(pkgbuild_dir, name)
-
-    state = PipelineState(tmp_path / "state")
-    config = {
-        "paths": {"pkgbuild_src_dir": str(pkgbuild_dir)},
-        "packages_file": _write_packages_repo_mode(tmp_path, "pacman"),
-    }
-    options = make_options(dry_run=True)
-
-    with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
-         patch("sysforge.primitives.pacman.install_repo_pkgs") as install_mock:
-        ToolchainStage().run(config, state, options)
-
-    install_mock.assert_not_called()
-    result = state.get_stage_result("toolchain")
-    assert result["variant"] == "pgo_llvm"
-
-def test_toolchain_stage_skip_build_reports_pgo_llvm_when_profdata_present(tmp_path):
-    """skip_build = true with a profdata + version sidecar on disk reports
-    variant=pgo_llvm (reflects what's installed, not just the stage's action)."""
-    pgo_store = tmp_path / "pgo_store"
-    pgo_store.mkdir()
-    (pgo_store / "clang.profdata").write_bytes(b"fake")
-    (pgo_store / "clang.profdata.version").write_text("19")
-
-    toml_path = tmp_path / "toolchain.toml"
-    toml_path.write_text(
-        'enabled = true\ncompiler = "llvm"\nskip_build = true\n'
-        f'pgo_store = "{pgo_store}"\n'
-    )
-
-    state = PipelineState(tmp_path / "state")
-    config = {"paths": {"pkgbuild_src_dir": str(tmp_path / "empty")}}
-    options = make_options(dry_run=False)
-
-    with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
-         patch("sysforge.pipeline.stages.toolchain.passes.makepkg_run") as makepkg_mock:
-        ToolchainStage().run(config, state, options)
-
-    result = state.get_stage_result("toolchain")
-    assert result["cc"] == "/usr/bin/clang"
-    assert result["variant"] == "pgo_llvm"
-    makepkg_mock.assert_not_called()
-
-def test_toolchain_stage_skip_build_reports_stock_llvm_when_profdata_absent(tmp_path):
-    """skip_build = true with no profdata on disk reports variant=stock_llvm."""
-    pgo_store = tmp_path / "pgo_store_empty"
-    pgo_store.mkdir()  # exists but has no profdata files
-
-    toml_path = tmp_path / "toolchain.toml"
-    toml_path.write_text(
-        'enabled = true\ncompiler = "llvm"\nskip_build = true\n'
-        f'pgo_store = "{pgo_store}"\n'
-    )
-
-    state = PipelineState(tmp_path / "state")
-    config = {"paths": {"pkgbuild_src_dir": str(tmp_path / "empty")}}
-    options = make_options(dry_run=False)
-
-    with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
-         patch("sysforge.pipeline.stages.toolchain.passes.makepkg_run") as makepkg_mock:
-        ToolchainStage().run(config, state, options)
-
-    result = state.get_stage_result("toolchain")
-    assert result["variant"] == "stock_llvm"
-    makepkg_mock.assert_not_called()
-
-def test_toolchain_stage_pgo_calls_makepkg_four_passes(tmp_path):
-    """Verify makepkg_wrapper.run is called once per package per pass with correct PGO flags."""
-    staging   = tmp_path / "staging"
-    pgo_store = tmp_path / "pgo_store"
-    toml_path = tmp_path / "toolchain.toml"
-    toml_path.write_text(
-        f'enabled = true\ncompiler = "llvm"\npgo = true\n'
-        f'pgo_staging1 = "{tmp_path / "staging1"}"\npgo_staging3 = "{tmp_path / "staging3"}"\n'
-        f'pgo_staging = "{staging}"\npgo_store = "{pgo_store}"\n'
-        '[packages]\npgo = ["llvm"]\nnon_pgo = []\nlib32 = []\n'
-    )
-
-    pkgbuild_dir = tmp_path / "builds"
-    make_pkgbuild(pkgbuild_dir, "llvm")
-
-    state = PipelineState(tmp_path / "state")
-    config = {"paths": {"pkgbuild_src_dir": str(pkgbuild_dir)}}
-    options = make_options(dry_run=False, yes=True)
-
-    call_log = []
-    def fake_run(pkgbuild_path, options=None):
-        call_log.append({
-            "cc": options.cc_override if options else None,
-            "flags": list(options.extra_flags or []) if options else [],
-            "cfe": options.compiler_flags_extra if options else None,
-            "llvm_pgo": options.llvm_pgo if options else None,
-            "env": dict(options.extra_env) if options and options.extra_env else {},
-            "owner_stage": options.owner_stage if options else None,
-        })
-        # Simulate Pass 3: instrumented clang running as CC writes a profraw file
-        if options and options.cc_override == "/usr/bin/clang":
-            pgo_store.mkdir(parents=True, exist_ok=True)
-            _make_old_profraw(pgo_store / "default_0.profraw")
-
-    # Fake .pkg.tar.zst for pass-3 staging extraction
-    pkg_dir = pkgbuild_dir / "llvm"
-    (pkg_dir / "llvm-18.0.0-1-x86_64.pkg.tar.zst").touch()
-
-    def fake_subprocess(cmd, **kwargs):
-        result = MagicMock()
-        result.returncode = 0
-        result.stderr = ""
-        # Create the --output file so atomic rename in do_profraw_merge succeeds
-        if cmd and "llvm-profdata" in cmd[0]:
-            idx = cmd.index("--output")
-            Path(cmd[idx + 1]).touch()
-        return result
-
-    # validate_pgo_environment needs a real /usr/bin/clang (3.4.0-DEV1).
-    with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
-         patch("sysforge.pipeline.stages.toolchain.profdata.validate_pgo_environment"), \
-         patch("sysforge.pipeline.stages.toolchain.passes.makepkg_run", side_effect=fake_run), \
-         patch("sysforge.primitives.config.parse_system_makepkg_conf", return_value={}), \
-         patch("sysforge.pipeline.stages.toolchain.profdata.pgo_stage_instrumented"), \
-         patch("sysforge.pipeline.stages.toolchain.profdata.pgo_install"), \
-         patch("sysforge.pipeline.stages.toolchain.pkgbuilds.run_llvm_preflight"), \
-         patch("sysforge.pipeline.stages.toolchain.verify.verify_llvm_install", return_value=[]), \
-         patch("subprocess.run", side_effect=fake_subprocess), \
-         patch("sys.stdin.isatty", return_value=False):
-        ToolchainStage().run(config, state, options)
-
-    # non_pgo=[] here, so Pass 4 is a single pgo-only sub-pass (4a): no non_pgo
-    # suite to stage against → no 4b/4c. 3 makepkg calls: pass 1 (live system
-    # clang — pinned, not the profile's CC=gcc), pass 3 (stage1 clang), pass 4a
-    # (system CC fallback — no staged cc here).
-    # The non_pgo coherent-staging (4b → stage3) is covered by the dedicated
-    # test_build_non_pgo_links_against_staged_optimized_libllvm_* tests.
-    assert len(call_log) == 3
-    assert call_log[0]["cc"] == "/usr/bin/clang"            # pass 1: pinned clang
-    assert call_log[1]["cc"] == "/usr/bin/clang"            # pass 3: pass-1 clang
-    assert call_log[2]["cc"].endswith("/usr/bin/clang")     # pass 4a: system fallback
-    # All PGO passes force a clean build and overwrite PKGDEST artifacts from
-    # the prior pass (--force); none pass --install (install is via pgo_install)
-    assert "--cleanbuild" in call_log[0]["flags"]
-    assert "--cleanbuild" in call_log[1]["flags"]
-    assert "--cleanbuild" in call_log[2]["flags"]
-    assert "--force" in call_log[0]["flags"]
-    assert "--force" in call_log[1]["flags"]
-    assert "--force" in call_log[2]["flags"]
-    assert "--install" not in call_log[0]["flags"]
-    assert "--install" not in call_log[1]["flags"]
-    assert "--install" not in call_log[2]["flags"]
-    # Only the final install-bearing pass (Pass 4) stamps owner_stage so
-    # `sysforge update` skips the LLVM suite; intermediate passes leave it None.
-    assert call_log[0]["owner_stage"] is None
-    assert call_log[1]["owner_stage"] is None
-    assert call_log[2]["owner_stage"] == "toolchain"
-    # Pass 1 instruments via LLVM's cmake option (4.0.0-B12), never CFLAGS,
-    # which reach the PKGBUILD's runtimes sub-build.
-    assert call_log[0]["llvm_pgo"] == ("generate", str(pgo_store))
-    assert call_log[0]["cfe"] is None
-    # Pass 3 has no extra compiler flags; profraw is generated by the instrumented CC running
-    assert call_log[1]["cfe"] is None
-    # Pass 4 (the pgo PKGBUILD) takes the profile as LLVM_PROFDATA_FILE
-    assert call_log[2]["llvm_pgo"][0] == "use"
-    assert call_log[2]["llvm_pgo"][1].endswith("clang.profdata")
-    assert call_log[2]["cfe"] is None
-
-    # Path B: Pass 3 picks up the staged Pass-1 libLLVM via env injection so
-    # the live /usr stays untouched. Pass 4 redirects at the Pass-3 stage2.
-    stage1_lib = str(tmp_path / "staging1" / "usr" / "lib")
-    train_env = call_log[1]["env"]
-    assert train_env.get("LLVM_PROFILE_FILE", "").startswith(str(pgo_store)), \
-        "Pass 3 must set LLVM_PROFILE_FILE for profraw routing"
-    assert train_env.get("CCACHE_DISABLE") == "1"
-    assert train_env.get("SCCACHE_DISABLE") == "1"
-    assert train_env.get("LD_LIBRARY_PATH", "").startswith(stage1_lib), \
-        "Pass 3 must redirect dyld at stage1 before /usr"
-    assert train_env.get("CMAKE_PREFIX_PATH", "").startswith(
-        str(tmp_path / "staging1" / "usr")
-    )
-    build_env = call_log[2]["env"]
-    assert build_env.get("LLVM_PROFILE_FILE") == "/dev/null", \
-        ("Pass 4a must discard LLVM_PROFILE_FILE so Pass-3 training env doesn't leak "
-         "(4.0.0-B18: an empty value means default.profraw)")
-    # Pass 4a (pgo sub-pass) on the system-clang fallback (the test setup does
-    # not materialise staged_cc): stage_env must NOT be injected. System
-    # /usr/bin/clang is linked against the live /usr libLLVM (full target list);
-    # redirecting dyld at stage2's stripped LLVM_TARGETS_TO_BUILD-restricted
-    # libLLVM via LD_LIBRARY_PATH triggers symbol lookup errors for missing
-    # target init functions (e.g. LLVMInitializeBPFTarget). (The non_pgo
-    # sub-pass 4b DOES redirect cmake — at stage3, the final shipped libLLVM
-    # with full configured targets — but there is no non_pgo here.)
-    assert "LD_LIBRARY_PATH" not in build_env, \
-        "Pass 4a must NOT redirect dyld at stage2 when falling back to system clang"
-    assert "CMAKE_PREFIX_PATH" not in build_env, \
-        "Pass 4a (pgo sub-pass) does not redirect cmake; only 4b does, at stage3"
-
-    # Sidecar is written after Pass 3 (not after Pass 4 install) so an aborted
-    # Pass 4 still leaves recoverable profdata.  The major is derived from the
-    # in-tree PKGBUILD pkgver (1.0 from make_pkgbuild) → major "1".
-    sidecar = pgo_store / "clang.profdata.version"
-    assert sidecar.exists(), "Sidecar must be written after Pass 3 completes"
-    assert sidecar.read_text().strip() == "1"
-
-def test_toolchain_stage_pgo_sidecar_persists_after_build_failure(tmp_path):
-    """When Pass 4 fails (the version-skew failure mode the dyld fix exists to prevent
-    can still strike other call paths), the sidecar written after Pass 3 must persist
-    so the next invocation can short-circuit through profdata reuse."""
-    staging   = tmp_path / "staging"
-    pgo_store = tmp_path / "pgo_store"
-    toml_path = tmp_path / "toolchain.toml"
-    toml_path.write_text(
-        f'enabled = true\ncompiler = "llvm"\npgo = true\n'
-        f'pgo_staging1 = "{tmp_path / "staging1"}"\npgo_staging3 = "{tmp_path / "staging3"}"\n'
-        f'pgo_staging = "{staging}"\npgo_store = "{pgo_store}"\n'
-        '[packages]\npgo = ["llvm"]\nnon_pgo = []\nlib32 = []\n'
-    )
-
-    pkgbuild_dir = tmp_path / "builds"
-    make_pkgbuild(pkgbuild_dir, "llvm")
-
-    state = PipelineState(tmp_path / "state")
-    config = {"paths": {"pkgbuild_src_dir": str(pkgbuild_dir)}}
-    options = make_options(dry_run=False, yes=True)
-
-    call_log = []
-    def fake_run(pkgbuild_path, options=None):
-        call_log.append({"cc": options.cc_override if options else None})
-        if options and options.cc_override == "/usr/bin/clang":
-            pgo_store.mkdir(parents=True, exist_ok=True)
-            _make_old_profraw(pgo_store / "default_0.profraw")
-        # Pass 4 is the 3rd makepkg_run call — simulate a build failure there
-        # (mirrors the real LLVMInitializeBPFTarget cmake probe abort).
-        if len(call_log) == 3:
-            raise RuntimeError("simulated Pass 4 build failure")
-
-    pkg_dir = pkgbuild_dir / "llvm"
-    (pkg_dir / "llvm-18.0.0-1-x86_64.pkg.tar.zst").touch()
-
-    def fake_subprocess(cmd, **kwargs):
-        result = MagicMock()
-        result.returncode = 0
-        result.stderr = ""
-        if cmd and "llvm-profdata" in cmd[0]:
-            idx = cmd.index("--output")
-            Path(cmd[idx + 1]).touch()
-        return result
-
-    # validate_pgo_environment needs a real /usr/bin/clang (3.4.0-DEV1).
-    with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
-         patch("sysforge.pipeline.stages.toolchain.profdata.validate_pgo_environment"), \
-         patch("sysforge.pipeline.stages.toolchain.passes.makepkg_run", side_effect=fake_run), \
-         patch("sysforge.primitives.config.parse_system_makepkg_conf", return_value={}), \
-         patch("sysforge.pipeline.stages.toolchain.profdata.pgo_stage_instrumented"), \
-         patch("sysforge.pipeline.stages.toolchain.profdata.pgo_install"), \
-         patch("sysforge.pipeline.stages.toolchain.pkgbuilds.run_llvm_preflight"), \
-         patch("subprocess.run", side_effect=fake_subprocess), \
-         patch("sys.stdin.isatty", return_value=False):
-        with pytest.raises(RuntimeError, match="simulated Pass 4"):
-            ToolchainStage().run(config, state, options)
-
-    # Pass 4 raised — but the sidecar (written between Pass 3 and Pass 4) must
-    # still be on disk so the next `sysforge run toolchain` sees ready profdata
-    # and short-circuits through the reuse prompt rather than asking the user
-    # to purge and start over.
-    sidecar = pgo_store / "clang.profdata.version"
-    assert sidecar.exists(), \
-        "Sidecar must survive a Pass 4 failure so the next run can reuse profdata"
-    assert sidecar.read_text().strip() == "1"
-    # And staging is intentionally NOT removed on Pass 4 failure (only cleared
-    # on full-flow success), so the user can inspect it.
-    assert staging.exists(), "Staging must persist after Pass 4 failure for inspection"
-
-def test_toolchain_stage_pgo_build_redirects_dyld_when_clang_staged(tmp_path):
-    """When stage2 contains a staged clang (e.g. clang is in the PGO package set),
-    Pass 4 must redirect cmake/dyld at stage2 — that clang's NEEDED libLLVM is
-    stage2's libLLVM, so the redirect is ABI-coherent."""
-    staging   = tmp_path / "staging"
-    pgo_store = tmp_path / "pgo_store"
-    toml_path = tmp_path / "toolchain.toml"
-    toml_path.write_text(
-        f'enabled = true\ncompiler = "llvm"\npgo = true\n'
-        f'pgo_staging1 = "{tmp_path / "staging1"}"\npgo_staging3 = "{tmp_path / "staging3"}"\n'
-        f'pgo_staging = "{staging}"\npgo_store = "{pgo_store}"\n'
-        '[packages]\npgo = ["llvm"]\nnon_pgo = []\nlib32 = []\n'
-    )
-
-    pkgbuild_dir = tmp_path / "builds"
-    make_pkgbuild(pkgbuild_dir, "llvm")
-
-    state = PipelineState(tmp_path / "state")
-    config = {"paths": {"pkgbuild_src_dir": str(pkgbuild_dir)}}
-    options = make_options(dry_run=False, yes=True)
-
-    call_log = []
-    def fake_run(pkgbuild_path, options=None):
-        call_log.append({
-            "cc": options.cc_override if options else None,
-            "env": dict(options.extra_env) if options and options.extra_env else {},
-        })
-        if options and options.cc_override == "/usr/bin/clang":
-            pgo_store.mkdir(parents=True, exist_ok=True)
-            _make_old_profraw(pgo_store / "default_0.profraw")
-        # Materialise a staged clang in stage2 right before Pass 4 reads it
-        # (Pass 4 is the 3rd makepkg_run invocation; Pass 3 is the 2nd).
-        if len(call_log) == 2:
-            staged_bin = staging / "usr" / "bin"
-            staged_bin.mkdir(parents=True, exist_ok=True)
-            (staged_bin / "clang").touch()
-            (staged_bin / "clang++").touch()
-
-    pkg_dir = pkgbuild_dir / "llvm"
-    (pkg_dir / "llvm-18.0.0-1-x86_64.pkg.tar.zst").touch()
-
-    def fake_subprocess(cmd, **kwargs):
-        result = MagicMock()
-        result.returncode = 0
-        result.stderr = ""
-        if cmd and "llvm-profdata" in cmd[0]:
-            idx = cmd.index("--output")
-            Path(cmd[idx + 1]).touch()
-        return result
-
-    # validate_pgo_environment needs a real /usr/bin/clang (3.4.0-DEV1).
-    with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
-         patch("sysforge.pipeline.stages.toolchain.profdata.validate_pgo_environment"), \
-         patch("sysforge.pipeline.stages.toolchain.passes.makepkg_run", side_effect=fake_run), \
-         patch("sysforge.primitives.config.parse_system_makepkg_conf", return_value={}), \
-         patch("sysforge.pipeline.stages.toolchain.profdata.pgo_stage_instrumented"), \
-         patch("sysforge.pipeline.stages.toolchain.profdata.pgo_install"), \
-         patch("sysforge.pipeline.stages.toolchain.pkgbuilds.run_llvm_preflight"), \
-         patch("sysforge.pipeline.stages.toolchain.verify.verify_llvm_install", return_value=[]), \
-         patch("subprocess.run", side_effect=fake_subprocess), \
-         patch("sys.stdin.isatty", return_value=False):
-        ToolchainStage().run(config, state, options)
-
-    assert len(call_log) == 3
-    # Pass 4 picked up the staged clang from stage2
-    assert call_log[2]["cc"] == str(staging / "usr/bin/clang")
-    build_env = call_log[2]["env"]
-    assert build_env.get("LLVM_PROFILE_FILE") == "/dev/null", \
-        ("Pass 4 must discard LLVM_PROFILE_FILE so Pass-3 training env doesn't leak "
-         "(4.0.0-B18: an empty value means default.profraw)")
-    assert build_env.get("LD_LIBRARY_PATH", "").startswith(str(staging / "usr/lib")), \
-        "Pass 4 must redirect dyld at stage2 when the staged clang is used"
-    assert build_env.get("CMAKE_PREFIX_PATH", "").startswith(str(staging / "usr")), \
-        "Pass 4 must redirect cmake at stage2 when the staged clang is used"
-
 def test_toolchain_stage_custom_packages(tmp_path):
     toml_path = tmp_path / "toolchain.toml"
     toml_path.write_text(
-        'enabled = true\ncompiler = "llvm"\npgo = false\n'
-        '[packages]\npgo = ["llvm", "clang"]\nnon_pgo = []\nlib32 = []\n'
+        'enabled = true\ncompiler = "llvm"\n'
+        '[packages]\nsuite = ["llvm", "clang"]\nlib32 = []\n'
     )
 
     pkgbuild_dir = tmp_path / "builds"
@@ -762,7 +329,7 @@ def test_toolchain_stage_missing_pkgbuild_raises(tmp_path):
     (The GCC path is register-only and never resolves PKGBUILDs, so this
     failure mode only applies to compiler="llvm".)"""
     toml_path = tmp_path / "toolchain.toml"
-    toml_path.write_text('enabled = true\ncompiler = "llvm"\npgo = false\n')
+    toml_path.write_text('enabled = true\ncompiler = "llvm"\n')
 
     state = PipelineState(tmp_path / "state")
     config = {"paths": {"pkgbuild_src_dir": str(tmp_path / "empty")}}
@@ -774,30 +341,10 @@ def test_toolchain_stage_missing_pkgbuild_raises(tmp_path):
         with pytest.raises(RuntimeError, match="Could not resolve PKGBUILDs"):
             ToolchainStage().run(config, state, options)
 
-def test_validate_pgo_environment_runs_before_instrument(tmp_path):
-    """
-    Pre-flight validation must fire before Pass 1 starts.
-    If it raises (e.g. missing lld), no makepkg_run calls should occur.
-    """
-    toml_path, _, _, _, state, config, options = \
-        _pgo_setup(tmp_path, pgo_pkgs=["llvm"])
-
-    makepkg_calls = []
-
-    with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
-         patch("sysforge.pipeline.stages.toolchain.passes.makepkg_run",
-               side_effect=lambda *a, **_: makepkg_calls.append(a)), \
-         patch("sysforge.pipeline.stages.toolchain.profdata.validate_pgo_environment",
-               side_effect=RuntimeError("lld not found")):
-        with pytest.raises(RuntimeError, match="lld not found"):
-            ToolchainStage().run(config, state, options)
-
-    assert not makepkg_calls, "No builds should run when pre-flight check fails"
-
 def test_gate1_version_skew_aborts_before_build(tmp_path, monkeypatch):
     """A Gate-1 pkgver-skew brick raises before any makepkg call, no sentinel."""
     from sysforge.primitives import toolchain_safety as _ts
-    toml_path, state, config, options = _single_pass_setup(tmp_path)
+    toml_path, state, config, options = _source_build_setup(tmp_path)
 
     skew = _ts.ToolchainFinding(
         "error", "pkgver_lockstep", "LLVM PKGBUILD pkgver skew", is_brick=True,
@@ -805,7 +352,7 @@ def test_gate1_version_skew_aborts_before_build(tmp_path, monkeypatch):
     monkeypatch.setattr(_ts, "check_pkgver_lockstep", lambda pv: skew)
 
     with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
-         patch("sysforge.pipeline.stages.toolchain.passes.makepkg_run") as makepkg_mock, \
+         patch("sysforge.pipeline.stages.toolchain.build.makepkg_run") as makepkg_mock, \
          patch("sysforge.pipeline.stages.toolchain.pkgbuilds.sync_pkgbuild_dirs"), \
          patch("sys.stdin.isatty", return_value=False):
         with pytest.raises(RuntimeError, match="Gate 1 .pkgver_lockstep."):
@@ -817,7 +364,7 @@ def test_gate1_version_skew_aborts_before_build(tmp_path, monkeypatch):
 def test_gate1_build_space_aborts_overridable(tmp_path, monkeypatch):
     """A build-space brick aborts; --allow-low-build-space bypasses it."""
     from sysforge.primitives import toolchain_safety as _ts
-    toml_path, state, config, options = _single_pass_setup(tmp_path)
+    toml_path, state, config, options = _source_build_setup(tmp_path)
 
     short = _ts.ToolchainFinding(
         "error", "build_space", "only 5 GiB free", is_brick=True,
@@ -825,9 +372,9 @@ def test_gate1_build_space_aborts_overridable(tmp_path, monkeypatch):
     monkeypatch.setattr(_ts, "check_build_space", lambda *a, **k: short)
 
     with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
-         patch("sysforge.pipeline.stages.toolchain.passes.makepkg_run"), \
+         patch("sysforge.pipeline.stages.toolchain.build.makepkg_run"), \
          patch("sysforge.pipeline.stages.toolchain.pkgbuilds.sync_pkgbuild_dirs"), \
-         patch("sysforge.pipeline.stages.toolchain.profdata.pgo_install"), \
+         patch("sysforge.pipeline.stages.toolchain.install.install_suite"), \
          patch("sysforge.pipeline.stages.toolchain.verify.verify_llvm_install", return_value=[]), \
          patch("sys.stdin.isatty", return_value=False):
         with pytest.raises(RuntimeError, match="Gate 1 .build_space."):
@@ -841,7 +388,7 @@ def test_gate1_build_space_aborts_overridable(tmp_path, monkeypatch):
 def test_gate1_dry_run_downgrades_brick_to_warning(tmp_path, monkeypatch):
     """In dry-run a Gate-1 brick warns instead of aborting."""
     from sysforge.primitives import toolchain_safety as _ts
-    toml_path, state, config, options = _single_pass_setup(tmp_path)
+    toml_path, state, config, options = _source_build_setup(tmp_path)
     options.dry_run = True
 
     short = _ts.ToolchainFinding(
@@ -858,16 +405,16 @@ def test_gate1_auto_installs_missing_bootstrap_clang(tmp_path, monkeypatch):
     by Gate 1 rather than being bricked — the Pass-1 compiler is a build
     prerequisite the pipeline can satisfy itself."""
     from sysforge.primitives import toolchain_safety as _ts
-    toml_path, state, config, options = _single_pass_setup(tmp_path)
+    toml_path, state, config, options = _source_build_setup(tmp_path)
 
     calls = iter([_bootstrap_missing("smoke:clang_missing", "smoke:lld_missing"), []])
     monkeypatch.setattr(_ts, "smoke_test_compilers", lambda: next(calls))
 
     with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
          patch("sysforge.primitives.pacman.install_repo_pkgs") as install_mock, \
-         patch("sysforge.pipeline.stages.toolchain.passes.makepkg_run"), \
+         patch("sysforge.pipeline.stages.toolchain.build.makepkg_run"), \
          patch("sysforge.pipeline.stages.toolchain.pkgbuilds.sync_pkgbuild_dirs"), \
-         patch("sysforge.pipeline.stages.toolchain.profdata.pgo_install"), \
+         patch("sysforge.pipeline.stages.toolchain.install.install_suite"), \
          patch("sysforge.pipeline.stages.toolchain.verify.verify_llvm_install", return_value=[]), \
          patch("sys.stdin.isatty", return_value=False):
         ToolchainStage().run(config, state, options)  # must not raise
@@ -878,7 +425,7 @@ def test_gate1_auto_installs_missing_bootstrap_clang(tmp_path, monkeypatch):
 def test_gate1_bricks_when_bootstrap_install_does_not_help(tmp_path, monkeypatch):
     """If the re-probe still fails after the install, the brick stands."""
     from sysforge.primitives import toolchain_safety as _ts
-    toml_path, state, config, options = _single_pass_setup(tmp_path)
+    toml_path, state, config, options = _source_build_setup(tmp_path)
 
     calls = iter([
         _bootstrap_missing("smoke:clang_missing"),
@@ -888,7 +435,7 @@ def test_gate1_bricks_when_bootstrap_install_does_not_help(tmp_path, monkeypatch
 
     with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
          patch("sysforge.primitives.pacman.install_repo_pkgs"), \
-         patch("sysforge.pipeline.stages.toolchain.passes.makepkg_run") as makepkg_mock, \
+         patch("sysforge.pipeline.stages.toolchain.build.makepkg_run") as makepkg_mock, \
          patch("sysforge.pipeline.stages.toolchain.pkgbuilds.sync_pkgbuild_dirs"), \
          patch("sys.stdin.isatty", return_value=False):
         with pytest.raises(RuntimeError, match="Gate 1 .smoke:clang_missing."):
@@ -900,7 +447,7 @@ def test_gate1_broken_clang_is_not_auto_installed(tmp_path, monkeypatch):
     """A *broken* clang is a mismatched-package problem, not a missing one —
     reinstalling it blindly is not the remediation, so it bricks directly."""
     from sysforge.primitives import toolchain_safety as _ts
-    toml_path, state, config, options = _single_pass_setup(tmp_path)
+    toml_path, state, config, options = _source_build_setup(tmp_path)
 
     monkeypatch.setattr(
         _ts, "smoke_test_compilers", lambda: _bootstrap_missing("smoke:clang_broken")
@@ -918,7 +465,7 @@ def test_gate1_broken_clang_is_not_auto_installed(tmp_path, monkeypatch):
 def test_gate1_dry_run_previews_bootstrap_install(tmp_path, monkeypatch):
     """Dry-run never mutates: the bootstrap install is previewed, not run."""
     from sysforge.primitives import toolchain_safety as _ts
-    toml_path, state, config, options = _single_pass_setup(tmp_path)
+    toml_path, state, config, options = _source_build_setup(tmp_path)
     options.dry_run = True
 
     monkeypatch.setattr(
@@ -933,9 +480,9 @@ def test_gate1_dry_run_previews_bootstrap_install(tmp_path, monkeypatch):
     install_mock.assert_not_called()
 
 def test_single_pass_builds_without_install_then_batches(tmp_path, monkeypatch):
-    """The non-PGO path builds with install=False, audits (Gate 2), then
-    installs via pgo_install inside the sentinel — no per-package install."""
-    toml_path, state, config, options = _single_pass_setup(tmp_path)
+    """The stage builds with install=False, audits (Gate 2), then installs the
+    suite in one step inside the sentinel: no per-package install."""
+    toml_path, state, config, options = _source_build_setup(tmp_path)
 
     build_calls = []
 
@@ -947,9 +494,9 @@ def test_single_pass_builds_without_install_then_batches(tmp_path, monkeypatch):
 
     install_calls = []
     with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
-         patch("sysforge.pipeline.stages.toolchain.passes.makepkg_run", side_effect=fake_run), \
+         patch("sysforge.pipeline.stages.toolchain.build.makepkg_run", side_effect=fake_run), \
          patch("sysforge.pipeline.stages.toolchain.pkgbuilds.sync_pkgbuild_dirs"), \
-         patch("sysforge.pipeline.stages.toolchain.profdata.pgo_install",
+         patch("sysforge.pipeline.stages.toolchain.install.install_suite",
                side_effect=lambda *a, **k: install_calls.append(a)), \
          patch("sysforge.pipeline.stages.toolchain.verify.verify_llvm_install", return_value=[]), \
          patch("sys.stdin.isatty", return_value=False):
@@ -964,7 +511,7 @@ def test_single_pass_builds_without_install_then_batches(tmp_path, monkeypatch):
 
 def test_gate3_failure_auto_restores_and_clears_sentinel(tmp_path, monkeypatch):
     """Gate-3 verify failure → snapshot rollback succeeds → sentinel cleared, raise."""
-    toml_path, state, config, options = _single_pass_setup(tmp_path)
+    toml_path, state, config, options = _source_build_setup(tmp_path)
 
     # A complete snapshot (every member cached) so rollback can run.
     cached = tmp_path / "cache" / "llvm-22.1.5-1-x86_64.pkg.tar.zst"
@@ -981,9 +528,9 @@ def test_gate3_failure_auto_restores_and_clears_sentinel(tmp_path, monkeypatch):
 
     restored = {}
     with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
-         patch("sysforge.pipeline.stages.toolchain.passes.makepkg_run"), \
+         patch("sysforge.pipeline.stages.toolchain.build.makepkg_run"), \
          patch("sysforge.pipeline.stages.toolchain.pkgbuilds.sync_pkgbuild_dirs"), \
-         patch("sysforge.pipeline.stages.toolchain.profdata.pgo_install"), \
+         patch("sysforge.pipeline.stages.toolchain.install.install_suite"), \
          patch("sysforge.pipeline.stages.toolchain.verify.verify_llvm_install",
                return_value=["clang --version: exit 127"]), \
          patch("sysforge.primitives.pacman.batch_install_pkgs",
@@ -999,10 +546,10 @@ def test_gate3_expected_targets_sourced_from_resolved_set(tmp_path, monkeypatch)
     """Gate 3 verifies against the *resolved* LLVM targets (resolve_or_detect),
     not just toolchain.toml [llvm] targets — so check #3 runs on autodetect
     hosts where that key is unset (the previously-skipped, unverified gap)."""
-    toml_path, state, config, options = _single_pass_setup(tmp_path)
+    toml_path, state, config, options = _source_build_setup(tmp_path)
     monkeypatch.setattr(
-        "sysforge.primitives.llvm_targets.resolve_or_detect_llvm_targets",
-        lambda tc, hw: ["X86", "NVPTX", "AMDGPU"],
+        "sysforge.pipeline.stages.toolchain.stage.resolve_or_detect_llvm_targets",
+        lambda tc, hw: ["X86", "RISCV", "AMDGPU"],
     )
     seen = {}
 
@@ -1011,21 +558,21 @@ def test_gate3_expected_targets_sourced_from_resolved_set(tmp_path, monkeypatch)
         return []
 
     with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
-         patch("sysforge.pipeline.stages.toolchain.passes.makepkg_run"), \
+         patch("sysforge.pipeline.stages.toolchain.build.makepkg_run"), \
          patch("sysforge.pipeline.stages.toolchain.pkgbuilds.sync_pkgbuild_dirs"), \
-         patch("sysforge.pipeline.stages.toolchain.profdata.pgo_install"), \
+         patch("sysforge.pipeline.stages.toolchain.install.install_suite"), \
          patch("sysforge.pipeline.stages.toolchain.verify.verify_llvm_install",
                side_effect=spy_verify), \
          patch("sys.stdin.isatty", return_value=False):
         ToolchainStage().run(config, state, options)
 
-    assert seen["targets"] == ["X86", "NVPTX", "AMDGPU"]
+    assert seen["targets"] == ["X86", "RISCV", "AMDGPU"]
 
 def test_gate3_consumer_symbol_brick_triggers_rollback(tmp_path, monkeypatch):
     """A post-install graphics-consumer symbol brick is folded into Gate-3
     issues → snapshot rollback fires even though verify_llvm_install is clean.
     This is the post-install safety net for a target-reduced libLLVM."""
-    toml_path, state, config, options = _single_pass_setup(tmp_path)
+    toml_path, state, config, options = _source_build_setup(tmp_path)
     cached = tmp_path / "cache" / "llvm-22.1.5-1-x86_64.pkg.tar.zst"
     cached.parent.mkdir(parents=True)
     cached.touch()
@@ -1038,7 +585,7 @@ def test_gate3_consumer_symbol_brick_triggers_rollback(tmp_path, monkeypatch):
     monkeypatch.setattr("sysforge.primitives.pacman.get_installed_version",
                         lambda name: "1")
     monkeypatch.setattr(
-        "sysforge.primitives.llvm_targets.resolve_or_detect_llvm_targets",
+        "sysforge.pipeline.stages.toolchain.stage.resolve_or_detect_llvm_targets",
         lambda tc, hw: ["X86", "AMDGPU"],
     )
     from sysforge.primitives import toolchain_safety as _ts
@@ -1051,9 +598,9 @@ def test_gate3_consumer_symbol_brick_triggers_rollback(tmp_path, monkeypatch):
 
     restored = {}
     with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
-         patch("sysforge.pipeline.stages.toolchain.passes.makepkg_run"), \
+         patch("sysforge.pipeline.stages.toolchain.build.makepkg_run"), \
          patch("sysforge.pipeline.stages.toolchain.pkgbuilds.sync_pkgbuild_dirs"), \
-         patch("sysforge.pipeline.stages.toolchain.profdata.pgo_install"), \
+         patch("sysforge.pipeline.stages.toolchain.install.install_suite"), \
          patch("sysforge.pipeline.stages.toolchain.verify.verify_llvm_install",
                return_value=[]), \
          patch("sysforge.primitives.pacman.batch_install_pkgs",
@@ -1069,11 +616,11 @@ def test_gate3_consumer_check_excludes_what_the_batch_ships(tmp_path, monkeypatc
     """3.5.0-B20: the post-install consumer gate skips every pkgname the built
     batch ships (lldb, libclc, ... from the llvm pkgbase): the stage just
     replaced those, so the installed copies are not stale consumers."""
-    toml_path, state, config, options = _single_pass_setup(tmp_path)
+    toml_path, state, config, options = _source_build_setup(tmp_path)
     from sysforge.primitives import toolchain_safety as _ts
     built = [tmp_path / "llvm-libs.pkg.tar.zst", tmp_path / "lldb.pkg.tar.zst"]
     monkeypatch.setattr(
-        "sysforge.pipeline.stages.toolchain.profdata.collect_pgo_packages",
+        "sysforge.pipeline.stages.toolchain.install.collect_packages",
         lambda m: built,
     )
     monkeypatch.setattr(_ts, "shipped_pkgnames",
@@ -1085,9 +632,9 @@ def test_gate3_consumer_check_excludes_what_the_batch_ships(tmp_path, monkeypatc
     monkeypatch.setattr(_ts, "scan_abi_hazards", lambda pkgs: [])
 
     with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
-         patch("sysforge.pipeline.stages.toolchain.passes.makepkg_run"), \
+         patch("sysforge.pipeline.stages.toolchain.build.makepkg_run"), \
          patch("sysforge.pipeline.stages.toolchain.pkgbuilds.sync_pkgbuild_dirs"), \
-         patch("sysforge.pipeline.stages.toolchain.profdata.pgo_install"), \
+         patch("sysforge.pipeline.stages.toolchain.install.install_suite"), \
          patch("sysforge.pipeline.stages.toolchain.verify.verify_llvm_install",
                return_value=[]), \
          patch("sys.stdin.isatty", return_value=False):
@@ -1097,7 +644,7 @@ def test_gate3_consumer_check_excludes_what_the_batch_ships(tmp_path, monkeypatc
 
 def test_gate3_failure_restore_fails_keeps_sentinel(tmp_path, monkeypatch):
     """Gate-3 fails AND rollback fails → sentinel left in place for next-run recovery."""
-    toml_path, state, config, options = _single_pass_setup(tmp_path)
+    toml_path, state, config, options = _source_build_setup(tmp_path)
 
     cached = tmp_path / "cache" / "llvm-22.1.5-1-x86_64.pkg.tar.zst"
     cached.parent.mkdir(parents=True)
@@ -1112,9 +659,9 @@ def test_gate3_failure_restore_fails_keeps_sentinel(tmp_path, monkeypatch):
                         lambda name: "1")
 
     with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
-         patch("sysforge.pipeline.stages.toolchain.passes.makepkg_run"), \
+         patch("sysforge.pipeline.stages.toolchain.build.makepkg_run"), \
          patch("sysforge.pipeline.stages.toolchain.pkgbuilds.sync_pkgbuild_dirs"), \
-         patch("sysforge.pipeline.stages.toolchain.profdata.pgo_install"), \
+         patch("sysforge.pipeline.stages.toolchain.install.install_suite"), \
          patch("sysforge.pipeline.stages.toolchain.verify.verify_llvm_install",
                return_value=["clang --version: exit 127"]), \
          patch("sysforge.primitives.pacman.batch_install_pkgs",
@@ -1127,10 +674,10 @@ def test_gate3_failure_restore_fails_keeps_sentinel(tmp_path, monkeypatch):
 
 def test_build_failure_leaves_no_sentinel(tmp_path, monkeypatch):
     """A build-pass failure raises before the sentinel scope — none left behind."""
-    toml_path, state, config, options = _single_pass_setup(tmp_path)
+    toml_path, state, config, options = _source_build_setup(tmp_path)
 
     with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
-         patch("sysforge.pipeline.stages.toolchain.passes.makepkg_run",
+         patch("sysforge.pipeline.stages.toolchain.build.makepkg_run",
                side_effect=RuntimeError("build blew up")), \
          patch("sysforge.pipeline.stages.toolchain.pkgbuilds.sync_pkgbuild_dirs"), \
          patch("sys.stdin.isatty", return_value=False):
@@ -1155,7 +702,7 @@ def test_gcc_register_only_skips_all_gates(tmp_path, monkeypatch):
                         lambda *a, **k: gate_calls.append("space"))
 
     with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
-         patch("sysforge.pipeline.stages.toolchain.passes.makepkg_run") as makepkg_mock:
+         patch("sysforge.pipeline.stages.toolchain.build.makepkg_run") as makepkg_mock:
         ToolchainStage().run(config, state, options)
 
     assert state.get_stage_result("toolchain")["variant"] == "gcc"
@@ -1233,32 +780,12 @@ def _merge_into_llvm(pkgbuild_dir, members):
             shutil.rmtree(pkgbuild_dir / m)
 
 
-def test_pgo_plan_builds_merged_members_in_the_pgo_passes(tmp_path):
-    toml_path, pkgbuild_dir, _s, _p, state, config, options = _pgo_setup(
-        tmp_path, ["llvm", "llvm-libs"], ["clang", "lld", "spirv-llvm-translator"])
-    _merge_into_llvm(pkgbuild_dir, ["llvm", "llvm-libs", "clang", "lld"])
-    seen = {}
-
-    def fake_inner(pgo_map, non_pgo_map, lib32_map, *a, **k):
-        seen["pgo"], seen["non_pgo"] = set(pgo_map), set(non_pgo_map)
-        raise RuntimeError("stop after planning")
-
-    with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
-         patch("sysforge.pipeline.stages.toolchain.pkgbuilds.sync_pkgbuild_dirs"), \
-         patch("sysforge.pipeline.stages.toolchain.pgo.build_llvm_pgo_inner",
-               side_effect=fake_inner), \
-         pytest.raises(RuntimeError, match="stop after planning"):
-        ToolchainStage().run(config, state, options)
-    assert seen["pgo"] == {"llvm", "llvm-libs", "clang", "lld"}
-    assert seen["non_pgo"] == {"spirv-llvm-translator"}
-
-
 def test_install_and_snapshot_cover_installed_pkgbase_members(tmp_path, monkeypatch):
     """lldb comes from the llvm pkgbase and is installed: the toolchain must
     install its new build (and be able to roll it back); wasi-libc++ is
     built but was never installed, so it is left out."""
     from sysforge.primitives import pacman
-    toml_path, state, config, options = _single_pass_setup(tmp_path, pkgs=("llvm", "clang"))
+    toml_path, state, config, options = _source_build_setup(tmp_path, pkgs=("llvm", "clang"))
     pkgbuild_dir = Path(config["paths"]["pkgbuild_src_dir"])
     _merge_into_llvm(pkgbuild_dir, ["llvm", "llvm-libs", "clang", "lldb", "wasi-libc++"])
     installed = {"llvm": "1", "clang": "1", "lldb": "1"}
@@ -1269,97 +796,15 @@ def test_install_and_snapshot_cover_installed_pkgbase_members(tmp_path, monkeypa
                         lambda names: snap_names.extend(names) or {n: None for n in names})
     installs = []
     with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
-         patch("sysforge.pipeline.stages.toolchain.passes.makepkg_run"), \
+         patch("sysforge.pipeline.stages.toolchain.build.makepkg_run"), \
          patch("sysforge.pipeline.stages.toolchain.pkgbuilds.sync_pkgbuild_dirs"), \
-         patch("sysforge.pipeline.stages.toolchain.profdata.pgo_install",
-               side_effect=lambda *a, **k: installs.append(k)), \
+         patch("sysforge.pipeline.stages.toolchain.install.install_suite",
+               side_effect=lambda built, members: installs.append(members)), \
          patch("sysforge.pipeline.stages.toolchain.verify.verify_llvm_install", return_value=[]), \
          patch("sys.stdin.isatty", return_value=False):
         ToolchainStage().run(config, state, options)
-    assert installs and installs[0]["members"] == {"llvm", "clang", "lldb"}
+    assert installs and installs[0] == {"llvm", "clang", "lldb"}
     assert "lldb" in snap_names and "wasi-libc++" not in snap_names
-
-
-# ---------------------------------------------------------------------------
-# 3.5.0-F7: --bolt-only routes around the build
-# ---------------------------------------------------------------------------
-
-def test_bolt_only_calls_bolt_only_and_never_the_build(tmp_path):
-    toml_path, pkgbuild_dir, _s, pgo_store, state, config, options = _pgo_setup(
-        tmp_path, ["llvm", "llvm-libs"], ["spirv-llvm-translator"])
-    options.bolt_only = True
-    seen = {}
-
-    def fake_bolt_only(pgo_map, non_pgo_map, lib32_map, store, opts, *, tcfg):
-        seen["maps"] = (set(pgo_map), set(non_pgo_map), store)
-        raise RuntimeError("stop after bolt")
-
-    with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
-         patch("sysforge.pipeline.stages.toolchain.pkgbuilds.sync_pkgbuild_dirs"), \
-         patch("sysforge.pipeline.stages.toolchain.pgo.build_llvm_pgo_inner",
-               side_effect=AssertionError("built")), \
-         patch("sysforge.pipeline.stages.toolchain.pgo.bolt_only", side_effect=fake_bolt_only), \
-         pytest.raises(RuntimeError, match="stop after bolt"):
-        ToolchainStage().run(config, state, options)
-    assert seen["maps"] == ({"llvm", "llvm-libs"}, {"spirv-llvm-translator"}, pgo_store)
-
-
-def test_bolt_only_refuses_a_non_pgo_toolchain(tmp_path):
-    toml_path, state, config, options = _single_pass_setup(tmp_path)
-    options.bolt_only = True
-    with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
-         patch("sysforge.pipeline.stages.toolchain.pgo.build_llvm_single",
-               side_effect=AssertionError("built")), \
-         pytest.raises(RuntimeError, match="--bolt-only needs"):
-        ToolchainStage().run(config, state, options)
-
-
-def test_bolt_only_confirmation_does_not_promise_a_build(monkeypatch):
-    """3.5.0-F7: --bolt-only builds nothing, so its confirmation must not ask
-    to 'proceed with toolchain build'; it still installs, so it still asks."""
-    from sysforge.pipeline.stages.toolchain import pkgbuilds
-    asked = []
-    monkeypatch.setattr(pkgbuilds.prompt, "prompt_choice",
-                        lambda text, **kw: asked.append(text) or "y")
-    pkgbuilds.confirm_or_abort(None, mode="--bolt-only")
-    pkgbuilds.confirm_or_abort(None)
-    assert "toolchain build" not in asked[0]
-    assert "BOLT" in asked[0] and "install" in asked[0]
-    assert asked[1] == "Proceed with toolchain build? [y/N]: "
-
-
-def test_bolt_only_plan_names_the_mode_and_omits_the_build_staging(tmp_path, capsys):
-    from sysforge.pipeline.stages.toolchain import gates
-    from tests.toolchain_helpers import toolchain_cfg
-    opts = make_options(dry_run=False)
-    opts.bolt_only = True
-    gates.log_toolchain_resolution_summary(
-        compiler="llvm", pgo=True, variant="pgo_llvm", pgo_pkgs=["llvm"],
-        non_pgo_pkgs=[], lib32_pkgs=[], staging1=tmp_path / "s1", staging=tmp_path / "s2",
-        staging3=tmp_path / "s3", pgo_store=tmp_path / "store", tcfg=toolchain_cfg(),
-        options=opts, snapshot={})
-    out, err = capsys.readouterr()
-    text = out + err
-    assert "--bolt-only" in text and "nothing is built" in text
-    assert "Toolchain build plan" not in text and "staging1" not in text
-
-
-def test_bolt_only_skips_the_build_space_gate(tmp_path, monkeypatch):
-    """3.5.0-F7: --bolt-only builds nothing, so Gate 1's build-space headroom
-    (sized for a multi-hour build) does not apply; the other checks still do."""
-    from sysforge.pipeline.stages.toolchain import gates
-    from sysforge.primitives import toolchain_safety as _ts
-    from tests.toolchain_helpers import toolchain_cfg
-    monkeypatch.setattr(_ts, "check_build_space",
-                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("space checked")))
-    monkeypatch.setattr(gates, "install_bootstrap_compilers", lambda *a, **k: [])
-    skews = []
-    monkeypatch.setattr(_ts, "check_pkgver_lockstep", lambda v: skews.append(v))
-    opts = make_options(dry_run=False)
-    opts.bolt_only = True
-    gates.gate1_preflight([], tmp_path / "s1", tmp_path / "s2", tmp_path / "store",
-                          {}, opts, toolchain_cfg(), snapshot={})
-    assert skews  # the lockstep check still ran
 
 
 # ---------------------------------------------------------------------------
@@ -1367,208 +812,21 @@ def test_bolt_only_skips_the_build_space_gate(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 
 def test_unauthorized_sudo_installs_nothing_and_leaves_no_sentinel(tmp_path, monkeypatch):
-    """An unanswered sudo prompt means nothing ran: no install attempt, no
-    sentinel (whose recovery would replace the live toolchain), and a pointer
-    to installing what was built without rebuilding it."""
+    """An unanswered sudo prompt means nothing ran: no install attempt, and no
+    sentinel, whose recovery would replace the live toolchain."""
     from sysforge.primitives import sudo_session
-    toml_path, _d, _s, _p, state, config, options = _pgo_setup(
-        tmp_path, ["llvm", "llvm-libs"], ["spirv-llvm-translator"])
+    toml_path, state, config, options = _source_build_setup(tmp_path, ("llvm", "llvm-libs"))
     monkeypatch.setattr(sudo_session, "authenticate", lambda: False)
-    options.state_dir = tmp_path / "state"
     T = "sysforge.pipeline.stages.toolchain."
     with patch(T + "config.TOOLCHAIN_PATH", toml_path), \
          patch(T + "pkgbuilds.sync_pkgbuild_dirs"), \
-         patch(T + "pgo.build_llvm_pgo_inner",
-               side_effect=lambda p, n, l32, *a, **k: ({**p, **n, **l32}, "/usr/bin/clang",
-                                                     "/usr/bin/clang++", "lld", "pgo_llvm")), \
+         patch(T + "build.makepkg_run"), \
          patch(T + "gates.gate2_audit", return_value=[]), \
-         patch(T + "profdata.pgo_install", side_effect=AssertionError("installed")), \
+         patch(T + "install.install_suite", side_effect=AssertionError("installed")), \
          patch("sys.stdin.isatty", return_value=False), \
-         pytest.raises(RuntimeError, match="nothing was installed.*--install-only"):
+         pytest.raises(RuntimeError, match="nothing was installed; rerun: sysforge run toolchain"):
         ToolchainStage().run(config, state, options)
     assert not _sentinel_exists(tmp_path / "state")
-
-
-# ---------------------------------------------------------------------------
-# 3.5.0-F8: --install-only routes around the build
-# ---------------------------------------------------------------------------
-
-def test_install_only_calls_install_only_and_never_the_build(tmp_path):
-    toml_path, _d, _s, _p, state, config, options = _pgo_setup(
-        tmp_path, ["llvm", "llvm-libs"], ["spirv-llvm-translator"])
-    options.install_only = True
-    seen = {}
-
-    def fake_install_only(pgo_map, non_pgo_map, lib32_map, opts):
-        seen["maps"] = (set(pgo_map), set(non_pgo_map))
-        raise RuntimeError("stop after check")
-
-    T = "sysforge.pipeline.stages.toolchain."
-    with patch(T + "config.TOOLCHAIN_PATH", toml_path), \
-         patch(T + "pkgbuilds.sync_pkgbuild_dirs"), \
-         patch(T + "pgo.build_llvm_pgo_inner", side_effect=AssertionError("built")), \
-         patch(T + "pgo.install_only", side_effect=fake_install_only), \
-         pytest.raises(RuntimeError, match="stop after check"):
-        ToolchainStage().run(config, state, options)
-    assert seen["maps"] == ({"llvm", "llvm-libs"}, {"spirv-llvm-translator"})
-
-
-def test_install_only_refuses_a_non_pgo_toolchain(tmp_path):
-    toml_path, state, config, options = _single_pass_setup(tmp_path)
-    options.install_only = True
-    with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
-         patch("sysforge.pipeline.stages.toolchain.pgo.build_llvm_single",
-               side_effect=AssertionError("built")), \
-         pytest.raises(RuntimeError, match="--install-only needs"):
-        ToolchainStage().run(config, state, options)
-
-
-def test_install_only_confirmation_asks_to_install_not_build(monkeypatch):
-    from sysforge.pipeline.stages.toolchain import pkgbuilds
-    asked = []
-    monkeypatch.setattr(pkgbuilds.prompt, "prompt_choice",
-                        lambda text, **kw: asked.append(text) or "y")
-    pkgbuilds.confirm_or_abort(None, mode="--install-only")
-    assert asked == ["Proceed with installing the last built toolchain? [y/N]: "]
-
-
-def test_install_only_plan_names_the_mode_and_skips_the_space_gate(
-        tmp_path, monkeypatch, capsys):
-    from sysforge.pipeline.stages.toolchain import gates
-    from sysforge.primitives import toolchain_safety as _ts
-    from tests.toolchain_helpers import toolchain_cfg
-    opts = make_options(dry_run=False)
-    opts.install_only = True
-    gates.log_toolchain_resolution_summary(
-        compiler="llvm", pgo=True, variant="pgo_llvm", pgo_pkgs=["llvm"],
-        non_pgo_pkgs=[], lib32_pkgs=[], staging1=tmp_path / "s1", staging=tmp_path / "s2",
-        staging3=tmp_path / "s3", pgo_store=tmp_path / "store", tcfg=toolchain_cfg(),
-        options=opts, snapshot={})
-    out, err = capsys.readouterr()
-    assert "--install-only" in out + err and "staging1" not in out + err
-    monkeypatch.setattr(_ts, "check_build_space",
-                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("space checked")))
-    monkeypatch.setattr(gates, "install_bootstrap_compilers", lambda *a, **k: [])
-    monkeypatch.setattr(_ts, "check_pkgver_lockstep", lambda v: None)
-    gates.gate1_preflight([], tmp_path / "s1", tmp_path / "s2", tmp_path / "store",
-                          {}, opts, toolchain_cfg(), snapshot={})
-
-
-def _plan_text(tmp_path, capsys, *, tcfg, pgo=True, pgo_pkgs=("llvm", "clang"),
-               compiler="llvm", **opt):
-    from sysforge.pipeline.stages.toolchain import gates
-    opts = make_options(dry_run=False)
-    for k, v in opt.items():
-        setattr(opts, k, v)
-    gates.log_toolchain_resolution_summary(
-        compiler=compiler, pgo=pgo, variant="pgo_llvm" if pgo else "stock_llvm",
-        pgo_pkgs=list(pgo_pkgs), non_pgo_pkgs=[], lib32_pkgs=[],
-        staging1=tmp_path / "s1", staging=tmp_path / "s2", staging3=tmp_path / "s3",
-        pgo_store=tmp_path / "store", tcfg=tcfg, options=opts, snapshot={})
-    out, err = capsys.readouterr()
-    return out + err
-
-
-def test_plan_names_bolt_targets_and_where_it_runs(tmp_path, capsys):
-    """The plan says whether BOLT runs, on which libraries, and at which step,
-    so a multi-hour build is not started on a guess."""
-    from tests.toolchain_helpers import toolchain_cfg
-    text = _plan_text(tmp_path, capsys, tcfg=toolchain_cfg(
-        compiler="llvm", bolt={"enabled": True, "libllvm": True}))
-    line = next(ln for ln in text.splitlines() if "bolt:" in ln)
-    assert "libclang-cpp" in line and "libLLVM" in line and "Pass-4a" in line
-    assert "training=" in line and "tree compile sample" in line
-
-
-def test_plan_bolt_off_names_the_key(tmp_path, capsys):
-    from tests.toolchain_helpers import toolchain_cfg
-    text = _plan_text(tmp_path, capsys, tcfg=toolchain_cfg(compiler="llvm"))
-    line = next(ln for ln in text.splitlines() if "bolt:" in ln)
-    assert "off" in line and "[bolt] enabled" in line
-
-
-def test_plan_bolt_enabled_without_pgo_says_it_will_not_apply(tmp_path, capsys):
-    """[bolt] only acts in the PGO passes: enabling it on a non-PGO run must
-    not read as if the build will be BOLTed."""
-    from tests.toolchain_helpers import toolchain_cfg
-    text = _plan_text(tmp_path, capsys, pgo=False, tcfg=toolchain_cfg(
-        compiler="llvm", pgo=False, bolt={"enabled": True}))
-    line = next(ln for ln in text.splitlines() if "bolt:" in ln)
-    assert "not applied" in line and "pgo" in line
-
-
-def test_plan_bolt_enabled_without_clang_in_pgo_build_warns_skip(tmp_path, capsys):
-    from tests.toolchain_helpers import toolchain_cfg
-    text = _plan_text(tmp_path, capsys, pgo_pkgs=("llvm", "llvm-libs"),
-                      tcfg=toolchain_cfg(compiler="llvm", bolt={"enabled": True}))
-    line = next(ln for ln in text.splitlines() if "bolt:" in ln)
-    assert "skipped" in line and "clang" in line
-
-
-def test_bolt_only_plan_names_the_bolt_targets(tmp_path, capsys):
-    """--bolt-only forces BOLT on even with [bolt] enabled = false."""
-    from tests.toolchain_helpers import toolchain_cfg
-    text = _plan_text(tmp_path, capsys, bolt_only=True,
-                      tcfg=toolchain_cfg(compiler="llvm"))
-    line = next(ln for ln in text.splitlines() if "bolt:" in ln)
-    assert "libclang-cpp" in line and "libLLVM" not in line
-
-
-def test_plan_names_training_corpus_reuse_and_post_install(tmp_path, capsys):
-    from tests.toolchain_helpers import toolchain_cfg
-    text = _plan_text(tmp_path, capsys, reuse_built=True, tcfg=toolchain_cfg(
-        compiler="llvm", packages={"training_corpus": ["llvm", "mesa"]},
-        rebuild_soname_consumers="auto",
-        bench={"after_build": True}))
-    assert "corpus:" in text and "mesa" in text
-    assert "reuse:" in text and "--reuse-built" in text
-    post = next(ln for ln in text.splitlines() if "after:" in ln)
-    assert "soname-consumers=auto" in post and "bench=on" in post
-
-
-@pytest.mark.parametrize(("flag", "config_on", "want"), [
-    (None, True, "on (reuse_unchanged)"),
-    (False, True, "off (--no-reuse-built"),
-    (True, False, "on (--reuse-built)"),
-    (None, False, "off (every package rebuilds)"),
-])
-def test_plan_reuse_row_follows_the_flag_then_the_config(tmp_path, capsys, flag,
-                                                         config_on, want):
-    """4.0.1-B6: --no-reuse-built wins over reuse_unchanged = true."""
-    from tests.toolchain_helpers import toolchain_cfg
-    text = _plan_text(tmp_path, capsys, reuse_built=flag,
-                      tcfg=toolchain_cfg(compiler="llvm", reuse_unchanged=config_on))
-    line = next(ln for ln in text.splitlines() if "reuse:" in ln)
-    assert want in line, line
-
-
-def test_gcc_plan_omits_llvm_only_rows(tmp_path, capsys):
-    """The gcc path builds nothing, so BOLT/corpus/reuse rows are noise there."""
-    from tests.toolchain_helpers import toolchain_cfg
-    text = _plan_text(tmp_path, capsys, compiler="gcc", pgo=False, pgo_pkgs=(),
-                      tcfg=toolchain_cfg(compiler="gcc"))
-    assert "bolt:" not in text and "corpus:" not in text and "reuse:" not in text
-
-
-def test_failed_pgo_install_points_at_install_only(tmp_path):
-    """3.5.0-F8: a pacman -U failure after a PGO build names the recovery that
-    skips the rebuild; the sentinel stays (pacman may have half-applied)."""
-    toml_path, _d, _s, _p, state, config, options = _pgo_setup(
-        tmp_path, ["llvm", "llvm-libs"], ["spirv-llvm-translator"])
-    options.state_dir = tmp_path / "state"
-    T = "sysforge.pipeline.stages.toolchain."
-    with patch(T + "config.TOOLCHAIN_PATH", toml_path), \
-         patch(T + "pkgbuilds.sync_pkgbuild_dirs"), \
-         patch(T + "pgo.build_llvm_pgo_inner",
-               side_effect=lambda p, n, l32, *a, **k: ({**p, **n, **l32}, "/usr/bin/clang",
-                                                     "/usr/bin/clang++", "lld", "pgo_llvm")), \
-         patch(T + "gates.gate2_audit", return_value=[]), \
-         patch(T + "profdata.pgo_install",
-               side_effect=RuntimeError("[TOOLCHAIN] pacman -U failed (exit 1)")), \
-         patch("sys.stdin.isatty", return_value=False), \
-         pytest.raises(RuntimeError, match="pacman -U failed.*--install-only"):
-        ToolchainStage().run(config, state, options)
-    assert _sentinel_exists(tmp_path / "state")
 
 
 def test_declining_a_standalone_run_names_no_pipeline_resume(monkeypatch, capsys):
@@ -1590,7 +848,7 @@ def test_declining_a_standalone_run_names_no_pipeline_resume(monkeypatch, capsys
 # ---------------------------------------------------------------------------
 
 def test_dry_run_writes_no_install_sentinel(tmp_path, monkeypatch):
-    toml_path, state, config, _options = _single_pass_setup(tmp_path)
+    toml_path, state, config, _options = _source_build_setup(tmp_path)
     options = make_options(dry_run=True, state_dir=tmp_path / "state")
     import sysforge.pipeline.stages.toolchain.stage as stage_mod
     monkeypatch.setattr(stage_mod, "sentinel_scope",
@@ -1604,7 +862,7 @@ def test_dry_run_writes_no_install_sentinel(tmp_path, monkeypatch):
 def test_repo_install_unauthorized_sudo_leaves_no_sentinel(tmp_path, monkeypatch):
     from sysforge.primitives import sudo_session
     toml_path = tmp_path / "toolchain.toml"
-    toml_path.write_text('enabled = true\ncompiler = "llvm"\npgo = false\n')
+    toml_path.write_text('enabled = true\ncompiler = "llvm"\n')
     state = PipelineState(tmp_path / "state")
     config = {"paths": {"pkgbuild_src_dir": str(tmp_path / "empty")},
               "packages_file": _write_packages_repo_mode(tmp_path, "pacman")}
@@ -1621,7 +879,7 @@ def test_repo_install_unauthorized_sudo_leaves_no_sentinel(tmp_path, monkeypatch
 def test_gate1_bootstrap_install_unauthorized_sudo_leaves_no_sentinel(tmp_path, monkeypatch):
     from sysforge.primitives import sudo_session
     from sysforge.primitives import toolchain_safety as _ts
-    toml_path, state, config, options = _single_pass_setup(tmp_path)
+    toml_path, state, config, options = _source_build_setup(tmp_path)
     options.state_dir = tmp_path / "state"
     monkeypatch.setattr(_ts, "smoke_test_compilers",
                         lambda: _bootstrap_missing("smoke:clang_missing"))
@@ -1646,7 +904,7 @@ def test_healable_drift_line_names_the_manual_rebuild_when_nothing_is_queued():
 
 def _gate3_fails_with_added_member(tmp_path, monkeypatch, *, restore_ok):
     """Gate 3 fails after an install that added clang-libs (3.5.0-B146)."""
-    toml_path, state, config, options = _single_pass_setup(tmp_path)
+    toml_path, state, config, options = _source_build_setup(tmp_path)
     cached = tmp_path / "cache" / "clang-23.1.3-3-x86_64.pkg.tar.zst"
     cached.parent.mkdir(parents=True)
     cached.touch()
@@ -1658,9 +916,9 @@ def _gate3_fails_with_added_member(tmp_path, monkeypatch, *, restore_ok):
                         lambda built_map, install_set: ("clang-libs",))
     calls = []
     with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
-         patch("sysforge.pipeline.stages.toolchain.passes.makepkg_run"), \
+         patch("sysforge.pipeline.stages.toolchain.build.makepkg_run"), \
          patch("sysforge.pipeline.stages.toolchain.pkgbuilds.sync_pkgbuild_dirs"), \
-         patch("sysforge.pipeline.stages.toolchain.profdata.pgo_install"), \
+         patch("sysforge.pipeline.stages.toolchain.install.install_suite"), \
          patch("sysforge.pipeline.stages.toolchain.verify.verify_llvm_install",
                return_value=["clang --version: exit 127"]), \
          patch("sysforge.primitives.pacman.remove_pkgs",
@@ -1705,18 +963,8 @@ def _sandbox_on(tmp_path):
     build_sandbox.reset_policy()
 
 
-@pytest.mark.parametrize("target, bolt_only", [
-    ("build_llvm_pgo_inner", False),
-    ("bolt_only", True),
-])
-def test_pgo_build_sequence_runs_with_sandbox_suppressed(tmp_path, _sandbox_on,
-                                                          target, bolt_only):
-    """Every pass builds against and installs into the host, including passes
-    1-3, which carry no owner_stage (4.0.0-B10): the exemption is the stage's,
-    not the per-build owner_stage the wrapper keys on."""
-    toml_path, _pb, _s, _p, state, config, options = _pgo_setup(
-        tmp_path, ["llvm", "llvm-libs"], ["spirv-llvm-translator"])
-    options.bolt_only = bolt_only
+def test_the_build_runs_with_sandbox_suppressed(tmp_path, _sandbox_on):
+    toml_path, state, config, options = _source_build_setup(tmp_path)
     seen = {}
 
     def fake(*a, **k):
@@ -1724,37 +972,71 @@ def test_pgo_build_sequence_runs_with_sandbox_suppressed(tmp_path, _sandbox_on,
         raise RuntimeError("stop after build")
 
     with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
-         patch("sysforge.pipeline.stages.toolchain.pkgbuilds.sync_pkgbuild_dirs"), \
-         patch(f"sysforge.pipeline.stages.toolchain.pgo.{target}", side_effect=fake), \
+         patch("sysforge.pipeline.stages.toolchain.build.build_suite", side_effect=fake), \
          pytest.raises(RuntimeError, match="stop after build"):
         ToolchainStage().run(config, state, options)
     assert seen["enabled"] is False
     assert _sandbox_on.get_policy().enabled is True
 
 
-def test_single_pass_build_runs_with_sandbox_suppressed(tmp_path, _sandbox_on):
-    toml_path, state, config, options = _single_pass_setup(tmp_path)
-    seen = {}
-
-    def fake(*a, **k):
-        seen["enabled"] = _sandbox_on.get_policy().enabled
-        raise RuntimeError("stop after build")
-
-    with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
-         patch("sysforge.pipeline.stages.toolchain.pgo.build_llvm_single", side_effect=fake), \
-         pytest.raises(RuntimeError, match="stop after build"):
-        ToolchainStage().run(config, state, options)
-    assert seen["enabled"] is False
-
-
-def test_plan_rows_name_the_run_flag_that_decided(tmp_path, capsys):
-    """4.0.1-F2: bolt:, after: bench= and docs: say a flag decided, not the key."""
-    from sysforge.pipeline.stages.base import RunOptions
+@pytest.mark.parametrize("flag, row", [(None, "bench=off"), (True, "bench=on (--bench)"),
+                                       (False, "bench=off (--no-bench)")])
+def test_the_plan_names_the_builds_and_the_flag_that_decided_the_bench(tmp_path, capsys, flag, row):
+    from sysforge.pipeline.stages.toolchain import gates
     from tests.toolchain_helpers import toolchain_cfg
-    tcfg = toolchain_cfg(compiler="llvm", bolt={"enabled": True}).with_run_overrides(
-        RunOptions(bolt=False, build_docs=True, bench_after_build=True))
-    text = _plan_text(tmp_path, capsys, tcfg=tcfg)
-    rows = {ln.split(":", 1)[0].strip(): ln for ln in text.splitlines() if ":" in ln}
-    assert "off (--no-bolt)" in rows["bolt"]
-    assert "bench=on (--bench)" in rows["after"]
-    assert "on (--docs)" in rows["docs"]
+    options = make_options(bench_after_build=flag)
+    llvm = make_pkgbuild(tmp_path, "llvm")
+    gates.log_toolchain_resolution_summary(
+        compiler="llvm", variant="stock_llvm", pkgbuild_map={"llvm": llvm, "clang": llvm},
+        tcfg=toolchain_cfg(compiler="llvm").with_run_overrides(options), options=options,
+        snapshot={"llvm": None})
+    text = "".join(capsys.readouterr())
+    assert "2 from 1 PKGBUILD(s): llvm" in text
+    assert row in text and "PGO" not in text
+
+
+@pytest.mark.parametrize("interactive, yes, asked", [
+    (True, False, True), (True, True, False), (False, False, False)])
+def test_yes_answers_the_build_confirmation(tmp_path, monkeypatch, interactive, yes, asked):
+    from sysforge.pipeline.stages.toolchain import pkgbuilds
+    from sysforge.primitives import prompt
+    toml_path, state, config, options = _source_build_setup(tmp_path)
+    options.yes = yes
+    asks = []
+    monkeypatch.setattr(prompt, "is_interactive", lambda: interactive)
+    monkeypatch.setattr(pkgbuilds, "confirm_or_abort", lambda *a, **k: asks.append(1))
+    monkeypatch.setattr(pkgbuilds, "run_llvm_preflight", lambda *a, **k: None)
+    with patch("sysforge.pipeline.stages.toolchain.config.TOOLCHAIN_PATH", toml_path), \
+         patch("sysforge.pipeline.stages.toolchain.pkgbuilds.sync_pkgbuild_dirs"), \
+         patch("sysforge.pipeline.stages.toolchain.build.build_suite",
+               side_effect=RuntimeError("stop at the build")), \
+         pytest.raises(RuntimeError, match="stop at the build"):
+        ToolchainStage().run(config, state, options)
+    assert bool(asks) is asked
+
+
+@pytest.mark.parametrize("kw, bench, expected", [
+    ({}, False, ["preflight", "build", "audit", "install", "verify"]),
+    ({"consumers": True}, True,
+     ["preflight", "build", "audit", "install", "verify", "consumers", "bench"]),
+])
+def test_planned_steps(kw, bench, expected):
+    from sysforge.pipeline.stages.toolchain.stage import planned_steps
+    from tests.toolchain_helpers import toolchain_cfg
+    tcfg = toolchain_cfg(bench={"after_build": bench})
+    assert planned_steps(tcfg, make_options(), **kw) == expected
+    assert "bench" not in planned_steps(tcfg, make_options(dry_run=True))
+
+
+def test_a_run_counts_its_steps_and_records_their_durations(tmp_path):
+    from sysforge.primitives import stage_timings
+    toml_path, state, config, options = _source_build_setup(tmp_path)
+    T = "sysforge.pipeline.stages.toolchain."
+    with patch(T + "config.TOOLCHAIN_PATH", toml_path), \
+         patch(T + "pkgbuilds.sync_pkgbuild_dirs"), patch(T + "build.makepkg_run"), \
+         patch(T + "install.install_suite"), \
+         patch(T + "verify.verify_llvm_install", return_value=[]), \
+         patch("sys.stdin.isatty", return_value=False):
+        ToolchainStage().run(config, state, options)
+    assert {"preflight", "build", "audit", "install", "verify"} <= set(
+        stage_timings.expected(tmp_path / "state", "toolchain"))

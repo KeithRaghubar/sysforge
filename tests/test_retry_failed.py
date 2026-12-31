@@ -122,7 +122,7 @@ def test_failed_with_nothing_recorded_is_a_clean_no_op(tmp_path, capsys):
 
 @pytest.mark.parametrize("field", ["failed_pkgs", "review_refused"])
 def test_update_summary_suggests_build_failed(field):
-    from sysforge.update_summary import ResultSummary, _print_result_summary
+    from sysforge.update.summary import ResultSummary, _print_result_summary
     summary = ResultSummary()
     if field == "failed_pkgs":
         summary.failed_pkgs = ["foo-git"]

@@ -94,7 +94,7 @@ _log = log.get_logger("BUILD")
 class BuildTarget:
     """A single package to source-build.
 
-    ``update._UpdateResult`` already exposes all of these attributes, so it can
+    ``update.command._UpdateResult`` already exposes all of these attributes, so it can
     be passed to :func:`build_and_install` directly (duck-typed); ``BuildVerb``
     constructs ``BuildTarget`` from a parsed PKGBUILD.
     """
@@ -122,7 +122,6 @@ class BuildTarget:
 class BuildOutcome:
     built_pkgs: list[str] = field(default_factory=list)
     failed_pkgs: list[str] = field(default_factory=list)
-    pgo_skipped_pkgs: list[str] = field(default_factory=list)
     built_pkg_files: list[Path] = field(default_factory=list)
     install_failed: bool = False
     # 3.2.0-B32: pkgbase -> why pacman did not install its artifact(s). Such a
@@ -162,7 +161,6 @@ def merge_outcomes(first: BuildOutcome, second: BuildOutcome) -> BuildOutcome:
     return BuildOutcome(
         built_pkgs=first.built_pkgs + second.built_pkgs,
         failed_pkgs=first.failed_pkgs + second.failed_pkgs,
-        pgo_skipped_pkgs=first.pgo_skipped_pkgs + second.pgo_skipped_pkgs,
         built_pkg_files=first.built_pkg_files + second.built_pkg_files,
         install_failed=first.install_failed or second.install_failed,
         not_installed={**first.not_installed, **second.not_installed},
@@ -202,7 +200,7 @@ def target_from_pkgbuild(pkgbuild_path) -> BuildTarget:
 
 # ---------------------------------------------------------------------------
 # Built-artifact discovery + failure recording
-# (moved from update.py — both modules and the install_only scan use them)
+# (moved from update/command.py — both modules and the install_only scan use them)
 # ---------------------------------------------------------------------------
 
 def _find_existing_artifacts(
@@ -747,14 +745,13 @@ def install_built(
 # declares only the fields that are *always* the same for it; per-call values
 # (cc_override, update, source, toolchain_variant, extra_flags, …) are passed
 # as overrides to make_build_options(). Kernel's ``no_install=True`` is the
-# build/install split that lets Gate 2 audit the resolved config pre-install;
-# toolchain's ``pgo_managed=True`` marks its makepkg runs as PGO-orchestrated.
+# build/install split that lets Gate 2 audit the resolved config pre-install.
 _STAGE_BUILD_DEFAULTS: dict[str, dict] = {
     "kernel": {"owner_stage": "kernel", "no_install": True},
-    # force_batch: a failed pass aborts the stage, never the retry / edit
-    # PKGBUILD / swap-compiler menu. A hand-patched PKGBUILD or a swapped
-    # compiler would leave the PGO passes built from different inputs.
-    "toolchain": {"pgo_managed": True, "force_batch": True},
+    # force_batch: a failed build aborts the stage, never the retry / edit
+    # PKGBUILD / swap-compiler menu. The suite is installed as one set, so its
+    # members must come from the same inputs.
+    "toolchain": {"force_batch": True},
     "packages": {},
 }
 
@@ -1264,7 +1261,6 @@ def build_and_install(
     from sysforge.build.makepkg_wrapper import (
         BuildOptions,
         run as build_run,
-        PGOBuildSkipped,
         AlreadyBuilt,
         built_manifest_artifacts,
     )
@@ -1272,8 +1268,8 @@ def build_and_install(
     from sysforge.primitives import payload_layout
     reset_session()
     payload_layout.reset_session()
-    from sysforge.primitives import mesa_pgo
-    mesa_pgo.reset_skew_session()
+    from sysforge.primitives import package_pgo
+    package_pgo.reset_skew_session()
 
     # ── PKGBUILD review gate ──────────────────────────────────────────────
     # For the `build` path (sync_source=True) the wrapper's inline sync hasn't
@@ -1579,9 +1575,6 @@ def build_and_install(
                     # the sandbox is off, and a conditional here would be a
                     # second place the policy has to be read correctly.
                     build_sandbox.register_artifacts(new_pkgs)
-                except PGOBuildSkipped as e:
-                    _log.warn(str(e))
-                    outcome.pgo_skipped_pkgs.append(target.pkgbase)
                 except AlreadyBuilt:
                     if forced:
                         # -f was on the command line, so makepkg cannot

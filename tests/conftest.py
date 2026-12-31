@@ -119,17 +119,6 @@ def _reset_narrated():
 
 
 @pytest.fixture(autouse=True)
-def _reset_bolt_outcome():
-    """Forget the last BOLT outcome (4.0.1-B9): a module global the toolchain
-    stage resets per run, so a test that runs BOLT would otherwise put a
-    ``BOLT:`` block in a later test's summary."""
-    from sysforge.pipeline.stages.toolchain import bolt
-    bolt.reset_outcome()
-    yield
-    bolt.reset_outcome()
-
-
-@pytest.fixture(autouse=True)
 def _isolate_process_throttle(monkeypatch):
     """Keep the verb runner from renicing pytest or moving it into a systemd
     scope (4.0.1-F1): ``apply_to_process`` acts on the calling process, so it is
@@ -436,43 +425,19 @@ def _isolate_state_dir(monkeypatch, tmp_path_factory):
 @pytest.fixture(autouse=True)
 def _isolate_pgo_stores(monkeypatch, tmp_path_factory):
     """
-    Point the toolchain PGO store and the shared profile-store root at a
-    throwaway tree for *every* test (3.3.0-B7).
+    Point the profile-store root, and where the removed toolchain PGO build kept
+    its profile, at a throwaway tree for *every* test (3.3.0-B7).
 
-    ``makepkg_wrapper.run`` ends with a post-build check that globs the
-    toolchain ``pgo_store`` for ``.profraw``: files newer than the build are a
-    fatal "instrumented LLVM leaked" error, older ones are deleted as orphans.
-    At the FHS default that is the live ``/var/cache/sysforge/llvm-pgo``, so any
-    test reaching ``run()`` (even with ``_run_build`` patched) failed while a
-    real ``sysforge run toolchain`` Pass 3 was writing training data, and
-    pruned that data when it happened to see none fresh. Same reasoning as
-    ``_isolate_state_dir``: isolation by default, not by opt-in. A test that
-    needs the real default path deletes the variable itself.
-
-    The default Pass-1 staging prefix is redirected too: ``run()`` probes the
-    PGO build lock in its parent (3.3.0-B8), and at ``/var/tmp`` a live
-    ``run toolchain`` holding that lock would change test outcomes again.
-
-    All three toolchain staging prefixes are redirected as well (3.3.0-B9): a
-    stage test whose toolchain.toml leaves ``pgo_staging{1,,3}`` unset otherwise
-    resolves the live ``/var/tmp/sysforge-llvm-stage*``, and the PGO dry-run tests
-    deleted a real run's stage3 mid-build. ``constants.DEFAULT_STAGING_1`` copies
-    the makepkg_pgo value at import, so it is patched directly; ``from_toml``
-    reads all three at call time.
+    A build reuses a stored profile and ``state profiles --delete`` removes one,
+    so at the FHS default a test would read or delete the machine's own. Same
+    reasoning as ``_isolate_state_dir``: isolation by default, not by opt-in. A
+    test that needs the real default path deletes the variable itself.
     """
-    from sysforge.pipeline.stages.toolchain import constants as tc_constants
-    from sysforge.primitives import makepkg_pgo
+    from sysforge.primitives import profile_store
 
     root = tmp_path_factory.mktemp("sf-profile-stores-isolated")
-    monkeypatch.setenv("SYSFORGE_PGO_STORE", str(root / "llvm-pgo"))
     monkeypatch.setenv("SYSFORGE_PROFILE_STORE", str(root))
-    stage1 = str(root / "sysforge-llvm-stage1")
-    monkeypatch.setattr(makepkg_pgo, "DEFAULT_PGO_STAGING_1", stage1)
-    monkeypatch.setattr(tc_constants, "DEFAULT_STAGING_1", stage1)
-    monkeypatch.setattr(tc_constants, "DEFAULT_STAGING",
-                        str(root / "sysforge-llvm-stage2"))
-    monkeypatch.setattr(tc_constants, "DEFAULT_STAGING_3",
-                        str(root / "sysforge-llvm-stage3"))
+    monkeypatch.setattr(profile_store, "_OLD_TOOLCHAIN_STORE", str(root / "llvm-pgo"))
 
 
 @pytest.fixture(autouse=True)
@@ -802,7 +767,7 @@ def frozen_policy():
 # Drives a verb through the *real* parser + dispatcher and captures the
 # observable surface — exit code, stdout/stderr, and parsed log lines
 # (level/tag/message) — so behavior tests assert on what a verb DOES rather
-# than patching its internals. Replaces the `patch("sysforge.update.X")` style
+# than patching its internals. Replaces the `patch("sysforge.update.command.X")` style
 # with `run_cli(["update", ...])` + assertions on the captured result.
 #
 #   cli_capture(fn)  — capture core for any callable (e.g. a synthetic verb

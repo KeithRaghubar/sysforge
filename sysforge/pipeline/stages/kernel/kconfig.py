@@ -536,7 +536,7 @@ def write_kconfig_fragment(
     PKGBUILD won't merge a leftover fragment.
 
     ``provenance`` (optional) is a one-line toolchain trail (e.g.
-    "toolchain variant: pgo_llvm  cc: /usr/bin/clang") stamped into the
+    "toolchain variant: stock_llvm  cc: /usr/bin/clang") stamped into the
     fragment header so a ``.config`` diff between two builds carries the
     toolchain identity that produced it.
 
