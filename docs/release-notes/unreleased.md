@@ -1,38 +1,6 @@
 # sysforge (unreleased)
 
-<!--
-Running accumulator for the next release. Every landing commit that COMPLETES a
-ROADMAP item appends its entry here (in the same commit that drops the item from
-ROADMAP.md), under the matching Keep a Changelog section — one of Added, Changed,
-Deprecated, Removed, Fixed, Security, in that order. An entry leads with its
-roadmap ID, in the same shape ROADMAP.md entries use:
-
-    - **`1.2.0-F35` — <title sentence>.**
-      - **Now:** <body>
-
-    ---
-
-    - **`1.2.0-F36` — …
-
-The title states the behaviour AFTER the change, never the defect (rewrite a
-bug's ROADMAP title). The body labels each part, so no sentence leaves the reader
-guessing whether it describes the old behaviour or the new one:
-
-    - **`1.2.0-B7` — <the behaviour now>.**
-      - **Before:** <what it did>.
-      - **Now:** <what it does>.
-
-`**Now:**` is required on every entry, `**Before:**` on every `B` entry (and on
-any other entry that replaces a behaviour), each as a bullet of its own under the
-title; make check-standards enforces both.
-Entries are separated by a `---` rule and kept in ascending ID order within each
-section. Flag breaking changes with a **Breaking:** prefix opening the body, plus
-the migration path. At release time tools/release.sh (Phase 1) renames this file
-to vX.Y.Z.md, stamps the `# ` title with the version and date, and reseeds a fresh
-accumulator. Run the release-notes skill first to reconcile/lint the entries and
-finalize the one-line summary below (drop this comment). Keep a Changelog:
-https://keepachangelog.com/en/1.1.0/
--->
+sysforge finds what an update broke and repairs it, with nothing to set up. A desktop notification names the broken packages, `sysforge repair` rebuilds just those and leaves them to the tool that installed them, and the repair can be built in the background, ready to install. `doctor pkg --deep` also checks programs, interpreters and modules, and a check of the whole system takes a minute or two instead of over ten. `update` asks all its questions before the system upgrade, and shows which library changes cause a rebuild and how long each build should take. Also: `sysforge extras` covers the toolchain and the kernel, `artifact` can compare a file or stop managing it, output is coloured the same way everywhere, and sysforge says so when the AUR can't be reached.
 
 ## Added
 
@@ -298,10 +266,10 @@ https://keepachangelog.com/en/1.1.0/
   - **Before:** no recording or diagram covered a library that loses a symbol while its version and soname stay
     the same, and the drift guide said the symbol check covers programs.
   - **Now:** a recording shows a program failing after such a rebuild, `sysforge doctor pkg` naming the symbol,
-    and a rebuild fixing it. A diagram in the drift guide and the shared libraries page shows why it happens.
-    The guide says what is checked: the versioned symbols a package's shared libraries need. A program's own
-    file is checked for missing libraries only. The guide also gives `sysforge build --rebuild` as the way to
-    rebuild one package, since a plain `build` can reinstall the earlier package file.
+    and `sysforge repair` fixing it. A diagram in the drift guide and the shared libraries page shows why it
+    happens. The guide says what is checked: the versioned symbols a package's shared libraries need, and with
+    `--deep` (`4.2.0-F1`) those of its programs too. For a package that isn't broken it gives `sysforge build
+    <pkg> --rebuild -si`, since a plain `build` can reinstall the earlier package file.
 
 ---
 
@@ -312,7 +280,7 @@ https://keepachangelog.com/en/1.1.0/
     flag drift, which check to run, one package's status, undoing things, and a dropped symbol. Each recording
     has its steps above the terminal with the running one highlighted. The kernel and fresh-install charts are
     redrawn in the same style and have no recording, since neither can run in a container. The recordings are
-    smaller too: 6.6 MB for nine, where five took 10 MB.
+    smaller too: 6.2 MB for nine, where five took 10 MB.
 
 ---
 
@@ -380,14 +348,14 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
-- **`4.2.0-B3` — the rebuild command that the linkage hook, `doctor` and `update` print repairs the package.**
+- **`4.2.0-B3` — the command that the linkage hook, `doctor` and `update` print repairs the package.**
   - **Before:** they printed `sysforge build <pkg>`. The version hadn't changed, so `build` could take the
     package file of the earlier build, and without `-si` it installs nothing: it exited 0 and the package stayed
     broken.
-  - **Now:** every message prints `sysforge build <pkg> --rebuild -si`, from one function
-    (`linkage.rebuild_command`). `build` says so when it compiles nothing and uses an earlier file, and the hook
-    mentions the next `sysforge update` only for packages `sysforge` built. The end-to-end scenario `66-linkage`
-    runs the printed command.
+  - **Now:** they print `sysforge repair` (`4.2.0-F3`), which always compiles the package and installs it.
+    `build` says so when it compiles nothing and uses an earlier file; `sysforge build <pkg> --rebuild -si`
+    rebuilds a package that isn't broken. The hook mentions the next `sysforge update` only for packages
+    `sysforge` built. The end-to-end scenario `66-linkage` runs the printed command.
 
 ---
 
@@ -395,8 +363,8 @@ https://keepachangelog.com/en/1.1.0/
   - **Before:** `--suggest` and `--apply` offered the package that owns the library, and without `--suggest` the
     finding had no fix line.
   - **Now:** when the broken package is an AUR package or one `sysforge` built, that package is the rebuild
-    candidate, and the finding always carries its rebuild command. For a repo package the suggestions are
-    unchanged.
+    candidate, and the finding always carries the command that repairs it. For a repo package the suggestions
+    are unchanged.
 
 ---
 
