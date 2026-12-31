@@ -976,9 +976,19 @@ def _collect_hardware_findings() -> diag.AxisResult:
         roster.skipped.append((
             "kernel_boot_config",
             "running kernel config not exposed (/proc/config.gz)"))
-    # The whole axis reads the running kernel's config + bound drivers.
-    return diag.AxisResult(
-        _with_reboot_hint(diag.adapt_many("hardware", findings)), roster)
+    # These read the running kernel's config + bound drivers.
+    out = _with_reboot_hint(diag.adapt_many("hardware", findings))
+    # Fixed by reloading a driver, so it carries no reboot hint.
+    out += diag.record_many(roster, "bluetooth_controller", _bluetooth_findings())
+    return diag.AxisResult(out, roster)
+
+
+def _bluetooth_findings() -> list[diag.Finding] | diag.Skip:
+    from sysforge.primitives import device_probe
+    result = device_probe.check_bluetooth_controller()
+    if isinstance(result, diag.Skip):
+        return result
+    return [result] if result else []
 
 
 def _collect_graphics_findings(config) -> diag.AxisResult:

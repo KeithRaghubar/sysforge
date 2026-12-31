@@ -11,7 +11,10 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+import pytest
+
 from sysforge.primitives import device_probe as dp
+from sysforge.primitives import diagnostics as diag
 
 _DATA = Path(__file__).parent / "data"
 
@@ -251,3 +254,72 @@ def test_unsupported_unknown_kconfig_still_flags():
     assert len(findings) == 1
     assert "weird_mod" in findings[0].message
     assert "no curated CONFIG_*" in findings[0].remediation
+
+
+# ---------------------------------------------------------------------------
+# check_bluetooth_controller (4.2.0-F9)
+# ---------------------------------------------------------------------------
+
+_CONTROLLER = "Controller 00:00:5E:00:53:01 host [default]\n"
+
+
+@pytest.fixture
+def bluetooth(tmp_path, monkeypatch):
+    """btusb bound to one adapter, the service active, and a ``bluetoothctl
+    list`` that answers what BlueZ 5.88 does with no controller: nothing, and 0."""
+    drv = tmp_path / "usb" / "drivers" / "btusb"
+    drv.mkdir(parents=True)
+    for name in ("1-8:1.0", "1-8:1.1", "bind", "module", "uevent"):
+        (drv / name).touch()
+    monkeypatch.setattr(dp, "_SYS_BUS", tmp_path)
+    answers = {"systemctl": (0, "active\n"), "bluetoothctl": (0, "")}
+    calls = []
+
+    def capture(cmd, **_kw):
+        calls.append(cmd[0])
+        answer = answers[cmd[0]]
+        if answer is None:
+            return None
+        if isinstance(answer, Exception):
+            raise answer
+        return subprocess.CompletedProcess(cmd, answer[0], stdout=answer[1], stderr="")
+    monkeypatch.setattr(dp.run, "capture", capture)
+    answers["calls"] = calls
+    answers["driver_dir"] = drv
+    return answers
+
+
+def test_an_adapter_without_a_controller_is_a_warning(bluetooth):
+    f = dp.check_bluetooth_controller()
+    assert isinstance(f, diag.Finding)
+    assert (f.severity, f.check_id) == (diag.SEV_WARN, "bluetooth_no_controller")
+    assert "adapter 1-8 has a driver" in f.message
+    assert "sudo modprobe -r btusb && sudo modprobe btusb" in f.remediation
+
+
+def test_a_listed_controller_passes(bluetooth):
+    """Blocked and powered-off ones are listed too."""
+    bluetooth["bluetoothctl"] = (0, _CONTROLLER)
+    assert dp.check_bluetooth_controller() is None
+
+
+@pytest.mark.parametrize(("tool", "answer", "why"), [
+    ("systemctl", (3, "inactive\n"), "not running"),
+    ("systemctl", None, "not running"),
+    ("bluetoothctl", None, "not installed"),
+    ("bluetoothctl", (1, ""), "failed"),
+    ("bluetoothctl", subprocess.TimeoutExpired("bluetoothctl", 5), "did not answer"),
+])
+def test_what_cannot_be_told_is_a_skip(bluetooth, tool, answer, why):
+    bluetooth[tool] = answer
+    result = dp.check_bluetooth_controller()
+    assert isinstance(result, diag.Skip) and why in result.reason
+    # bluetoothctl waits for ever when the service isn't there.
+    assert tool == "bluetoothctl" or "bluetoothctl" not in bluetooth["calls"]
+
+
+def test_no_adapter_runs_nothing(bluetooth):
+    for name in ("1-8:1.0", "1-8:1.1"):
+        (bluetooth["driver_dir"] / name).unlink()
+    assert isinstance(dp.check_bluetooth_controller(), diag.Skip)
+    assert bluetooth["calls"] == []

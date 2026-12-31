@@ -36,6 +36,14 @@ https://keepachangelog.com/en/1.1.0/
 
 ## Added
 
+- **`4.2.0-F9` — `doctor system --hardware` reports a Bluetooth adapter that has a driver but no controller.**
+  - **Before:** when the driver failed to set the adapter up, as can happen after sleep, Bluetooth was gone while the
+    driver, the service and every doctor check looked healthy.
+  - **Now:** it is a warning (`bluetooth_no_controller`) that gives the command to reload the driver. A blocked or
+    powered-off adapter is not reported, and doctor changes nothing itself.
+
+---
+
 - **`4.2.0-F13` — files managed by `sysforge artifact` can be put back after a reinstall.**
   - **Before:** the managed copies in your home directory survived one, but where each belonged did not, so nothing
     could deploy them, and adopting a new file of the same name overwrote the old copy.
