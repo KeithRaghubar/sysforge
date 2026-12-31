@@ -176,6 +176,34 @@ def test_check_exits_1_on_findings_and_0_when_clean(tmp_path):
     assert config_cmd.cmd_config_check(_args("check", "--config-dir", str(d))) == 1
 
 
+def test_clean_renames_mirror_age_without_showing_a_password(tmp_path, capsys):
+    """4.2.0-F17: bootstrap.toml is an install answer file that can hold
+    passwords, right above [mirror]; its unknown keys are left alone."""
+    f = tmp_path / "bootstrap.toml"
+    f.write_text('[system]\nroot_password = "hunter2"\nodd = 1\n[mirror]\nage = 6\n')
+    f.chmod(0o600)
+    argv = ["clean", "--unknown", "--yes", "--config-dir", str(tmp_path)]
+    assert config_cmd.cmd_config_check(_args("check", "--config-dir", str(tmp_path))) == 1
+    assert config_cmd.cmd_config_clean(_args(*argv)) == 0
+    assert tomllib.loads(f.read_text()) == {
+        "system": {"root_password": "hunter2", "odd": 1}, "mirror": {"latest": 6}}
+    assert f.stat().st_mode & 0o777 == 0o600
+    out = capsys.readouterr()
+    assert "[mirror] age" in out.out + out.err
+    assert "hunter2" not in out.out + out.err
+
+
+def test_an_unreadable_or_broken_install_file_is_skipped(tmp_path, monkeypatch):
+    (tmp_path / "bootstrap.toml").write_text("[mirror\n")
+    assert cs.inspect(tmp_path) == []
+    assert config_cmd.cmd_config_clean(_args("clean", "--config-dir", str(tmp_path))) == 0
+
+    def refuse(self, *a, **k):
+        raise PermissionError(13, "Permission denied")
+    monkeypatch.setattr(Path, "read_text", refuse)
+    assert list(cs.live_texts(tmp_path)) == []
+
+
 def test_clean_without_a_terminal_needs_yes(tmp_path, monkeypatch):
     d = _live(tmp_path)
     path = d / "sysforge.toml"

@@ -17,9 +17,9 @@
         "additionalProperties": false,
         "properties": {
           "file": {"enum": ["sysforge.toml", "profiles.toml", "packages.toml",
-                            "kernel.toml", "toolchain.toml"]},
+                            "kernel.toml", "toolchain.toml", "bootstrap.toml"]},
           "line": {"type": "integer"},
-          "kind": {"enum": ["parse_error", "retired_key", "retired_value",
+          "kind": {"enum": ["parse_error", "retired_key", "retired_section", "retired_value",
                             "unknown_key", "unknown_section"]},
           "setting": {"type": ["string", "null"]},
           "message": {"type": "string"},

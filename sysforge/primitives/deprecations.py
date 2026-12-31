@@ -68,16 +68,7 @@ class Deprecation:
 # The registry. `deprecated_in` values are recovered from git history (the commit
 # that introduced the replacement, resolved to its first containing tag), not
 # guessed.
-_REGISTRY: tuple[Deprecation, ...] = (
-    Deprecation(
-        surface="bootstrap.mirror.age",
-        kind=CONFIG_KEY,
-        function=COMPAT,
-        deprecated_in="4.1.0",
-        removed_in="5.0.0",
-        replacement="`latest` in bootstrap.toml [mirror] (same value, same meaning)",
-    ),
-)
+_REGISTRY: tuple[Deprecation, ...] = ()
 
 _BY_SURFACE: dict[str, Deprecation] = {d.surface: d for d in _REGISTRY}
 

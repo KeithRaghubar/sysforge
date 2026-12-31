@@ -29,11 +29,12 @@ re-parsed with tomllib before it is written: an edit that would leave the file
 unparsable is refused.
 
 Public API:
-    CONFIG_FILES, KNOWN_SECTIONS, KNOWN_TOP_KEYS, OPEN_SECTIONS
+    CONFIG_FILES, INSTALL_FILE, KNOWN_SECTIONS, KNOWN_TOP_KEYS, OPEN_SECTIONS
     RETIRED_KEYS, RETIRED_SECTIONS, RETIRED_VALUES
     retired_keys_in(name, data) -> tuple[str, ...]
     Issue
     shipped_text(name) -> str | None
+    live_texts(config_dir) -> Iterator[tuple[str, Path, str]]
     inspect(config_dir) -> list[Issue]
     clean_text(name, text, *, unknown) -> tuple[str, list[tuple[Issue, str]]]
     reset_keys_text(name, text, keys) -> tuple[str, list[str]]
@@ -44,15 +45,21 @@ from __future__ import annotations
 import fnmatch
 import re
 import tomllib
+from collections.abc import Iterator
 from dataclasses import dataclass
 from importlib import resources as importlib_resources
 from pathlib import Path
 
-# Files a live config dir holds. bootstrap.toml is a per-host install answer
-# file shipped as an example, not a live config.
+# Files a live config dir holds.
 CONFIG_FILES: tuple[str, ...] = (
     "sysforge.toml", "profiles.toml", "packages.toml", "kernel.toml", "toolchain.toml",
 )
+
+# The per-host install answers: shipped as an example, not a live config, but a
+# user keeps one between installs. `config check` and `clean` look at it for
+# retired settings only (4.2.0-F17). It can hold plaintext passwords, so it is
+# often unreadable here, and nothing may print its other lines.
+INSTALL_FILE = "bootstrap.toml"
 
 # Top-level sections accepted in each file. Adding one here is the deliberate
 # signal that the schema changed; the schema and the shipped file are edited
@@ -142,6 +149,7 @@ RETIRED_KEYS: tuple[RetiredKey, ...] = (
       for key in ("pgo", "pgo_staging", "pgo_staging1", "pgo_staging3", "pgo_store",
                   "reuse_unchanged", "reuse_dep_match", "build_docs")),
     RetiredKey("toolchain.toml", "packages", "training_corpus", None, "4.0.1-F8"),
+    RetiredKey(INSTALL_FILE, "mirror", "age", "latest", "4.2.0-F17"),
 )
 
 # Whole tables that are gone: (file, table) -> the change that retired it.
@@ -411,14 +419,28 @@ def inspect_text(name: str, text: str) -> list[Issue]:
     return sorted(issues, key=lambda i: i.line)
 
 
-def inspect(config_dir: Path) -> list[Issue]:
-    """Issues across every config file present in ``config_dir``."""
-    issues: list[Issue] = []
-    for name in CONFIG_FILES:
+def live_texts(config_dir: Path) -> Iterator[tuple[str, Path, str]]:
+    """(name, path, text) of each config file present in ``config_dir``, the
+    install answers last and only when this user can read them."""
+    for name in (*CONFIG_FILES, INSTALL_FILE):
         path = Path(config_dir) / name
-        if path.is_file():
-            issues += inspect_text(name, path.read_text(encoding="utf-8"))
-    return issues
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except PermissionError:
+            if name != INSTALL_FILE:
+                raise
+            continue
+        yield name, path, text
+
+
+def inspect(config_dir: Path) -> list[Issue]:
+    """Issues across every config file present in ``config_dir``. Of
+    :data:`INSTALL_FILE`, only the retired settings."""
+    return [i for name, _path, text in live_texts(config_dir)
+            for i in inspect_text(name, text)
+            if name != INSTALL_FILE or i.kind.startswith("retired_")]
 
 
 # ---------------------------------------------------------------------------

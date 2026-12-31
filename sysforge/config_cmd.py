@@ -268,7 +268,7 @@ def cmd_config_check(args) -> int:
     if not issues:
         _log.ui(f"config check: nothing retired or unknown in {config_dir}")
         return 0
-    for name in config_schema.CONFIG_FILES:
+    for name in (*config_schema.CONFIG_FILES, config_schema.INSTALL_FILE):
         mine = [i for i in issues if i.file == name]
         if not mine:
             continue
@@ -284,8 +284,12 @@ def cmd_config_check(args) -> int:
 
 
 def _show_diff(path: Path, old: str, new: str) -> None:
+    # No context lines from the install answers: they can be passwords, and
+    # this text also goes to the log.
+    context = 0 if path.name == config_schema.INSTALL_FILE else 3
     for line in difflib.unified_diff(old.splitlines(), new.splitlines(),
-                                     f"{path} (now)", f"{path} (after)", lineterm=""):
+                                     f"{path} (now)", f"{path} (after)",
+                                     lineterm="", n=context):
         _log.ui(render.diff_line(line))
 
 
@@ -324,18 +328,18 @@ def cmd_config_clean(args) -> int:
     config_dir = _resolve_config_dir(args)
     unknown = getattr(args, "unknown", False)
     writes, fixed, left = [], [], []
-    for name in config_schema.CONFIG_FILES:
-        path = config_dir / name
-        if not path.is_file():
-            continue
-        old = path.read_text(encoding="utf-8")
+    for name, path, old in config_schema.live_texts(config_dir):
+        install = name == config_schema.INSTALL_FILE
         try:
-            new, done = config_schema.clean_text(name, old, unknown=unknown)
+            new, done = config_schema.clean_text(name, old, unknown=unknown and not install)
         except config_schema.ConfigEditError as e:
+            if install:   # not a live config; the install itself reports it
+                continue
             _log.error(f"{path}: {e}")
             return 1
         fixed += done
-        left += config_schema.inspect_text(name, new)
+        if not install:
+            left += config_schema.inspect_text(name, new)
         if new != old:
             writes.append((path, old, new))
     for i, action in fixed:

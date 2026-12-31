@@ -15,11 +15,11 @@ import tomllib
 from pathlib import Path
 
 from sysforge import log
+from sysforge.primitives import config_schema
 # The dataclass moved down to the leaf layer (3.2.0-F1c); re-exported so every
 # existing ``from stages._bootstrap import BootstrapConfig`` keeps working and
 # ``load_bootstrap`` below stays its only validating constructor.
 from sysforge.primitives.archinstall_config import BootstrapConfig  # noqa: F401
-from sysforge.primitives.deprecations import warn_used
 from sysforge.primitives.paths import BOOTSTRAP_PATH
 from sysforge.primitives.pkg_catalog import valid_desktops
 
@@ -81,10 +81,10 @@ def load_bootstrap(path: Path | None = None) -> BootstrapConfig:
     parallel_downloads = system.get("parallel_downloads", 5)
     mirror_countries = mirror.get("countries", [])
     mirror_protocol = mirror.get("protocol", "https")
-    # `age` until 4.1.0: it always fed `reflector --latest`, a count (4.0.1-F11).
-    if "age" in mirror:
-        warn_used("bootstrap.mirror.age")
-    mirror_latest = mirror.get("latest", mirror.get("age", 12))
+    if retired := config_schema.retired_keys_in(config_schema.INSTALL_FILE, data):
+        _log.warn(f"{p}: {', '.join(retired)} is no longer read; "
+                  "`sysforge config clean` renames it")
+    mirror_latest = mirror.get("latest", 12)
     root_password = system.get("root_password") or None
     raw_username = system.get("username")
     if not raw_username:

@@ -129,21 +129,21 @@ class TestLoadBootstrap:
 
     @pytest.mark.parametrize("keys, expected, warns", [
         ("latest = 6", 6, False),
-        ("age = 6", 6, True),
+        ("age = 6", 12, True),
         ("latest = 8\nage = 6", 8, True),
     ])
-    def test_mirror_age_is_the_old_name_of_latest(self, tmp_path, monkeypatch, keys,
-                                                  expected, warns):
-        from sysforge.pipeline.stages import _bootstrap
-        used = []
-        monkeypatch.setattr(_bootstrap, "warn_used", used.append)
+    def test_mirror_age_is_no_longer_read(self, tmp_path, monkeypatch, keys,
+                                          expected, warns):
+        """4.2.0-F17: ignored, but never silently."""
+        said = []
+        monkeypatch.setattr("sysforge.log.warn", lambda tag, msg: said.append(msg))
         f = tmp_path / "bootstrap.toml"
         f.write_text(
             'target = "/mnt"\n[partition]\ndevice = "/dev/sda"\n'
             '[system]\nhostname = "h"\nlocale = "en_US.UTF-8"\ntimezone = "UTC"\n'
             f"[mirror]\n{keys}\n")
         assert load_bootstrap(f).mirror_latest == expected
-        assert used == (["bootstrap.mirror.age"] if warns else [])
+        assert [("[mirror] age" in m and "config clean" in m) for m in said] == [True] * warns
 
     def test_invalid_root_fs(self, tmp_path):
         f = tmp_path / "bootstrap.toml"

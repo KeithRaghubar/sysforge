@@ -61,6 +61,14 @@ https://keepachangelog.com/en/1.1.0/
     gone, and `state profiles` has no GAIN column; `sysforge bench toolchain` still prints its result. The
     `[packages] pgo` and `non_pgo` lists keep their names and together list the suite.
 
+---
+
+- **`4.2.0-F17` — `[mirror] age` in `bootstrap.toml` is gone; `latest` is the only name.** **Breaking:** a file that still
+  says `age` gets the default of 12 mirrors.
+  - **Before:** `age` (`bootstrap.mirror.age`), renamed to `latest` in 4.1.0, still worked, with a warning.
+  - **Now:** it is ignored, and the install says so. `sysforge config clean` renames it and keeps your value.
+    `config check` and `doctor system --config` report it too.
+
 ## Fixed
 
 - **`4.2.0-B29` — the pipeline preview names the toolchain compiler only.**
