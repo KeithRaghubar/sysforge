@@ -8,7 +8,7 @@ After every `pacman` transaction it checks your AUR packages, and any package it
 
 The automatic check finds missing libraries only, and finds them after the update: it doesn't stop one from breaking something. It lets you repair it before you reboot into it.
 
-<sub><!--version-->v4.2.0<!--/version--></sub>
+<sub><!--version-->v4.3.0<!--/version--></sub>
 
 ---
 
