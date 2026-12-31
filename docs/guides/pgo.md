@@ -190,7 +190,8 @@ sysforge run toolchain                      # installs the repos' LLVM over the 
 - Delete the profile first: a custom `pgo_store` path is one of the settings that
   `config clean` drops.
 - `config clean` removes `pgo`, `[bolt]` and the other settings of the old build from
-  `toolchain.toml`. In `profiles.toml` it changes a profile's
+  `toolchain.toml`, and joins `[packages] pgo` and `non_pgo` into one list, `suite`; `run
+  toolchain` stops until that is done. In `profiles.toml` it changes a profile's
   `build_mode = "pgo_llvm_toolchain"` to `source_built`; until then, a build that uses such
   a profile stops and says so.
 - `run toolchain` needs `enabled = true` and `compiler = "llvm"`. If you no longer want that

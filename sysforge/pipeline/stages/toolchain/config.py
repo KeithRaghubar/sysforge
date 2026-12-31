@@ -70,21 +70,10 @@ def resolve_packages_repo_mode(config: dict) -> str:
 
 
 def package_lists(tcfg: dict) -> tuple[list[str], list[str]]:
-    """``(suite, lib32)``: the packages the stage installs or builds.
-
-    ``[packages]`` still splits the 64-bit suite over two keys, ``pgo`` and
-    ``non_pgo``, named for a build that is gone (4.0.1-F8). They are one list
-    now; a name in both counts once.
-    """
+    """``(suite, lib32)``: the packages the stage installs or builds."""
     pkgs = tcfg.get("packages", {}) or {}
-    if "pgo" in pkgs or "non_pgo" in pkgs:
-        default_pgo = [n for n in constants.DEFAULT_LLVM_SUITE
-                       if n not in constants.SEPARATE_PKGBASES]
-        suite = [*pkgs.get("pgo", default_pgo),
-                 *pkgs.get("non_pgo", constants.SEPARATE_PKGBASES)]
-    else:
-        suite = constants.DEFAULT_LLVM_SUITE
-    return list(dict.fromkeys(suite)), list(pkgs.get("lib32", constants.DEFAULT_LLVM_LIB32))
+    return (list(dict.fromkeys(pkgs.get("suite", constants.DEFAULT_LLVM_SUITE))),
+            list(pkgs.get("lib32", constants.DEFAULT_LLVM_LIB32)))
 
 
 SONAME_MODES = ("prompt", "auto", "off")
@@ -183,6 +172,8 @@ class ToolchainConfig:
 
     # Keys the file still sets that no longer do anything (4.0.1-F8).
     retired_keys: tuple[str, ...] = ()
+    # The old package lists, when no `suite` replaces them (4.3.0-F1).
+    unmerged_keys: tuple[str, ...] = ()
 
     @property
     def packages(self) -> tuple[str, ...]:
@@ -208,6 +199,7 @@ class ToolchainConfig:
             return None
         suite, lib32 = package_lists(data)
         corpus, after_build = _bench_table(data.get("bench"))
+        unmerged = config_schema.unmerged_keys_in("toolchain.toml", data)
         return cls(
             enabled=bool(data.get("enabled", False)),
             compiler=str(data.get("compiler", "gcc")),
@@ -220,7 +212,9 @@ class ToolchainConfig:
             lib32_pkgs=tuple(lib32),
             bench_corpus=corpus,
             bench_after_build=after_build,
-            retired_keys=config_schema.retired_keys_in("toolchain.toml", data),
+            retired_keys=tuple(k for k in config_schema.retired_keys_in("toolchain.toml", data)
+                               if k not in unmerged),
+            unmerged_keys=unmerged,
         )
 
 
@@ -236,6 +230,18 @@ def warn_retired_keys(tcfg: ToolchainConfig) -> None:
         _log.ui(f"toolchain.toml still sets {', '.join(tcfg.retired_keys)}, which do "
                 "nothing since 5.0.0: the PGO and BOLT toolchain build was removed. "
                 "Drop them with: sysforge config clean")
+
+
+def require_merged_lists(tcfg: ToolchainConfig) -> None:
+    """Refuse a file that still sets the old package lists.
+
+    Ignoring them would install the whole default suite for someone who had
+    shortened it.
+    """
+    if tcfg.unmerged_keys:
+        raise RuntimeError(
+            f"toolchain.toml sets {' and '.join(tcfg.unmerged_keys)}: 5.0.0 made the package "
+            "lists one, `suite`. Join them with: sysforge config clean")
 
 
 def load() -> "ToolchainConfig | None":

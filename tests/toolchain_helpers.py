@@ -125,7 +125,7 @@ def _source_build_setup(tmp_path, pkgs=("llvm", "clang")):
     import json as _json
     toml_path.write_text(
         'enabled = true\ncompiler = "llvm"\n'
-        f"[packages]\npgo = {_json.dumps(list(pkgs))}\nnon_pgo = []\nlib32 = []\n"
+        f"[packages]\nsuite = {_json.dumps(list(pkgs))}\nlib32 = []\n"
     )
     pkgbuild_dir = tmp_path / "builds"
     for name in pkgs:

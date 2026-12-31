@@ -2885,12 +2885,12 @@ def test_toolchain_owned_spirv_skipped_via_configured_list(update_scenario, caps
     assert not is_llvm_pkgbase(pkgbase)  # the gap the broadening closes
 
     update_scenario.add_pkg(pkgbase, f"pkgname={pkgbase}\npkgver=19.1.5\npkgrel=1\n")
-    # toolchain.toml owns LLVM (enabled + llvm) and lists spirv in non_pgo.
+    # toolchain.toml owns LLVM (enabled + llvm) and lists spirv in suite.
     toolchain_path = update_scenario.src_root.parent / "toolchain.toml"
     toolchain_path.write_text(
         'enabled = true\ncompiler = "llvm"\n'
-        '[packages]\npgo = ["llvm"]\n'
-        'non_pgo = ["clang", "spirv-llvm-translator"]\nlib32 = []\n'
+        '[packages]\n'
+        'suite = ["llvm", "clang", "spirv-llvm-translator"]\nlib32 = []\n'
     )
     with (
         patch("sysforge.primitives.stage_ownership.KERNEL_PATH",

@@ -23,15 +23,15 @@ T = "sysforge.pipeline.stages.toolchain."
 
 @pytest.fixture
 def stage(tmp_path, monkeypatch):
-    """``run(toml, **options)`` → the call handed to pacman, or None."""
+    """``run(toml, packages=…, **options)`` → the call handed to pacman, or None."""
     monkeypatch.setattr(sudo_session, "authenticate", lambda: True)
     monkeypatch.setattr(pacman, "get_all_installed_packages",
                         lambda: {"llvm": "23.1.7-3", "clang": "23.1.7-3", "clang-libs": "23.1.7-3"})
 
-    def run(toml="", *, fails=False, **options):
+    def run(toml="", *, packages='suite = ["llvm"]', fails=False, **options):
         path = tmp_path / "toolchain.toml"
         path.write_text('enabled = true\ncompiler = "llvm"\n' + toml
-                        + '\n[packages]\npgo = ["llvm"]\nnon_pgo = []\nlib32 = []\n')
+                        + f"\n[packages]\n{packages}\nlib32 = []\n")
         state = PipelineState(tmp_path / "state")
         with patch(T + "config.TOOLCHAIN_PATH", path), \
              patch("sysforge.primitives.pacman.install_repo_pkgs",
@@ -126,3 +126,16 @@ def test_a_retired_setting_is_named_without_v(stage, quiet_at_default, toml, sai
     out, _ = quiet_at_default(lambda: stage(toml))
     assert ("toolchain.toml still sets pgo" in out) is said
     assert ("sysforge config clean" in out) is said
+
+
+def test_the_old_package_lists_stop_the_run_before_anything_changes(stage):
+    """4.3.0-F1: ignoring a shortened list would install the whole suite."""
+    _record(stage.state_dir, "llvm")
+    with pytest.raises(RuntimeError, match=r"\[packages\] pgo.*sysforge config clean"):
+        stage(packages='pgo = ["llvm"]', dry_run=False)
+    assert "llvm" in BuildState(stage.state_dir).all_packages()
+
+
+def test_a_run_that_never_reads_the_lists_is_not_stopped(stage):
+    assert stage("skip_build = true", packages='pgo = ["llvm"]', dry_run=False) is None
+    assert stage.variant == "stock_llvm"

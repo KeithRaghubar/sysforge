@@ -113,7 +113,7 @@ def test_toolchain_owns_split_member_via_pkgbase(tmp_path):
 def test_toolchain_owns_configured_non_prefix_package(tmp_path):
     """spirv-llvm-translator isn't an is_llvm_pkgbase prefix match, but is owned
     when listed in [packages]."""
-    toml = _TC_LLVM + '[packages]\nnon_pgo = ["spirv-llvm-translator"]\n'
+    toml = _TC_LLVM + '[packages]\nsuite = ["spirv-llvm-translator"]\n'
     with _configs(tmp_path, toolchain=toml):
         snap = load_stage_ownership()
     assert snap.owner_of("spirv-llvm-translator") == "toolchain"

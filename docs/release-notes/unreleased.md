@@ -109,8 +109,7 @@ https://keepachangelog.com/en/1.1.0/
     Removed `run toolchain` flags: `--rebuild-profdata`, `--reuse-built`, `--no-reuse-built`, `--bolt`, `--no-bolt`,
     `--bolt-only`, `--install-only`, `--docs` and `--no-docs`. `run toolchain --yes` now answers the question before a source
     build. A build that was not installed is no longer picked up later: run the stage again. The `SYSFORGE_PGO_STORE` variable is
-    gone, and `state profiles` has no GAIN column; `sysforge bench toolchain` still prints its result. The
-    `[packages] pgo` and `non_pgo` lists keep their names and together list the suite.
+    gone, and `state profiles` has no GAIN column; `sysforge bench toolchain` still prints its result.
 
 ---
 
@@ -119,6 +118,16 @@ https://keepachangelog.com/en/1.1.0/
   - **Before:** `age` (`bootstrap.mirror.age`), renamed to `latest` in 4.1.0, still worked, with a warning.
   - **Now:** it is ignored, and the install says so. `sysforge config clean` renames it and keeps your value.
     `config check` and `doctor system --config` report it too.
+
+---
+
+- **`4.3.0-F1` — the packages `run toolchain` installs are one list, `[packages] suite`.** **Breaking:** if your
+  `toolchain.toml` sets `pgo` or `non_pgo` under `[packages]`, run `sysforge config clean`.
+  - **Before:** the list was split over `[packages] pgo` and `[packages] non_pgo` (`toolchain.packages.pgo`,
+    `toolchain.packages.non_pgo`), named for the removed PGO build.
+  - **Now:** `suite` (`toolchain.packages.suite`) names them all. `config clean` joins the two old lists into it, and the
+    result is the same packages. Until then `run toolchain` stops and names that command, rather than installing the full
+    default suite.
 
 ## Fixed
 

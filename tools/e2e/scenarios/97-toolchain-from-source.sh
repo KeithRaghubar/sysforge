@@ -106,19 +106,29 @@ logged "Left by the PGO toolchain build"
 sysforge state profiles --delete instr-pgo --yes </dev/null
 [[ ! -e $store/clang.profdata ]] || fail "the old profile is still there"
 
-step "the old settings install the stock LLVM and say why"
+step "the old package lists stop the run, naming the fix"
+if sysforge run toolchain --no-update </dev/null >"$log" 2>&1; then
+    fail "the run went ahead with the old package lists"
+fi
+logged "sysforge config clean"
+assert_no_sentinel
+
+step "with one list, the other old settings install the stock LLVM and say why"
+sudo cp "$tc" "$tc.old"
+sudo sed -i 's/^pgo = \[/suite = [/; /^non_pgo/d' "$tc"
 toolchain
 logged "which do nothing since 5.0.0"
 logged "replacing sysforge's builds of: clang clang-libs llvm"
 not_logged "Making package"
 assert_stock
 
-step "config clean drops the old settings and names the plain build mode"
+step "config clean merges the lists, drops the old settings and names the plain build mode"
+sudo mv "$tc.old" "$tc"
 sysforge config clean --yes </dev/null
-for key in 'pgo = true' reuse_unchanged reuse_dep_match pgo_staging training_corpus '\[bolt\]'; do
+for key in pgo non_pgo reuse_unchanged reuse_dep_match pgo_staging training_corpus '\[bolt\]'; do
     ! grep -q "^$key" "$tc" || fail "config clean left $key"
 done
-grep -q '^pgo = \["llvm"' "$tc" || fail "config clean dropped the package list"
+grep -qx 'suite = \["llvm", "clang", "clang-libs"\]' "$tc" || fail "config clean lost the package list"
 grep -A1 '^\[profiles.e2e_old_llvm\]' "$profiles" | grep -q 'build_mode = "source_built"' \
     || fail "config clean did not rewrite the old build mode"
 

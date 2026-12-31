@@ -220,7 +220,7 @@ Mechanism lives in the cited §DESIGN section.
   `version.vercmp_local`); only on a `ui()`/`print()` line, never in text that can reach `error()`.
 - **LLVM source-state**: `llvm_state.collect_llvm_state` — don't call `git_is_dirty`+URL-parse.
 - **Live-config schema and repair**: `primitives/config_schema.py` (`KNOWN_SECTIONS`/`KNOWN_TOP_KEYS`,
-  `OPEN_SECTIONS`, `RETIRED_KEYS`/`RETIRED_VALUES`/`RETIRED_SECTIONS`, `shipped_text`, `inspect`, `clean_text`,
+  `OPEN_SECTIONS`, `RETIRED_KEYS`/`MERGED_KEYS`/`RETIRED_VALUES`/`RETIRED_SECTIONS`, `shipped_text`, `inspect`, `clean_text`,
   `reset_keys_text`); `tools/check_shipped.py` imports its schema. A retired config key, section or value
   gets a row there in the same change; a new key is valid once the shipped default documents it.
 - **Editor/merge-tool launch**: `primitives/editor.py` (`resolve_editor`, `resolve_merge_tool`,

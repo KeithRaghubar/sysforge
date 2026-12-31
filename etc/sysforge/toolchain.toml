@@ -133,19 +133,16 @@ drift_detect = "fingerprint"
 #
 # The [packages] section only applies to compiler = "llvm" (the GCC path is
 # register-only — no build, no package list).
-# pgo and non_pgo are two halves of one list, shown at their defaults: the
-# names date from a PGO build that is gone, and neither changes how a package
-# is built.
 #
 [packages]
-#pgo     = ["llvm", "llvm-libs", "clang", "lld", "polly", "compiler-rt", "openmp"]
-#non_pgo = ["spirv-llvm-translator"]
+# suite — the 64-bit packages, shown at its default.
+#suite = ["llvm", "llvm-libs", "clang", "lld", "polly", "compiler-rt", "openmp", "spirv-llvm-translator"]
 
 # lib32 — default: [] (none). The value shown is the full lib32 suite, for
 #   opting in. Leave it unset normally: `sysforge update` and pacman already
 #   keep the lib32 LLVM packages current, and they gain nothing from being
 #   built here.
-#lib32   = ["lib32-llvm", "lib32-llvm-libs", "lib32-clang", "lib32-spirv-llvm-translator"]
+#lib32 = ["lib32-llvm", "lib32-llvm-libs", "lib32-clang", "lib32-spirv-llvm-translator"]
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------

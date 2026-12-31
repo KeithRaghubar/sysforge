@@ -37,7 +37,7 @@ from sysforge.primitives.pkgbuild_patcher import is_llvm_pkgbase
 # Toolchain [packages] sub-lists whose entries are explicitly stage-owned. Kept
 # in step with toolchain.toml's schema — a new build list must be added here to
 # be honored as owned.
-_TOOLCHAIN_PACKAGE_KEYS = ("pgo", "non_pgo", "lib32")
+_TOOLCHAIN_PACKAGE_KEYS = ("suite", "lib32")
 
 
 def _load_toml(path: Path) -> dict | None:

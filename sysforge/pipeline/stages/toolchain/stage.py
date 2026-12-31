@@ -164,6 +164,9 @@ class ToolchainStage(Stage):
             identity.propagate_default_toolchain(compiler, options)
             return
 
+        # Nothing above reads the package lists; everything below does.
+        config.require_merged_lists(tcfg)
+
         # Repo-install path: when packages.toml [build] repo_mode is "pacman",
         # honor the user's package-sourcing preference and pull the stock LLVM
         # suite from the repos instead of compiling it.

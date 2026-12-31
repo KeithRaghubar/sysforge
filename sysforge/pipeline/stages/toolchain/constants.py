@@ -13,8 +13,6 @@ import-cycle hub.
 # The packages the repos build from the one llvm PKGBUILD, then the separate ones.
 DEFAULT_LLVM_SUITE = ["llvm", "llvm-libs", "clang", "lld", "polly", "compiler-rt", "openmp",
                       "spirv-llvm-translator"]
-# The suite's members with a PKGBUILD of their own.
-SEPARATE_PKGBASES = ["spirv-llvm-translator"]
 # lib32 is intentionally NOT part of the suite by default. lib32 ships no
 # headers of its own and compiles against the all-target 64-bit /usr/include/llvm
 # headers, so reducing its LLVM_TARGETS_TO_BUILD (which the toolchain target filter

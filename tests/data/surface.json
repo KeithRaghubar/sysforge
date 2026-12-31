@@ -894,8 +894,7 @@
     ],
     "packages": [
      "lib32",
-     "non_pgo",
-     "pgo"
+     "suite"
     ]
    }
   }

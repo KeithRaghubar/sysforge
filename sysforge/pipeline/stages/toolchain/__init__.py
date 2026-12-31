@@ -25,9 +25,9 @@ toolchain.toml structure:
   skip_build  = false    # LLVM only: register clang paths, change nothing
 
   [packages]
-  pgo     = ["llvm", "llvm-libs", "clang", "lld", "polly", "compiler-rt", "openmp"]
-  non_pgo = ["spirv-llvm-translator"]
-  lib32   = ["lib32-llvm", "lib32-llvm-libs", "lib32-clang", ...]
+  suite = ["llvm", "llvm-libs", "clang", "lld", "polly", "compiler-rt", "openmp",
+           "spirv-llvm-translator"]
+  lib32 = ["lib32-llvm", "lib32-llvm-libs", "lib32-clang", ...]
 
 Compiler propagation:
   On completion writes cc/cxx/ld to pipeline_state.toml [stages.toolchain.result]

@@ -32,6 +32,7 @@ Public API:
     CONFIG_FILES, INSTALL_FILE, KNOWN_SECTIONS, KNOWN_TOP_KEYS, OPEN_SECTIONS
     RETIRED_KEYS, RETIRED_SECTIONS, RETIRED_VALUES
     retired_keys_in(name, data) -> tuple[str, ...]
+    unmerged_keys_in(name, data) -> tuple[str, ...]
     Issue
     shipped_text(name) -> str | None
     live_texts(config_dir) -> Iterator[tuple[str, Path, str]]
@@ -43,6 +44,7 @@ Public API:
 from __future__ import annotations
 
 import fnmatch
+import json
 import re
 import tomllib
 from collections.abc import Iterator
@@ -137,6 +139,25 @@ class RetiredValue:
     retired_in: str
 
 
+@dataclass(frozen=True)
+class MergedKeys:
+    """Retired keys whose lists are one key now. ``old`` gives each its default,
+    which stands for one the file doesn't set, so joining them keeps the result."""
+    file: str
+    section: str
+    old: tuple[tuple[str, tuple[str, ...]], ...]
+    replacement: str
+    retired_in: str
+
+
+MERGED_KEYS: tuple[MergedKeys, ...] = (
+    # Named for whether the removed PGO build trained them.
+    MergedKeys("toolchain.toml", "packages", (
+        ("pgo", ("llvm", "llvm-libs", "clang", "lld", "polly", "compiler-rt", "openmp")),
+        ("non_pgo", ("spirv-llvm-translator",)),
+    ), "suite", "4.3.0-F1"),
+)
+
 RETIRED_KEYS: tuple[RetiredKey, ...] = (
     RetiredKey("sysforge.toml", "git", "pull_timeout", "fetch_timeout", "2.6.1-F5"),
     RetiredKey("packages.toml", "package", "pkgbuild_patch",
@@ -150,6 +171,8 @@ RETIRED_KEYS: tuple[RetiredKey, ...] = (
                   "reuse_unchanged", "reuse_dep_match", "build_docs")),
     RetiredKey("toolchain.toml", "packages", "training_corpus", None, "4.0.1-F8"),
     RetiredKey(INSTALL_FILE, "mirror", "age", "latest", "4.2.0-F17"),
+    *(RetiredKey(m.file, m.section, key, m.replacement, m.retired_in)
+      for m in MERGED_KEYS for key, _ in m.old),
 )
 
 # Whole tables that are gone: (file, table) -> the change that retired it.
@@ -358,6 +381,29 @@ def retired_keys_in(name: str, data: dict) -> tuple[str, ...]:
     return tuple(found)
 
 
+def unmerged_keys_in(name: str, data: dict) -> tuple[str, ...]:
+    """The :data:`MERGED_KEYS` parsed config ``data`` still sets in place of the
+    key that replaced them (``[packages] pgo``)."""
+    found = []
+    for m in MERGED_KEYS:
+        table = data.get(m.section) if m.file == name else None
+        if isinstance(table, dict) and m.replacement not in table:
+            found += [_where(m.section, key) for key, _ in m.old if key in table]
+    return tuple(found)
+
+
+def _merged_line(m: MergedKeys, table: dict[str, _Entry]) -> str:
+    """The line that replaces every key of ``m`` that ``table`` sets."""
+    names: list[str] = []
+    for key, default in m.old:
+        value = _value(table[key].raw_value) if key in table else list(default)
+        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            raise ConfigEditError(f"{_where(m.section, key)} in {m.file} is not a list of "
+                                  "names; fix it by hand first")
+        names += value
+    return f"{m.replacement} = {json.dumps(list(dict.fromkeys(names)))}"
+
+
 def _retired_value(name: str, table: str, key: str, value) -> RetiredValue | None:
     return next((r for r in RETIRED_VALUES if r.file == name and r.key == key
                  and value == r.old and fnmatch.fnmatchcase(table, r.section)), None)
@@ -486,6 +532,15 @@ def clean_text(name: str, text: str, *, unknown: bool) -> tuple[str, list[tuple[
         if issue.kind == "retired_key" and e:
             rk = _retired_key(name, e.table, e.key)
             assert rk is not None  # noqa: S101 — inspect_text found it
+            merge = next((m for m in MERGED_KEYS if (m.file, m.section) == (name, e.table)
+                          and e.key in dict(m.old)), None)
+            if merge and (e.table_id, merge.replacement) not in present:
+                table = {x.key: x for x in entries if x.table_id == e.table_id}
+                first = min(table[k].start for k, _ in merge.old if k in table)
+                edits.append((e.start, e.end,
+                              [_merged_line(merge, table)] if e.start == first else []))
+                fixed.append((issue, f"merged into {merge.replacement}"))
+                continue
             if rk.replacement and (e.table_id, rk.replacement) not in present:
                 first = re.sub(rf"^(\s*){re.escape(e.key)}(\s*=)", rf"\g<1>{rk.replacement}\2",
                                lines[e.start], count=1)

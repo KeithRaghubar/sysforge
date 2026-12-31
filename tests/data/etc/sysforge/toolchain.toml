@@ -50,9 +50,8 @@ drift_detect = "fingerprint"
 # Package lists — override built-in defaults if needed
 #
 # [packages]
-# pgo     = ["llvm", "llvm-libs", "clang", "lld", "polly", "compiler-rt", "openmp"]
-# non_pgo = ["spirv-llvm-translator"]
-# lib32   = ["lib32-llvm", "lib32-llvm-libs", "lib32-clang", "lib32-spirv-llvm-translator"]
+# suite = ["llvm", "llvm-libs", "clang", "lld", "polly", "compiler-rt", "openmp", "spirv-llvm-translator"]
+# lib32 = ["lib32-llvm", "lib32-llvm-libs", "lib32-clang", "lib32-spirv-llvm-translator"]
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------

@@ -192,7 +192,7 @@ def test_toolchain_stage_custom_packages(tmp_path):
     toml_path = tmp_path / "toolchain.toml"
     toml_path.write_text(
         'enabled = true\ncompiler = "llvm"\n'
-        '[packages]\npgo = ["llvm", "clang"]\nnon_pgo = []\nlib32 = []\n'
+        '[packages]\nsuite = ["llvm", "clang"]\nlib32 = []\n'
     )
 
     pkgbuild_dir = tmp_path / "builds"

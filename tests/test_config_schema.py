@@ -261,15 +261,42 @@ def test_the_removed_builds_settings_are_retired_not_unknown():
     kinds = set(_kinds("toolchain.toml", _OLD_TOOLCHAIN))
     assert kinds == {("retired_key", "pgo"), ("retired_key", "reuse_unchanged"),
                      ("retired_section", "[bolt]"),
+                     ("retired_key", "[packages] pgo"),
                      ("retired_key", "[packages] training_corpus")}
     assert cs.retired_keys_in("toolchain.toml", tomllib.loads(_OLD_TOOLCHAIN)) == (
-        "pgo", "reuse_unchanged", "[bolt]", "[packages] training_corpus")
+        "pgo", "reuse_unchanged", "[bolt]", "[packages] pgo", "[packages] training_corpus")
 
 
 def test_clean_drops_the_removed_builds_settings_and_nothing_else():
     new, fixed = cs.clean_text("toolchain.toml", _OLD_TOOLCHAIN, unknown=False)
-    assert tomllib.loads(new) == {"enabled": True, "packages": {"pgo": ["llvm"]}}
-    assert len(fixed) == 4 and _kinds("toolchain.toml", new) == []
+    assert tomllib.loads(new) == {"enabled": True, "packages": {
+        "suite": ["llvm", "spirv-llvm-translator"]}}
+    assert len(fixed) == 5 and _kinds("toolchain.toml", new) == []
+
+
+_OLD_64 = ["llvm", "llvm-libs", "clang", "lld", "polly", "compiler-rt", "openmp"]
+
+
+@pytest.mark.parametrize("old, suite", [
+    ('pgo = ["llvm"]\nnon_pgo = []', ["llvm"]),
+    ('non_pgo = ["clang", "spirv-llvm-translator"]\npgo = [\n  "llvm",  # mine\n  "clang",\n]',
+     ["llvm", "clang", "spirv-llvm-translator"]),
+    ('pgo = ["llvm"]', ["llvm", "spirv-llvm-translator"]),
+    ('non_pgo = []', _OLD_64),
+    ('suite = ["lld"]\npgo = ["llvm"]', ["lld"]),
+])
+def test_clean_merges_the_old_package_lists_into_suite(old, suite):
+    """4.3.0-F1: one the file leaves out had a default, which the result keeps."""
+    text = f"[packages]\n# above\n{old}\n# below\nlib32 = []\n"
+    new, _ = cs.clean_text("toolchain.toml", text, unknown=False)
+    assert tomllib.loads(new) == {"packages": {"suite": suite, "lib32": []}}
+    assert "# above\n" in new and "# below\n" in new
+    assert cs.clean_text("toolchain.toml", new, unknown=False) == (new, [])
+
+
+def test_clean_refuses_an_old_package_list_that_is_no_list():
+    with pytest.raises(cs.ConfigEditError, match="not a list of names"):
+        cs.clean_text("toolchain.toml", '[packages]\npgo = "llvm"\n', unknown=False)
 
 
 def test_clean_turns_the_removed_build_mode_into_source_built():

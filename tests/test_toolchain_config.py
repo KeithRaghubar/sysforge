@@ -7,6 +7,7 @@ toolchain/config.py + constants.py — toolchain.toml parsing and defaults.
 """
 import dataclasses
 from pathlib import Path
+from sysforge.pipeline.stages.toolchain import config as toolchain_config
 from sysforge.pipeline.stages.toolchain.config import ToolchainConfig
 from sysforge.pipeline.stages.toolchain.config import load_toolchain_config
 from sysforge.pipeline.stages.toolchain.config import package_lists
@@ -82,19 +83,29 @@ def test_package_lists_llvm_defaults():
     assert suite == DEFAULT_LLVM_SUITE and "spirv-llvm-translator" in suite
     assert lib32 == DEFAULT_LLVM_LIB32
 
-def test_package_lists_joins_the_two_suite_keys():
-    """``pgo`` and ``non_pgo`` are one list; a name in both counts once."""
+def test_package_lists_reads_suite_and_lib32():
+    """A name listed twice counts once."""
     suite, lib32 = package_lists({"packages": {
-        "pgo": ["llvm", "clang"], "non_pgo": ["clang", "compiler-rt"], "lib32": ["lib32-llvm"]}})
-    assert suite == ["llvm", "clang", "compiler-rt"] and lib32 == ["lib32-llvm"]
+        "suite": ["llvm", "clang", "clang"], "lib32": ["lib32-llvm"]}})
+    assert suite == ["llvm", "clang"] and lib32 == ["lib32-llvm"]
 
-@pytest.mark.parametrize("packages", [
-    {"non_pgo": ["spirv-llvm-translator"]},
-    {"pgo": [n for n in DEFAULT_LLVM_SUITE if n != "spirv-llvm-translator"]},
+
+@pytest.mark.parametrize("packages, unmerged, ignored", [
+    ({"pgo": ["llvm"]}, ("[packages] pgo",), ()),
+    ({"pgo": ["llvm"], "non_pgo": []}, ("[packages] pgo", "[packages] non_pgo"), ()),
+    ({"pgo": ["llvm"], "suite": ["llvm"]}, (), ("[packages] pgo",)),
+    ({"suite": ["llvm"]}, (), ()),
 ])
-def test_package_lists_an_unset_suite_key_keeps_its_default(packages):
-    suite, _ = package_lists({"packages": packages})
-    assert sorted(suite) == sorted(DEFAULT_LLVM_SUITE)
+def test_the_old_package_lists_stop_a_run_unless_suite_is_set(packages, unmerged, ignored):
+    """4.3.0-F1: a shortened list must not turn into the whole default suite."""
+    cfg = ToolchainConfig.from_toml({"compiler": "llvm", "packages": packages})
+    assert (cfg.unmerged_keys, cfg.retired_keys) == (unmerged, ignored)
+    if unmerged:
+        with pytest.raises(RuntimeError, match="`suite`.*sysforge config clean"):
+            toolchain_config.require_merged_lists(cfg)
+    else:
+        toolchain_config.require_merged_lists(cfg)
+
 
 # ---------------------------------------------------------------------------
 # ToolchainConfig — one home for every default (3.2.0-F6)
