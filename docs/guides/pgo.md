@@ -54,6 +54,8 @@ the PGO commands refuse with a hint before doing any work.
 
 ## Package PGO (mesa and others)
 
+![sysforge build mesa --pgo=record installs an instrumented build. You use it the way you normally do, and check that .profraw files appear in the store; if none do, check your group and, for Proton games, the launch option. Then --pgo=use builds mesa-sysforge from what was collected, and later updates keep using the profile until it is stale.](../assets/pgo.svg)
+
 ### Step 0: check that the package is actually on your hot path
 
 For mesa this matters a lot. Games only benefit if they render through a **Mesa driver**:
@@ -315,6 +317,8 @@ suffix. With the shipped `pkgname = "linux-sysforge"`:
 | AutoFDO + Propeller (round 2 `use`) | `linux-sysforge-propeller` |
 
 For example, `pkgname = "linux-mine"` gives `linux-mine-sysforge-fdo`.
+
+![Record installs a profiling kernel, and you reboot into it. Capture prints the commands that sample it with perf while you work and convert the samples to a profile. Use installs a kernel optimized with that profile, and you reboot into that. For Propeller, repeat every step with --propeller. Your plain kernel stays installed throughout.](../assets/pgo-kernel.svg)
 
 ### Prerequisites
 

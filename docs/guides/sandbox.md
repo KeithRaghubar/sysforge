@@ -4,6 +4,8 @@ A PKGBUILD's `prepare()`/`build()`/`package()` are arbitrary code, and by defaul
 you, with read access to `~/.ssh`, your GPG material and your browser profiles. Turn on the
 build sandbox to run them inside a clean container instead.
 
+![Each build gets a fresh copy of the chroot. The dependencies the PKGBUILD declares are installed in it: your own builds at the versions you run, and the rest from the repos. If one can be found nowhere, sysforge stops before the container starts. The PKGBUILD's code then runs in the container, which sees the PKGBUILD's directory but not your home directory. The finished package is left in PKGDEST on your system.](../assets/sandbox.svg)
+
 ---
 
 ## Turning it on

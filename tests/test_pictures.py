@@ -27,6 +27,9 @@ PAGES = [ROOT / "README.md", *sorted((ROOT / "docs").glob("guides/*.md")),
 NO_RECORDING = {
     "kernel": "installs a kernel, which a container can't boot; the build takes an hour",
     "fresh-install": "partitions a disk from the Arch ISO and reboots",
+    "pgo": "its middle step is days of normal use",
+    "pgo-kernel": "boots kernels, which a container can't; its middle step is normal use",
+    "sandbox": "the build container can't be started inside the recording's container",
     "loop": "the overview: quickstart and repair record what it shows",
 }
 

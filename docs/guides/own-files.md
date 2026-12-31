@@ -9,6 +9,12 @@ can't tell you when one changes, and nothing puts one back when it's gone.
 two no longer match. Use it if you want to notice an edit you forgot, undo one that went wrong, or
 restore a file that was deleted. It is optional, and nothing else in SysForge depends on it.
 
+![To have a file watched, adopt it, which keeps a managed copy. If the live file changed and you didn't want that, deploy NAME --force writes the copy back; if you did, deploy NAME --adopt-live updates the copy. If the file was deleted, or you reinstalled and kept your home directory, deploy NAME puts it back.](../assets/own-files.svg)
+
+Here, something adds `--delete` to a backup script, and the managed copy undoes it:
+
+![sysforge artifact adopt keeps a copy of backup.sh, a sed command then adds --delete to its rsync line, sysforge artifact diff shows the changed line, and sysforge artifact deploy backup.sh --force writes the managed copy back](../assets/own-files.gif)
+
 For the internals see [DESIGN.md](../../DESIGN.md) (§Primitives Layer, `artifacts.py`). This guide
 only describes how to use it.
 

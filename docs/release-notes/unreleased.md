@@ -78,6 +78,13 @@ https://keepachangelog.com/en/1.1.0/
   - **Before:** `update.py` and eight `update_*.py` files sat among the other commands.
   - **Now:** they are modules of one package. No behaviour changes.
 
+---
+
+- **`4.3.0-DOC1` — the guides for your own files, PGO and the build sandbox have pictures.**
+  - **Before:** they were text only.
+  - **Now:** each has a diagram (PGO has one for packages and one for the kernel), and the guide for your own files also
+    has a recording of a change being found and undone.
+
 ## Removed
 
 - **`4.0.1-F8` — the PGO and BOLT toolchain build is gone: `run toolchain` installs the repos' LLVM, or builds
