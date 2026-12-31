@@ -286,6 +286,14 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
+- **`4.2.0-DEV9` — `make demo-compare` plays new recordings beside the committed ones.**
+  - **Before:** after `make demo-gif`, comparing a recording with the committed one meant extracting the old
+    file and opening both by hand.
+  - **Now:** it opens a page with the old and new version of every changed recording, which play, pause and
+    step together. `REF=` compares with another commit, and the release checklist uses it in stage 2.
+
+---
+
 - **`4.2.0-DOC1` — the README and drift guide show `doctor` finding a dropped symbol.**
   - **Before:** no recording or diagram covered a library that loses a symbol while its version and soname stay
     the same, and the drift guide said the symbol check covers programs.
