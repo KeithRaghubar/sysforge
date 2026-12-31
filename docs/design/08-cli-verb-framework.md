@@ -229,7 +229,7 @@ live-system write, so it needs no sentinel. Interactively offers discovered cand
 (`scan()`) with the existing managed/sysforge-owned exclusions and a third — declined candidates
 recorded in a persistent ignore-list (`<state_dir>/artifacts-ignored.toml`, `path → content-hash`).
 The ignore-list is a sibling of the registry, deliberately kept in its own file: the registry is
-documented as regenerable (rebuildable from managed content), so folding declines into it would let
+rebuildable from the managed copies and the record beside them, so folding declines into it would let
 a registry rebuild silently forget every "no". It is keyed by both path and the content-hash seen at
 decline time, and self-prunes entries whose file no longer exists on `load()` (only when the file's directory is there with something in it: a file on an unmounted filesystem keeps its decline, `artifacts._parent_present`, `3.5.0-B92`), so a candidate
 re-surfaces once its content changes or the ignore entry goes stale. For each remaining candidate the

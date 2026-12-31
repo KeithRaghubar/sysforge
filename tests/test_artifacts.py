@@ -1151,12 +1151,31 @@ def test_a_read_only_script_of_your_own_is_written_without_sudo(tmp_path, monkey
     assert calls == []
 
 
-def test_adopt_says_which_file_holds_the_name(tmp_path):
+def test_two_files_can_share_a_file_name(tmp_path):
+    """4.2.0-F14: the second is named with its directory; the first keeps the
+    name it already had."""
     reg, src = _adopted(tmp_path)
-    other = tmp_path / "s.sh"
+    other = tmp_path / "other" / "s.sh"
+    other.parent.mkdir()
     other.write_bytes(b"other")
-    with pytest.raises(artifacts.ArtifactError, match=f"already taken by {src}"):
+    assert artifacts.adopt(reg, other, cls=artifacts.CLASS_SCRIPT).name == "other/s.sh"
+    assert {n: a.dest for n, a in reg.load().items()} == {"s.sh": src, "other/s.sh": other}
+    assert reg.content_path("s.sh").read_bytes() == b"v1"
+    with pytest.raises(artifacts.ArtifactError, match="already managed, as other/s.sh"):
         artifacts.adopt(reg, other, cls=artifacts.CLASS_SCRIPT)
+
+    artifacts.remove(reg, "other/s.sh", purge=True)
+    assert not reg.content_path("other").exists(), "an empty directory is left behind"
+
+
+def test_a_name_never_needs_anothers_file_to_be_a_directory(tmp_path):
+    reg = _reg(tmp_path)
+    for rel in ("a/other", "a/s", "x/other/s"):
+        f = tmp_path / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(rel)
+        artifacts.adopt(reg, f, cls=artifacts.CLASS_SCRIPT)
+    assert sorted(reg.load()) == ["other", "s", "x/other/s"]
 
 
 def test_adopt_outside_the_scanned_directories_asks_for_the_class(tmp_path):
@@ -1232,3 +1251,176 @@ def test_a_failed_systemd_reload_leaves_the_registry_right(tmp_path, monkeypatch
         with pytest.raises(RuntimeError, match="not booted"):
             act(reg, "a.service")
         assert artifacts.status_of(reg, reg.load()["a.service"]) == want
+
+
+# ---------------------------------------------------------------------------
+# Systemd drop-ins (4.2.0-F14)
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def unit_root(tmp_path, monkeypatch):
+    """A systemd root with two drop-ins of the same file name."""
+    root = tmp_path / "system"
+    for unit in ("bluetooth.service", "sshd.service"):
+        d = root / f"{unit}.d"
+        d.mkdir(parents=True)
+        (d / "override.conf").write_text(f"[Service]\n# {unit}\n")
+    monkeypatch.setattr(artifacts, "roots_from_config",
+                        lambda config=None: ((str(root), artifacts.CLASS_UNIT),))
+    monkeypatch.setattr(artifacts.pacman, "owners_of", lambda ps: {p: None for p in ps})
+    return root
+
+
+@pytest.mark.parametrize("path, expected", [
+    ("/etc/systemd/system/a.service.d/x.conf", True),
+    ("/etc/systemd/system/service.d/x.conf", True),
+    ("/etc/systemd/system/getty@tty1.service.d/x.conf", True),
+    ("/etc/systemd/system/a.service.d/notes.txt", False),
+    ("/etc/systemd/system/a.service.wants/x.conf", False),
+    ("/etc/systemd/system/a.service", False),
+])
+def test_is_drop_in(path, expected):
+    assert artifacts.is_drop_in(path, artifacts.CLASS_UNIT) is expected
+    assert artifacts.is_drop_in(path, artifacts.CLASS_SCRIPT) is False
+
+
+def test_drop_ins_are_found_and_named_with_their_unit(tmp_path, unit_root):
+    (unit_root / "bluetooth.service.d" / "notes.txt").write_text("no")
+    (unit_root / "multi-user.target.wants").mkdir()
+    (unit_root / "multi-user.target.wants" / "x.conf").write_text("no")
+    found = [c.path for c in artifacts.scan()]
+    assert found == [unit_root / "bluetooth.service.d/override.conf",
+                     unit_root / "sshd.service.d/override.conf"]
+    reg = _reg(tmp_path)
+    names = [artifacts.adopt(reg, p).name for p in found]
+    assert names == ["bluetooth.service.d/override.conf", "sshd.service.d/override.conf"]
+    assert artifacts.iter_offerable(reg) == []
+
+
+def test_removing_a_drop_in_reloads_systemd_but_leaves_the_unit_enabled(
+        tmp_path, unit_root, monkeypatch):
+    calls = _capture_priv(monkeypatch)
+    asked = []
+    monkeypatch.setattr(artifacts, "unit_is_enabled", lambda u: asked.append(u) or True)
+    monkeypatch.setattr(artifacts, "unit_was_enabled", lambda u: asked.append(u) or True)
+    reg = _reg(tmp_path)
+    dest = unit_root / "sshd.service.d/override.conf"
+    name = artifacts.adopt(reg, dest).name
+    artifacts.remove(reg, name)
+    assert calls == [["rm", "-f", str(dest)], ["systemctl", "daemon-reload"]]
+    assert asked == [] and reg.load()[name].was_enabled is False
+
+
+# ---------------------------------------------------------------------------
+# The record beside the copies (4.2.0-F13)
+# ---------------------------------------------------------------------------
+
+def _reinstalled(tmp_path):
+    """The registry of a new system over the same home directory."""
+    return artifacts.ArtifactRegistry(state_dir=tmp_path / "state2",
+                                      data_dir=_reg(tmp_path).content_dir.parent)
+
+
+def test_a_reinstall_that_keeps_home_can_put_a_file_back(tmp_path):
+    _, src = _adopted(tmp_path)
+    src.chmod(0o700)
+    reg = _reg(tmp_path)
+    artifacts.unadopt(reg, artifacts.IgnoreList(state_dir=tmp_path / "state"), "s.sh")
+    artifacts.adopt(reg, src, cls=artifacts.CLASS_SCRIPT)   # records mode 0700
+    src.unlink()
+
+    new = _reinstalled(tmp_path)
+    art = new.load()["s.sh"]
+    assert (art.dest, art.cls, art.saved) == (src, artifacts.CLASS_SCRIPT, True)
+    assert artifacts.status_of(new, art) == artifacts.STATUS_SAVED
+    assert artifacts.iter_drifted(new) == []
+    artifacts.deploy(new, "s.sh")
+    assert src.read_bytes() == b"v1" and src.stat().st_mode & 0o777 == 0o700
+    art = new.load()["s.sh"]
+    assert artifacts.status_of(new, art) == artifacts.STATUS_OK and not art.saved
+
+
+def test_a_change_to_one_artifact_does_not_register_the_saved_ones(tmp_path):
+    _, src = _adopted(tmp_path)
+    src.unlink()
+    new = _reinstalled(tmp_path)
+    other = tmp_path / "other.sh"
+    other.write_bytes(b"o")
+    artifacts.adopt(new, other, cls=artifacts.CLASS_SCRIPT)
+    entries = _reinstalled(tmp_path).load()
+    assert artifacts.status_of(new, entries["s.sh"]) == artifacts.STATUS_SAVED
+    assert entries["s.sh"].saved and not entries["other.sh"].saved
+
+
+def test_a_saved_copy_is_never_overwritten_by_a_live_file(tmp_path):
+    _, src = _adopted(tmp_path)
+    src.write_bytes(b"new system's own")
+    new = _reinstalled(tmp_path)
+    assert artifacts.status_of(new, new.load()["s.sh"]) == artifacts.STATUS_CONFLICT
+    with pytest.raises(artifacts.ArtifactError, match="--adopt-live"):
+        artifacts.adopt(new, src, cls=artifacts.CLASS_SCRIPT)
+    with pytest.raises(artifacts.ArtifactError):
+        artifacts.deploy(new, "s.sh")
+    assert new.content_path("s.sh").read_bytes() == b"v1"
+
+
+@pytest.mark.parametrize("action", ["adopt", "deploy"])
+def test_an_identical_live_file_joins_the_saved_copy(tmp_path, action):
+    _, src = _adopted(tmp_path)
+    new = _reinstalled(tmp_path)
+    if action == "adopt":
+        artifacts.adopt(new, src, cls=artifacts.CLASS_SCRIPT)
+    else:
+        artifacts.deploy(new, "s.sh")
+    assert new.load()["s.sh"].saved is False
+
+
+def test_a_copy_with_no_record_is_not_overwritten(tmp_path):
+    """One left by a reinstall before the record existed."""
+    reg, src = _adopted(tmp_path)
+    reg.record_path.unlink()
+    src.write_bytes(b"different")
+    new = _reinstalled(tmp_path)
+    assert new.load() == {}
+    with pytest.raises(artifacts.ArtifactError, match="earlier installation"):
+        artifacts.adopt(new, src, cls=artifacts.CLASS_SCRIPT)
+    assert new.content_path("s.sh").read_bytes() == b"v1"
+
+
+def test_ensure_record_covers_artifacts_adopted_before_it_existed(tmp_path):
+    reg, _ = _adopted(tmp_path)
+    before = reg.record_path.read_text()
+    reg.record_path.unlink()
+    reg.ensure_record()
+    assert reg.record_path.read_text() == before
+
+
+def test_removing_a_saved_copy_needs_purge(tmp_path):
+    _, src = _adopted(tmp_path)
+    src.unlink()
+    new = _reinstalled(tmp_path)
+    with pytest.raises(artifacts.ArtifactError, match="--purge"):
+        artifacts.remove(new, "s.sh")
+    artifacts.remove(new, "s.sh", purge=True)
+    assert new.load() == {} and not new.content_path("s.sh").exists()
+
+
+@pytest.mark.parametrize("name, row", [
+    ("../../etc/x", 'dest = "/etc/x"\nclass = "script"'),
+    ("s.sh", 'dest = "relative"\nclass = "script"'),
+    ("s.sh", 'dest = "/etc/x"\nclass = "nonsense"'),
+    ("gone", 'dest = "/etc/x"\nclass = "script"'),
+])
+def test_an_unusable_record_row_is_ignored(tmp_path, name, row):
+    reg, _ = _adopted(tmp_path)
+    reg.record_path.write_text(f'["{name}"]\n{row}\n')
+    assert _reinstalled(tmp_path).load() == {}
+
+
+def test_a_corrupt_record_is_not_overwritten(tmp_path):
+    reg, src = _adopted(tmp_path)
+    reg.record_path.write_text("[broken")
+    with pytest.raises(artifacts.ArtifactRegistryError, match="could not be read"):
+        reg.load()
+    reg.ensure_record()
+    assert reg.record_path.read_text() == "[broken"

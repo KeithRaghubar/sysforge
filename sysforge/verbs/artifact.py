@@ -34,6 +34,8 @@ _NEXT_STEP = (
      "`sysforge artifact deploy NAME` writes it"),
     (artifacts.STATUS_REMOVED, "you removed it; "
      "`sysforge artifact deploy NAME` puts it back"),
+    (artifacts.STATUS_SAVED, "a copy kept from an earlier installation, not on this system; "
+     "`sysforge artifact deploy NAME` puts it back, and `deploy --all` asks about them all"),
 )
 
 
@@ -63,6 +65,7 @@ class ArtifactListVerb(Verb):
         registry = artifacts.ArtifactRegistry(
             state_dir=getattr(args, "state_dir", None)
         )
+        registry.ensure_record()
         try:
             rows = artifacts.unified_rows(registry)
         except artifacts.ArtifactError as exc:
@@ -366,9 +369,11 @@ class ArtifactDiffVerb(Verb):
         if args.name:
             names = [args.name]
         else:
-            # One removed on purpose has no live file to compare with.
+            # One removed on purpose, or never deployed here, has no live file
+            # to compare with.
             names = [n for n in sorted(entries) if artifacts.status_of(
-                registry, entries[n]) != artifacts.STATUS_REMOVED]
+                registry, entries[n]) not in (artifacts.STATUS_REMOVED,
+                                              artifacts.STATUS_SAVED)]
         failed = shown = 0
         for name in names:
             try:
@@ -468,6 +473,29 @@ class ArtifactDeployVerb(Verb):
         p.set_defaults(verb_cls=cls)
         return p
 
+    @staticmethod
+    def _confirm_saved(registry, entries) -> set[str]:
+        """The saved artifacts `--all` must leave alone: every one, unless the
+        user has seen where they go and agreed. They come from another
+        installation, and units and hooks are written as root (4.2.0-F13)."""
+        saved = [art for _, art in sorted(entries.items())
+                 if artifacts.status_of(registry, art) == artifacts.STATUS_SAVED]
+        if not saved:
+            return set()
+        _log.ui("Kept from an earlier installation, not on this system:")
+        for art in saved:
+            _log.ui(f"  {art.cls:<13} {art.dest}")
+        if prompt.is_interactive():
+            if prompt.prompt_choice(f"Put these {len(saved)} file(s) back? [y/N] ",
+                                    ("y", "n"), default="n", eof_default="n",
+                                    tag="ARTIFACT") == "y":
+                return set()
+            _log.ui("Left alone.")
+        else:
+            _log.ui("Skipped: this needs an answer at a terminal. "
+                    "`sysforge artifact deploy NAME` puts one back.")
+        return {art.name for art in saved}
+
     def journal_target(self, args) -> str | None:
         if getattr(args, "all", False):
             return "all"
@@ -487,7 +515,11 @@ class ArtifactDeployVerb(Verb):
         except artifacts.ArtifactError as exc:
             _log.error(str(exc))
             return ExecResult(exit_code=1)
-        names = sorted(entries) if getattr(args, "all", False) else [args.name]
+        if getattr(args, "all", False):
+            skip = self._confirm_saved(registry, entries)
+            names = [n for n in sorted(entries) if n not in skip]
+        else:
+            names = [args.name]
 
         force = getattr(args, "force", False)
         adopt_live = getattr(args, "adopt_live", False)
@@ -513,8 +545,13 @@ class ArtifactDeployVerb(Verb):
                 else:
                     _log.ui(f"Deployed {name}")
                     if art is not None and art.was_enabled:
-                        _log.ui(f"{name} was enabled before you removed it: "
-                                f"`sudo systemctl enable --now {name}` turns it back on")
+                        unit = art.dest.name
+                        _log.ui(f"{unit} was enabled before you removed it: "
+                                f"`sudo systemctl enable --now {unit}` turns it back on")
+                    elif (art is not None and status == artifacts.STATUS_SAVED
+                            and artifacts.can_be_enabled(registry, art)):
+                        _log.ui(f"{art.dest.name} is not enabled: "
+                                f"`sudo systemctl enable --now {art.dest.name}` turns it on")
                 # The PATH warning is about where the script lives, not whether
                 # this run rewrote it — a current-but-off-PATH script is still
                 # unrunnable by name — so a successfully-processed script counts

@@ -113,8 +113,6 @@ canonical ordering.
 | ID | Item | Priority | Effort | Bump |
 |----|------|----------|--------|------|
 | `4.2.0-F9` | doctor system --hardware reports a Bluetooth adapter that has a driver but no controller | med | small | minor |
-| `4.2.0-F13` | adopted artifacts can be restored after a reinstall | med | medium | minor |
-| `4.2.0-F14` | artifact manages systemd drop-ins and files that share a name | med | medium | minor |
 | `4.2.0-F18` | mesa_pgo.py is named for what it does: package_pgo.py | low | small | patch |
 | `4.2.0-DEV10` | a gate lists functions that only tests call | low | medium | patch |
 | `4.2.0-F19` | the update modules are one package | low | medium | patch |
@@ -133,23 +131,6 @@ canonical ordering.
   only: no resume service, and no driver is reloaded for the user. First capture what `/sys/class/bluetooth` and `bluetoothctl list` show while an adapter is dead, since
   that decides the test.
   *Priority: med · Effort: small · Bump: minor* — the failure recurs on a real system and no check sees it.
-
-- **`4.2.0-F13` — adopted artifacts can be restored after a reinstall.** The managed copies are in
-  `~/.local/share/sysforge/artifacts`, but where each one belongs, its class and its permissions are recorded only in
-  `<state_dir>/artifacts.toml`, by default under `/var/lib/sysforge`. A reinstall that keeps `/home` leaves copies
-  that nothing can deploy, and adopting a live file of the same name then overwrites one. Decide between keeping that
-  record beside the copies and an explicit export and import; what an existing registry does on upgrade; and what
-  `deploy --all` shows before it writes units and hooks to a new system.
-  *Priority: med · Effort: medium · Bump: minor* — the copies matter most on the day the registry is gone.
-
-- **`4.2.0-F14` — `artifact` manages systemd drop-ins and files that share a name.** `scan` looks only at files directly
-  in a root, so `/etc/systemd/system/NAME.service.d/*.conf`, the usual way to change a packaged unit, is never found.
-  Adopting one by path works once: entries are keyed by file name, and a second `override.conf` is refused. Needs a key
-  that includes the unit (`bluetooth.service.d/override.conf`), a content path to match, and existing entries kept.
-  Removing a drop-in must reload systemd without disabling the unit it belongs to.
-  *Priority: med · Effort: medium · Bump: minor* — drop-ins are the most common systemd files a user writes.
-
----
 
 - **`4.2.0-F18` — `mesa_pgo.py` is named for what it does: `package_pgo.py`.** The module runs `build --pgo` for any
   package, but its name, its `MESAPGO` log tag and `MesaPgoError` still say mesa. Rename all three with their test file, and

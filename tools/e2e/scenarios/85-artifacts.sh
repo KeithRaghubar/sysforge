@@ -50,6 +50,16 @@ sysforge artifact deploy e2e-root </dev/null
 sudo grep -q '# edited' "$rootscript" || fail "deploy did not write the root-owned script"
 [[ $(sudo stat -c %a "$rootscript") == 750 ]] || fail "deploy changed the script's permissions"
 
+step "a new system with the same home offers the copies back (4.2.0-F13)"
+rm "$live"
+mv "$STATE_DIR/artifacts.toml" ~/e2e/artifacts.toml
+output_has saved sysforge artifact list </dev/null || fail "the kept copy is not listed as saved"
+sysforge artifact deploy --all </dev/null
+[[ ! -e $live ]] || fail "deploy --all wrote a saved file without asking"
+sysforge artifact deploy e2e-tool </dev/null
+grep -q '# edited' "$live" || fail "the saved copy was not put back"
+[[ -x $live ]] || fail "the restored script is not executable"
+
 step "remove it from the live system and from management"
 sysforge artifact remove e2e-tool --purge </dev/null
 [[ ! -e $live ]] || fail "artifact remove left the live file"

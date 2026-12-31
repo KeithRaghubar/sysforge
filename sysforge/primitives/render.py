@@ -233,6 +233,7 @@ _STATUS_COLORS = {
     "missing": "red",
     "lost": "red",
     "failed": "red",
+    "saved": "cyan",
     # Not sysforge's doing, or put aside on purpose: there, but not the point.
     "removed": "dim",
     "stock": "dim",

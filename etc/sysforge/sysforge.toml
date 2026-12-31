@@ -315,7 +315,8 @@ disk_low_gb           = 10.0
 
 # Roots scanned by `sysforge artifact list --unmanaged` for user-authored
 # artifacts. Package-owned files are excluded automatically (the OS already
-# knows what it shipped); sysforge's own hooks are shown but read-only.
+# knows what it shipped); sysforge's own hooks are shown but read-only. In a
+# systemd-unit root, drop-ins (NAME.service.d/*.conf) are found too.
 # Adding a root here is configuration, not code.
 [artifacts]
 roots = [

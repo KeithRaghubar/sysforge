@@ -462,6 +462,7 @@ joins a file onto the state dir that this section does not name.
     completion-packages.txt          # merged local+repo+AUR names for Tab (regenerable, keyed on inputs)
 ~/.local/share/sysforge/             # $XDG_DATA_HOME/sysforge
     artifacts/                       # managed-artifact content (authoritative, irreplaceable)
+    artifacts.toml                   # the record beside them: where each belongs (`4.2.0-F13`)
 ~/.local/state/sysforge/             # $XDG_STATE_HOME/sysforge: the state dir when /var/lib/sysforge is not writable
     prepared-repairs.toml            # repairs built in the background, not yet installed
     prepare.lock                     # held while one is being built
@@ -474,7 +475,7 @@ joins a file onto the state dir that this section does not name.
     installed_artifacts.json         # path + SHA-256 of each installed package file, without a PKGDEST
     source_meta.toml                 # per-package AUR RPC + git HEAD snapshot (source_sync scheduler)
     hardware_profile.toml            # hardware stage output
-    artifacts.toml                   # managed-artifact registry
+    artifacts.toml                   # managed-artifact registry (this system's: hashes, what was deployed)
     artifacts-ignored.toml           # artifacts the user declined to manage
     opted-out.toml                   # packages the user stopped sysforge tracking (revert / state forget)
     repair-queue.toml                # broken packages found and not yet repaired (doctor, the linkage hook)
@@ -1673,7 +1674,7 @@ live-system write, so it needs no sentinel. Interactively offers discovered cand
 (`scan()`) with the existing managed/sysforge-owned exclusions and a third — declined candidates
 recorded in a persistent ignore-list (`<state_dir>/artifacts-ignored.toml`, `path → content-hash`).
 The ignore-list is a sibling of the registry, deliberately kept in its own file: the registry is
-documented as regenerable (rebuildable from managed content), so folding declines into it would let
+rebuildable from the managed copies and the record beside them, so folding declines into it would let
 a registry rebuild silently forget every "no". It is keyed by both path and the content-hash seen at
 decline time, and self-prunes entries whose file no longer exists on `load()` (only when the file's directory is there with something in it: a file on an unmounted filesystem keeps its decline, `artifacts._parent_present`, `3.5.0-B92`), so a candidate
 re-surfaces once its content changes or the ignore entry goes stale. For each remaining candidate the
@@ -2805,12 +2806,31 @@ roles: `USER_DATA_DIR/artifacts/` (see `paths.py`'s fourth XDG root, `$XDG_DATA_
 holds the **authoritative** content — irreplaceable, the one copy sysforge treats as truth;
 `<state_dir>/artifacts.toml` (`ArtifactRegistry`, same state-dir chain as `build_state.py`:
 explicit arg > `SYSFORGE_STATE_DIR` > `/var/lib/sysforge`) holds **metadata only, never
-content**, so the authoritative copy has exactly one home (the hashes can be recomputed; `dest` and
-`class` are recorded nowhere else); the **live filesystem** is the deploy target, owned by the OS.
+content**, so the authoritative copy has exactly one home; the **live filesystem** is the deploy target, owned by the OS.
 `ArtifactRegistry.load()` raises `ArtifactRegistryError` on a corrupt/unreadable
 `artifacts.toml` rather than folding it into "empty" — this file is the sole record of managed
 artifacts, and a subsequent `save()` writes the complete entry set, so silently returning `{}`
 would let the next save discard every managed artifact with no diagnostic.
+
+**The record beside the copies (`4.2.0-F13`).** `USER_DATA_DIR/artifacts.toml` repeats, for each managed copy,
+what a new system cannot work out: `dest`, `class` and `mode`. It is a record kept in step by every `save()`
+rather than an explicit export, because the day it is needed is the day after nobody ran the export. The hashes
+stay out of it: they say what *this* system deployed. `load()` returns the registry's rows plus the record's rows
+the registry lacks and whose copy exists, marked `saved`; `save()` writes a `saved` one back to the record only,
+so changing one artifact does not claim the others for this system. A `saved` artifact with no live file has
+status `saved`, which is not drift; a live file that differs is a `conflict`; an identical one reads `ok`, and
+`deploy` or `adopt` then registers it. `deploy --all` lists the `saved` ones with their paths and asks before writing any
+(off a terminal it skips them), since units and hooks are written as root. `ensure_record()`, called by `artifact
+list` and `update`'s reminder, writes the record for a registry that predates it. A record that does not parse raises, like the
+registry; a row naming a path outside the content directory, an unknown class or a relative `dest` is ignored. `adopt` refuses to
+overwrite a differing copy that no entry accounts for (`_write_managed`'s caller checks), which is what a
+reinstall before the record existed leaves.
+
+**Names (`4.2.0-F14`).** An entry's key is also its path under the content directory. `_free_name` picks the
+file name, or `UNIT.d/FILE.conf` for a systemd drop-in, and adds parent directories only while another entry has that name
+(or needs it as a directory), so keys from before keep working. `is_drop_in(path, cls)` is the one test for a
+drop-in: `scan` and `class_for_path` look one level down for them in a systemd root, and `pre_remove` and
+`remove` never enable, disable or ask about a unit on their account; `reload_after_change` still runs.
 
 **Artifact classes** are an explicit registry field (`class = "script" | "systemd-unit" |
 "pacman-hook"`, `CLASS_SCRIPT`/`CLASS_UNIT`/`CLASS_HOOK`) rather than inferred from the
@@ -2849,12 +2869,12 @@ stored), and the live file's hash (read fresh every call via `hash_file()`, whic
 unreadable into `None` — a root-owned file we can't read is indistinguishable from absent for
 status purposes). `deployed_hash` is what makes a difference *attributable*: with only
 authoritative-vs-live there is one bit of information ("same or different") and no way to tell
-which side moved. Seven states result: `ok` (neither moved), `pending` (authoritative moved, live
+which side moved. Eight states result: `ok` (neither moved), `pending` (authoritative moved, live
 didn't — the managed copy was edited but not yet deployed), `drifted` (live moved, authoritative
 didn't — something changed the deployed file outside sysforge), `conflict` (both moved, or
 nothing was ever deployed but `dest` already holds unrelated content), `missing` (no live file),
-`removed` (no live file because `remove` took it: only `remove` clears `deployed_hash`), and `lost` (no
-managed copy, whatever the live side holds). `deploy` **refuses** on `drifted`/`conflict` rather than
+`removed` (no live file because `remove` took it: only `remove` clears `deployed_hash`), `lost` (no
+managed copy, whatever the live side holds), and `saved` (known only from the record beside the copies, with no live file). `deploy` **refuses** on `drifted`/`conflict` rather than
 overwrite — sound only because these two states are distinguishable from each other and from `pending`.
 `iter_drifted()`, which `update`'s reminder counts, reports `drifted`, `conflict`, `missing` and `lost`; a
 `removed` one is where the user put it (`4.2.0-B22`). The reminder names `artifact list` for those and
@@ -2891,8 +2911,7 @@ a sysforge-owned hook by name is rejected with a pointer to `sysforge setup` / `
 mirroring the same one-authority rule `unified_rows()` enforces for display. **`deployed_hash` is
 seeded equal to `auth_hash`** (both hashes of the just-copied bytes): at the moment of adoption the
 live file *is* the last-deployed state by definition, so a fresh entry reads `ok` rather than a
-false `pending`. A name already present in the registry raises, naming the file that holds it, rather than
-silently overwriting. The live file's permission bits are recorded (`mode`), and the managed copy is no
+false `pending`. A file already managed raises, naming its entry; a second file of the same name gets a longer one. The live file's permission bits are recorded (`mode`), and the managed copy is no
 more readable than it (`_write_managed`).
 
 **Unadopting (`unadopt(registry, ignore, name, *, force=False)`)** deletes the managed copy and the entry

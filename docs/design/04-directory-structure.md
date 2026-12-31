@@ -75,6 +75,7 @@ joins a file onto the state dir that this section does not name.
     completion-packages.txt          # merged local+repo+AUR names for Tab (regenerable, keyed on inputs)
 ~/.local/share/sysforge/             # $XDG_DATA_HOME/sysforge
     artifacts/                       # managed-artifact content (authoritative, irreplaceable)
+    artifacts.toml                   # the record beside them: where each belongs (`4.2.0-F13`)
 ~/.local/state/sysforge/             # $XDG_STATE_HOME/sysforge: the state dir when /var/lib/sysforge is not writable
     prepared-repairs.toml            # repairs built in the background, not yet installed
     prepare.lock                     # held while one is being built
@@ -87,7 +88,7 @@ joins a file onto the state dir that this section does not name.
     installed_artifacts.json         # path + SHA-256 of each installed package file, without a PKGDEST
     source_meta.toml                 # per-package AUR RPC + git HEAD snapshot (source_sync scheduler)
     hardware_profile.toml            # hardware stage output
-    artifacts.toml                   # managed-artifact registry
+    artifacts.toml                   # managed-artifact registry (this system's: hashes, what was deployed)
     artifacts-ignored.toml           # artifacts the user declined to manage
     opted-out.toml                   # packages the user stopped sysforge tracking (revert / state forget)
     repair-queue.toml                # broken packages found and not yet repaired (doctor, the linkage hook)

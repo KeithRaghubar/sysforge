@@ -455,6 +455,7 @@ def _consume_artifact_sentinel(silent: bool = False) -> None:
         new_cands: list = []
         try:
             registry = artifacts.ArtifactRegistry()
+            registry.ensure_record()
             ignore = artifacts.IgnoreList()
             drifted = artifacts.iter_drifted(registry)
             new_cands = artifacts.iter_offerable(registry, ignore)

@@ -34,6 +34,22 @@ finalize the one-line summary below (drop this comment). Keep a Changelog:
 https://keepachangelog.com/en/1.1.0/
 -->
 
+## Added
+
+- **`4.2.0-F13` — files managed by `sysforge artifact` can be put back after a reinstall.**
+  - **Before:** the managed copies in your home directory survived one, but where each belonged did not, so nothing
+    could deploy them, and adopting a new file of the same name overwrote the old copy.
+  - **Now:** a record beside the copies (`~/.local/share/sysforge/artifacts.toml`) says where each belongs. On the new
+    system `artifact list` shows them as `saved`, `deploy NAME` puts one back, and `deploy --all` lists them all and asks first.
+    `artifact list` writes the record for files you adopted earlier.
+
+---
+
+- **`4.2.0-F14` — `sysforge artifact` manages systemd drop-ins, and files that share a name.**
+  - **Before:** `NAME.service.d/override.conf` was never found, and a second file with a managed name was refused.
+  - **Now:** drop-ins are found and named with their unit, such as `bluetooth.service.d/override.conf`, and removing one leaves the
+    unit enabled. Any other file whose name is taken gets its directory added, such as `bin/backup.sh`. Names you already have don't change.
+
 ## Removed
 
 - **`4.0.1-F8` — the PGO and BOLT toolchain build is gone: `run toolchain` installs the repos' LLVM, or builds
