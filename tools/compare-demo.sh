@@ -35,9 +35,9 @@ if [[ ${#gifs[@]} -eq 0 ]]; then
     exit 0
 fi
 
-out=${TMPDIR:-/tmp}/sysforge-demo-compare-$UID
-rm -rf "$out"
-mkdir -p "$out/old" "$out/new"
+# Left in place for the browser; /tmp is cleared at boot.
+out=$(mktemp -d -t sysforge-demo-compare.XXXXXX)
+mkdir "$out/old" "$out/new"
 
 to_mp4() {
     ffmpeg -v error -nostdin -y -i "$1" -c:v libx264 -crf 12 -preset fast \
