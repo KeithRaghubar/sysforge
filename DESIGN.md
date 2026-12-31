@@ -7,7 +7,7 @@
 
 SysForge keeps an Arch Linux system working through its updates, and builds packages the way the user wants them. It is used at three levels (§Philosophy "Levels of use"): a passive check that runs after every `pacman` transaction, commands that find and repair what broke, and a full suite that builds and updates AUR and repo packages with chosen compiler flags, up to the toolchain, the kernel and a fresh install from the ISO.
 
-Pacman owns the package database. SysForge owns the build configuration above it, and the record of what it built. Most of this document describes the third level, because that is where most of the code is; the first two must work without it. Current release is **<!--version-->v4.2.0<!--/version-->**; per-release changes are recorded in `docs/release-notes/`.
+Pacman owns the package database. SysForge owns the build configuration above it, and the record of what it built. Most of this document describes the third level, because that is where most of the code is; the first two must work without it. Current release is **<!--version-->v4.3.0<!--/version-->**; per-release changes are recorded in `docs/release-notes/`.
 
 ---
 
@@ -4456,7 +4456,9 @@ recording whose commands and steps differ in number fails. `tests/test_pictures.
 incomplete set, an SVG that doesn't match its description, a picture no page shows, or a chart with no
 title or description; it lists the charts without a recording, with the reason. It can't tell that a
 recording shows old output, since dates, build times and package versions differ on every run. Two
-manual steps cover that: a box in the pull request template, and stage 2 of the release checklist.
+manual steps cover that: a box in the pull request template, and stage 2 of the release checklist. `make
+demo-compare` (`tools/compare-demo.sh`, `4.2.0-DEV9`) helps with both: it plays each changed recording
+beside the version at `REF` (default `HEAD`), as MP4 copies because a browser can't pause or seek a GIF.
 
 The **live-mirror tier** (`make test-live`, `tests/test_live_stock_toolchain.py`, `3.5.0-DEV24`)
 is the part of the suite that reads the Arch repos as they are today. Its tests carry the `network`

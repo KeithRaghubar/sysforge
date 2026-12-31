@@ -127,9 +127,11 @@ versions, so the files always differ. Look at them instead:
 
 ```bash
 make demo-gif           # re-records every tape in docs/assets/ from the committed HEAD
+make demo-compare       # opens a page playing each old and new recording side by side
 ```
 
-- [ ] Each new recording compared with the committed one. Commit those whose content changed, and
+- [ ] Each new recording compared with the committed one in `make demo-compare`: the text on screen,
+      not the timing, which moves with download and build speed. Commit those whose content changed, and
       `git restore` the rest: stage 6 refuses a dirty tree.
 
 ## Stage 3: Static gates

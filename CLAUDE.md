@@ -26,6 +26,7 @@ make check-shipped   # guard: etc/sysforge, PKGBUILD*, hooks, completions, manpa
 make check-standards
 make diagrams        # redraw docs/assets/*.svg after editing docs/assets/diagrams.toml
 make demo-gif TAPE=docs/assets/X.tape  # re-record (real commands in a container)
+make demo-compare    # play re-recorded gifs beside the committed ones
 make surface         # regenerate tests/data/surface.json after any user-facing change
 make check-surface   # guard: snapshot current; surface changes vs main named in release notes
 make sync-config     # adopt new shipped defaults into untracked live config (add-only)

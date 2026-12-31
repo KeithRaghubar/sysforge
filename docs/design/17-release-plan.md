@@ -72,7 +72,9 @@ recording whose commands and steps differ in number fails. `tests/test_pictures.
 incomplete set, an SVG that doesn't match its description, a picture no page shows, or a chart with no
 title or description; it lists the charts without a recording, with the reason. It can't tell that a
 recording shows old output, since dates, build times and package versions differ on every run. Two
-manual steps cover that: a box in the pull request template, and stage 2 of the release checklist.
+manual steps cover that: a box in the pull request template, and stage 2 of the release checklist. `make
+demo-compare` (`tools/compare-demo.sh`, `4.2.0-DEV9`) helps with both: it plays each changed recording
+beside the version at `REF` (default `HEAD`), as MP4 copies because a browser can't pause or seek a GIF.
 
 The **live-mirror tier** (`make test-live`, `tests/test_live_stock_toolchain.py`, `3.5.0-DEV24`)
 is the part of the suite that reads the Arch repos as they are today. Its tests carry the `network`
