@@ -312,3 +312,45 @@ use = "PackagePgoError"
 name = "MESAPGO"
 id = "4.2.0-F18"
 use = "PKGPGO"
+
+# --- 4.2.0-F19: the update modules are one package --------------------------
+
+[[retired]]
+name = "update_assemble"
+id = "4.2.0-F19"
+use = "sysforge/update/assemble.py"
+
+[[retired]]
+name = "update_common"
+id = "4.2.0-F19"
+use = "sysforge/update/common.py"
+
+[[retired]]
+name = "update_plan"
+id = "4.2.0-F19"
+use = "sysforge/update/plan.py"
+
+[[retired]]
+name = "update_result"
+id = "4.2.0-F19"
+use = "sysforge/update/result.py"
+
+[[retired]]
+name = "update_split"
+id = "4.2.0-F19"
+use = "sysforge/update/split.py"
+
+[[retired]]
+name = "update_summary"
+id = "4.2.0-F19"
+use = "sysforge/update/summary.py"
+
+[[retired]]
+name = "update_sync"
+id = "4.2.0-F19"
+use = "sysforge/update/sync.py"
+
+[[retired]]
+name = "update_version"
+id = "4.2.0-F19"
+use = "sysforge/update/version.py"

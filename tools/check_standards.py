@@ -2343,7 +2343,7 @@ def _ref_resolves(target: str, headings: list[str], slugs: set[str],
         if len(prefix) >= 3 and any(h.startswith(prefix) or prefix in h.split(" → ")
                                     for h in headings):
             return True
-        # a module name (`update.py`, `build_state`) resolves to any heading naming it
+        # a module name (`update/command.py`, `build_state`) resolves to any heading naming it
         if n == 1 and any(prefix.removesuffix(".py") in h for h in headings):
             return True
     return False

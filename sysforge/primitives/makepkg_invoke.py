@@ -854,7 +854,7 @@ def invoke_makepkg(pkgbuild_path, conf_path, resolved_profile,
             _makepkg_log.debug("--- end captured makepkg output ---")
         # Exit code 13 = E_ALREADY_BUILT (matching .pkg.tar already in PKGDEST).
         # Also detect via output match for chroot wrappers that may rewrite the
-        # exit code. Caller (update.py) installs the existing artifact instead
+        # exit code. Caller (update/command.py) installs the existing artifact instead
         # of treating this as a build failure.
         if returncode == 13 or already_built:
             raise AlreadyBuilt(pkgbuild_path)

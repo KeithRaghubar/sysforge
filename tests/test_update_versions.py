@@ -17,8 +17,8 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from sysforge.update_result import _UpdateResult
-from sysforge.update_summary import render_versions_report
+from sysforge.update.result import _UpdateResult
+from sysforge.update.summary import render_versions_report
 
 
 def _r(pkgbase, action, installed=None, available=None):

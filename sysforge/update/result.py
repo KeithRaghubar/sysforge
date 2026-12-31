@@ -3,12 +3,12 @@
 # SPDX-License-Identifier: MIT
 
 """
-update_result.py — the per-package result type for ``sysforge update``.
+update/result.py — the per-package result type for ``sysforge update``.
 
 A pure data type (no logic, no logging) shared between the version-check phase
 that produces it, the summary phase that renders it, and the orchestrator that
 collects it. Lives in its own leaf module so producer and consumer both import
-it downward, with no import cycle back through ``update.py``.
+it downward, with no import cycle back through ``update/command.py``.
 """
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -36,7 +36,7 @@ class _UpdateResult:
     # threaded into the build so it is recorded as that stage records it.
     owner_stage: str | None = None
     # 3.2.0-B31: split-pkgbase membership, filled by
-    # ``update_split.annotate_split_members`` after the version check.
+    # ``update.split.annotate_split_members`` after the version check.
     # ``via`` lists the tracked members driving the pkgbase when the pkgbase's
     # namesake member is not installed (so the summary never labels a rebuild
     # with a package that is gone); ``replaced_members`` maps each member

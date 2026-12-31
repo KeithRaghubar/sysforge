@@ -78,12 +78,12 @@ def _run_toolchain_preflight(tmp_path, report: ToolchainPreflightReport) -> str:
     ``collect_required_toolchains`` and ``run_toolchain_preflight`` shell out;
     the renderer whose output we're tracking is the real one.
     """
-    from sysforge import update
+    from sysforge.update import command as update
 
-    with patch("sysforge.update.collect_required_toolchains",
+    with patch("sysforge.update.command.collect_required_toolchains",
                return_value=("rust:stable",)), \
-            patch("sysforge.update.run_toolchain_preflight", return_value=report), \
-            patch("sysforge.update.auto_remediate_toolchain", return_value=report):
+            patch("sysforge.update.command.run_toolchain_preflight", return_value=report), \
+            patch("sysforge.update.command.auto_remediate_toolchain", return_value=report):
         return _capture_log(
             tmp_path,
             lambda: update._toolchain_preflight_for_batch([], {}, _Args()),

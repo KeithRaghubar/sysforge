@@ -13,7 +13,7 @@ You verify that the zsh completion file `completions/_sysforge` is in lockstep w
 
 You only audit two things:
 
-- **Source of truth**: the parser `sysforge.verbs.registry.build_parser()` returns. Its pieces live in `sysforge/verbs/registry.py` (global flags, `COMMANDS` order) and in each verb's `add_parser` / `VerbGroup` in its own module (`build_cmd.py`, `update.py`, `doctor.py`, `state_cmd.py`, `run_cmd.py`, `verbs/artifact.py`, …).
+- **Source of truth**: the parser `sysforge.verbs.registry.build_parser()` returns. Its pieces live in `sysforge/verbs/registry.py` (global flags, `COMMANDS` order) and in each verb's `add_parser` / `VerbGroup` in its own module (`build_cmd.py`, `update/command.py`, `doctor.py`, `state_cmd.py`, `run_cmd.py`, `verbs/artifact.py`, …).
 - **Target**: `completions/_sysforge` (zsh `#compdef` script).
 
 Do not edit either file. Report parity gaps and let the user fix them.

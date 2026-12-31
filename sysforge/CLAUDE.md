@@ -112,7 +112,7 @@ Mechanism lives in the cited §DESIGN section.
   (`BooleanOptionalAction`, `default=None`) resolves via `config.resolve_tristate_flag`. A
   `store_true` flag can only say yes, so one resolved against a config default needs its
   opposite: `check_standards` group `flag_negation` (`4.0.1-B7`) fails it otherwise.
-  §primitives / §`update.py`.
+  §primitives / §`update`.
 - **`toolchain` profile-field expansion**: `profile._expand_toolchain`; `[defaults] toolchain` sync
   via `config.set_default_toolchain`. Distinct from `toolchain.toml compiler`/`toolchain_variant`.
 - **packages.toml `[group.*]` expansion**: `config.expand_package_groups` — never iterate
@@ -124,10 +124,10 @@ Mechanism lives in the cited §DESIGN section.
   `install_reconcile.resolve_installed_name` (the `-sysforge` rename) and then sweeps its `pkgbase`
   siblings, so a split set demotes as a unit (`3.2.0-B15`) — an exact-pkgname lookup silently misses
   both. A member displaced by a *differently named* stock package is surfaced, never demoted
-  (`update_split.annotate_split_members`, `3.2.0-B31`). Stop via `state forget`. §update.
+  (`update.split.annotate_split_members`, `3.2.0-B31`). Stop via `state forget`. §update.
   The *decision* to stop is the opt-out record (`opt_out.OptOutList`, `3.4.0-F4`): written only via
   `verbs.shared.forget_packages(opt_out=…)` (revert/forget, never uninstall), subtracted only in
-  `update_assemble._assemble_package_set`, cleared only by an explicit adoption.
+  `update.assemble._assemble_package_set`, cleared only by an explicit adoption.
 - **`revert-to-stock` branch = rename mode, not a suffix test**: `revert_cmd.plan_revert` classifies
   via `profile.is_optimized_build_mode` then `rename_mode_for_build_mode` — plain `source_built`→
   `reinstall` (`pacman -S <name>`), `conflict` optimized→`replace` (**one** `pacman -S` of every
@@ -212,7 +212,7 @@ Mechanism lives in the cited §DESIGN section.
   solely by the PKGBUILD `post_install` scriptlet). §`init_notice.py`.
 - **Report-block presentation**: `primitives/render.py` (`arrow`, `version_pair`, `tag_header`) —
   the one home for the `[TAG]` gutter and `old → new` / `ver (=)` vocabulary shared by
-  `update_summary` and both `render_preflight`s. **Never hardcode `→` or re-inline the gutter
+  `update.summary` and both `render_preflight`s. **Never hardcode `→` or re-inline the gutter
   literal**; glyphs resolve at format time (idempotent with `log.ui`'s `downgrade_glyphs`).
   **Every pre-flight block emits via `log.ui`, never bare `print()`** — that is what mirrors it
   into the unified run-log; enforced by `tests/test_preflight_logging.py`.
@@ -281,7 +281,7 @@ Mechanism lives in the cited §DESIGN section.
   `None` pkgbase, `3.5.0-B119`), and `auto_repair`'s subproject/submodule download
   (`KIND_SUBPROJECT_FETCH`) — the two `vcs_pkgver` seams must stay gated together. Every seam keys the `--thaw` lift
   on the **authoritative pkgbase**, threaded explicitly (never the checkout dir name — a rename
-  breaks it). A new code-ingress seam gets its own `KIND_*`, never a reuse. `update.py`'s single
+  breaks it). A new code-ingress seam gets its own `KIND_*`, never a reuse. `update/command.py`'s single
   `_raise_if_frozen` is the one home for the non-zero exit. `[aur] enabled = false` is a `NetPolicy`
   field (`KIND_AUR_CLONE`/`KIND_AUR_RPC`), enforced in `aur.py`'s four network functions plus the
   scheduler's `is_aur_checkout` gate; never by checking a `source` label alone. §Config Layer / §primitives-layer.

@@ -54,7 +54,7 @@ as the rebuild-on-update marker. `bolt_llvm` and `pgo_llvm_toolchain` are read, 
 record the toolchain build 5.0.0 removed (`4.0.1-F8`). `bolt_llvm` packages kept
 the stock name, so `build_state.is_source_build_mode` is true for it as for
 `source_built`, and is the one predicate for "plain source build" (flag drift's
-`drift_candidate`, `update_split`, `reconcile_external_installs` demotion,
+`drift_candidate`, `update.split`, `reconcile_external_installs` demotion,
 `revert-to-stock`'s `reinstall` classification). A *profile* that still sets
 `pgo_llvm_toolchain` is refused by `normalize_build_mode`, naming `sysforge
 config clean`, which rewrites it to `source_built`.

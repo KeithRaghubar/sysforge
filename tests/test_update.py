@@ -20,12 +20,12 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent / ".."))
 
-import sysforge.update
-from sysforge.update import (
-    _check_one_pkgbase, _sync_sources, _assemble_package_set,
-    _resolve_drift_axes,
-)
-from sysforge.update_common import _is_vcs
+import sysforge.update.command
+from sysforge.update.version import _check_one_pkgbase
+from sysforge.update.sync import _sync_sources
+from sysforge.update.assemble import _assemble_package_set
+from sysforge.update.command import _resolve_drift_axes
+from sysforge.update.common import _is_vcs
 from sysforge.primitives.pacman import get_installed_version, get_foreign_packages
 from sysforge.primitives.build_state import BuildState
 
@@ -639,7 +639,7 @@ def test_assemble_returns_stage_owned_partition(fake_run, state_dir):
 
 
 def test_detect_stage_owned_updates_offline_returns_empty():
-    from sysforge.update import _detect_stage_owned_updates
+    from sysforge.update.command import _detect_stage_owned_updates
     stage_owned = {"linux-custom": {"owner_stage": "kernel", "source": "aur"}}
     out = _detect_stage_owned_updates(
         stage_owned, all_installed={"linux-custom": "6.9"},
@@ -650,14 +650,14 @@ def test_detect_stage_owned_updates_offline_returns_empty():
 
 
 def test_detect_stage_owned_updates_reports_behind(monkeypatch):
-    import sysforge.update as up
-    from sysforge.update_result import _UpdateResult
+    import sysforge.update.command as up
+    from sysforge.update.result import _UpdateResult
 
     def fake_check(pkgbase, pkgnames, entry, *a, **k):
         return _UpdateResult(pkgbase=pkgbase, pkgnames=pkgnames,
                              action="NEEDS_REBUILD", installed_ver="6.9",
                              pkgbuild_ver="6.10", pkgbuild_path=None)
-    monkeypatch.setattr(up, "_check_one_pkgbase", fake_check)
+    monkeypatch.setattr(up.version, "_check_one_pkgbase", fake_check)
 
     stage_owned = {"linux-custom": {"owner_stage": "kernel", "source": "aur"}}
     out = up._detect_stage_owned_updates(
@@ -677,12 +677,12 @@ def test_detect_stage_owned_repo_reads_sync_db_not_local_pkgbuild(monkeypatch):
     pin, so its local pkgbuild_ver always equals the installed version and
     _check_one_pkgbase can never yield NEEDS_REBUILD. The advisory must come
     from pacman's sync DB instead — the authority the pin targets."""
-    import sysforge.update as up
+    import sysforge.update.command as up
     import sysforge.primitives.pacman as pac
 
     def boom(*a, **k):  # the repo path must not consult the local PKGBUILD
         raise AssertionError("_check_one_pkgbase called for a repo-source entry")
-    monkeypatch.setattr(up, "_check_one_pkgbase", boom)
+    monkeypatch.setattr(up.version, "_check_one_pkgbase", boom)
     monkeypatch.setattr(pac, "get_pacman_sync_version", lambda n: "22.1.5-1")
 
     stage_owned = {
@@ -700,7 +700,7 @@ def test_detect_stage_owned_repo_reads_sync_db_not_local_pkgbuild(monkeypatch):
 
 def test_detect_stage_owned_repo_no_advisory_when_sync_db_not_newer(monkeypatch):
     """Sync DB at or behind the installed version yields no advisory."""
-    import sysforge.update as up
+    import sysforge.update.command as up
     import sysforge.primitives.pacman as pac
     monkeypatch.setattr(pac, "get_pacman_sync_version", lambda n: "22.1.2-1")
 
@@ -716,7 +716,7 @@ def test_detect_stage_owned_repo_no_advisory_when_sync_db_not_newer(monkeypatch)
 
 
 def _stage_owned_info_lines(monkeypatch, sync_ver, installed_ver):
-    import sysforge.update as up
+    import sysforge.update.command as up
     import sysforge.primitives.pacman as pac
     monkeypatch.setattr(pac, "get_pacman_sync_version", lambda n: sync_ver)
     lines = []
@@ -750,7 +750,7 @@ def test_stage_owned_repo_check_logs_up_to_date_verdict(monkeypatch):
 def test_detect_stage_owned_repo_unknown_to_sync_db_is_silent(monkeypatch):
     """Best-effort: a package the sync DB does not carry omits the advisory
     rather than raising — this path must never fail an update run."""
-    import sysforge.update as up
+    import sysforge.update.command as up
     import sysforge.primitives.pacman as pac
     monkeypatch.setattr(pac, "get_pacman_sync_version", lambda n: None)
 
@@ -768,7 +768,7 @@ def test_detect_stage_owned_repo_renamed_kernel_queries_origin(monkeypatch):
     is unknown to the sync DB under its renamed name, so the advisory went
     silent and `update --versions` hid a pending 7.2.9 → 7.2.11. Fall back to
     ``origin_pkgbase``, the name the repo pin itself queries (2.1.0-B12)."""
-    import sysforge.update as up
+    import sysforge.update.command as up
     import sysforge.primitives.pacman as pac
     sync_db = {"linux": "7.2.11.arch1-1"}
     monkeypatch.setattr(pac, "get_pacman_sync_version", sync_db.get)
@@ -789,9 +789,9 @@ def test_detect_stage_owned_aur_still_uses_rpc_path(monkeypatch):
     """3.0.0-B1 fixes the repo origin only: AUR-sourced stage-owned packages
     get their upstream version from RPC without a sync, so they keep running
     through _check_one_pkgbase unchanged."""
-    import sysforge.update as up
+    import sysforge.update.command as up
     import sysforge.primitives.pacman as pac
-    from sysforge.update_result import _UpdateResult
+    from sysforge.update.result import _UpdateResult
 
     def unexpected(name):
         raise AssertionError("sync DB consulted for an AUR-source entry")
@@ -804,7 +804,7 @@ def test_detect_stage_owned_aur_still_uses_rpc_path(monkeypatch):
         return _UpdateResult(pkgbase=pkgbase, pkgnames=pkgnames,
                              action="NEEDS_REBUILD", installed_ver="6.9",
                              pkgbuild_ver="6.10", pkgbuild_path=None)
-    monkeypatch.setattr(up, "_check_one_pkgbase", fake_check)
+    monkeypatch.setattr(up.version, "_check_one_pkgbase", fake_check)
 
     stage_owned = {"linux-custom": {"owner_stage": "kernel", "source": "aur"}}
     out = up._detect_stage_owned_updates(
@@ -836,7 +836,7 @@ def test_load_overrides_warns_on_inert_entries(tmp_path, capsys):
     (no behavior-changing field). Hand-edited files accumulate these; the
     warning prompts cleanup.
     """
-    from sysforge.update import _load_overrides
+    from sysforge.update.command import _load_overrides
     p = tmp_path / "packages.toml"
     p.write_text(
         '[[package]]\nname = "pipewire"\nsource = "repo"\n'
@@ -953,9 +953,9 @@ def _seed_toolchain_fp(scenario, monkeypatch, *, active_fp, rec_fp,
     scenario.add_pkg("htop", "pkgname=htop\npkgver=3.4.1\npkgrel=1\n")
     scenario.record("htop", "3.4.1", "1", toolchain_variant=variant,
                     toolchain_fingerprint=rec_fp)
-    monkeypatch.setattr("sysforge.update.get_toolchain_variant",
+    monkeypatch.setattr("sysforge.update.command.get_toolchain_variant",
                         lambda s: variant)
-    monkeypatch.setattr("sysforge.update.get_toolchain_fingerprint",
+    monkeypatch.setattr("sysforge.update.command.get_toolchain_fingerprint",
                         lambda s: active_fp)
     return {"htop": "3.4.1-1"}, {"htop": "3.4.1-1"}
 
@@ -1004,9 +1004,9 @@ def test_explain_drift_renders_different_variant_reason(update_scenario, capsys,
                                                         monkeypatch):
     update_scenario.add_pkg("htop", "pkgname=htop\npkgver=3.4.1\npkgrel=1\n")
     update_scenario.record("htop", "3.4.1", "1", toolchain_variant="stock_llvm")
-    monkeypatch.setattr("sysforge.update.get_toolchain_variant",
+    monkeypatch.setattr("sysforge.update.command.get_toolchain_variant",
                         lambda s: "pgo_llvm")
-    monkeypatch.setattr("sysforge.update.get_toolchain_fingerprint",
+    monkeypatch.setattr("sysforge.update.command.get_toolchain_fingerprint",
                         lambda s: "fp-new")
     update_scenario.run(
         _make_args(explain_drift=True),
@@ -1075,8 +1075,8 @@ def test_explain_drift_lists_flag_drift_and_exits(update_scenario, capsys):
 def test_explain_drift_makes_no_network_requests(update_scenario, capsys, monkeypatch):
     """3.4.0-B14: the report is read-only and network-free even without
     --offline — no source sync (scheduler request), no AUR name-cache warm."""
-    import sysforge.update as _upd
-    import sysforge.update_sync as _sync
+    import sysforge.update.command as _upd
+    import sysforge.update.sync as _sync
     calls: list[str] = []
 
     class _SpyScheduler:
@@ -1160,10 +1160,10 @@ def test_update_config_loaded_from_sysforge_toml_not_profiles(monkeypatch):
     loader, making the feature completely inert)."""
     args = _make_args()
     monkeypatch.setattr(
-        sysforge.update, "load_sysforge_toml",
+        sysforge.update.command, "load_sysforge_toml",
         lambda: {"update": {"rebuild_on_drift": True}},
     )
-    assert sysforge.update._resolve_drift_axes(args) == (True, True, True)
+    assert sysforge.update.command._resolve_drift_axes(args) == (True, True, True)
 
 
 def test_flag_drift_rebuild_installs_through_phase6_filter(update_scenario):
@@ -2194,7 +2194,7 @@ def test_sync_status_unknown_falls_back_to_pull_failed(tmp_path):
 # ---------------------------------------------------------------------------
 
 def _make_summary_results():
-    from sysforge.update import _UpdateResult
+    from sysforge.update.result import _UpdateResult
     from pathlib import Path
     return [
         _UpdateResult("htop", ["htop"], "NEEDS_REBUILD", "3.3.0-1", "3.4.1-1",
@@ -2209,8 +2209,8 @@ def _make_summary_results():
 
 
 def test_result_summary_carries_version_pairs():
-    from sysforge.update import _build_result_summary
-    from sysforge.update_result import _UpdateResult
+    from sysforge.update.command import _build_result_summary
+    from sysforge.update.result import _UpdateResult
 
     results = [
         _UpdateResult(pkgbase="mesa", pkgnames=["mesa"], action="NEEDS_REBUILD",
@@ -2228,7 +2228,7 @@ def test_result_summary_carries_version_pairs():
 
 
 def test_print_summary_default_hides_skip_lines(capsys):
-    from sysforge.update import _print_summary
+    from sysforge.update.summary import _print_summary
     args = SimpleNamespace(verbose=0)
     _print_summary(_make_summary_results(), args)
     captured = capsys.readouterr().out
@@ -2248,7 +2248,7 @@ def test_print_summary_default_hides_skip_lines(capsys):
 
 
 def test_print_summary_verbose_shows_all_lines(capsys):
-    from sysforge.update import _print_summary
+    from sysforge.update.summary import _print_summary
     args = SimpleNamespace(verbose=1)
     _print_summary(_make_summary_results(), args)
     captured = capsys.readouterr().out
@@ -2261,7 +2261,7 @@ def test_print_summary_verbose_shows_all_lines(capsys):
 
 
 def _partial_replacement_result(action="NEEDS_REBUILD"):
-    from sysforge.update import _UpdateResult
+    from sysforge.update.result import _UpdateResult
     r = _UpdateResult("adwaita-icon-theme-git", ["adwaita-cursors-git"], action,
                       "51.beta-1", "51.0-1", Path("/tmp/a/PKGBUILD"))
     r.via = ["adwaita-cursors-git"]
@@ -2273,7 +2273,7 @@ def _partial_replacement_result(action="NEEDS_REBUILD"):
 def test_print_summary_labels_pkgbase_via_tracked_member(capsys, monkeypatch):
     """3.2.0-B31: a pkgbase whose namesake member is no longer installed is
     labelled with the member that actually drives the rebuild."""
-    from sysforge.update import _print_summary
+    from sysforge.update.summary import _print_summary
     monkeypatch.setenv("NO_COLOR", "1")
     _print_summary([_partial_replacement_result()], SimpleNamespace(verbose=0))
     out = capsys.readouterr().out
@@ -2281,7 +2281,7 @@ def test_print_summary_labels_pkgbase_via_tracked_member(capsys, monkeypatch):
 
 
 def test_print_summary_explains_partial_replacement(capsys, monkeypatch):
-    from sysforge.update import _print_summary
+    from sysforge.update.summary import _print_summary
     monkeypatch.setenv("NO_COLOR", "1")
     _print_summary([_partial_replacement_result()], SimpleNamespace(verbose=0))
     out = capsys.readouterr().out
@@ -2293,7 +2293,7 @@ def test_print_summary_partial_replacement_shown_even_when_skipped(capsys, monke
     """The notice is actionable, so a DEVEL (skipped) pkgbase still surfaces
     it at default verbosity — otherwise the leftover sibling hides until the
     next ``--devel`` rebuild."""
-    from sysforge.update import _print_summary
+    from sysforge.update.summary import _print_summary
     monkeypatch.setenv("NO_COLOR", "1")
     _print_summary([_partial_replacement_result("DEVEL")], SimpleNamespace(verbose=0))
     out = capsys.readouterr().out
@@ -2302,7 +2302,7 @@ def test_print_summary_partial_replacement_shown_even_when_skipped(capsys, monke
 
 
 def test_print_summary_partial_replacement_without_stock_hints_forget(capsys, monkeypatch):
-    from sysforge.update import _print_summary
+    from sysforge.update.summary import _print_summary
     monkeypatch.setenv("NO_COLOR", "1")
     r = _partial_replacement_result()
     r.stock_for_remaining = {}
@@ -2315,7 +2315,7 @@ def test_print_summary_colours_verdicts_by_action(capsys):
     """2.6.1-F29: the action tag carries the verdict's colour so the handful of
     packages actually eligible to rebuild stand out from the wall that are not."""
     from sysforge import log
-    from sysforge.update import _print_summary
+    from sysforge.update.summary import _print_summary
 
     args = SimpleNamespace(verbose=1)
     saved = log._COLOR_MODE
@@ -2334,7 +2334,8 @@ def test_print_summary_colours_verdicts_by_action(capsys):
 
 def test_print_summary_colours_a_downgrade_red(capsys):
     from sysforge import log
-    from sysforge.update import _print_summary, _UpdateResult
+    from sysforge.update.summary import _print_summary
+    from sysforge.update.result import _UpdateResult
 
     results = [
         _UpdateResult("bat", ["bat"], "DOWNGRADE", "0.25.0-1", "0.24.0-1",
@@ -2355,7 +2356,7 @@ def test_print_summary_plain_output_is_byte_for_byte_unchanged(capsys):
     """NO_COLOR must yield exactly the pre-F29 output — colour is presentation
     only and changes neither the action taxonomy nor the gutter alignment."""
     from sysforge import log
-    from sysforge.update import _print_summary
+    from sysforge.update.summary import _print_summary
 
     args = SimpleNamespace(verbose=1)
     saved = log._COLOR_MODE
@@ -2375,7 +2376,7 @@ def test_print_summary_colour_preserves_gutter_alignment(capsys):
     """The padding is emitted outside the SGR run, so columns line up on visible
     width rather than byte length."""
     from sysforge import log
-    from sysforge.update import _print_summary
+    from sysforge.update.summary import _print_summary
 
     args = SimpleNamespace(verbose=1)
     for mode in ("never", "always"):
@@ -2409,7 +2410,7 @@ def test_print_summary_unknown_action_colour_degrades_to_plain(capsys):
 def test_action_colours_cover_every_action_format():
     """The two dicts are keyed by the same action strings; a new action that
     lands in _ACTION_FORMATS without a colour is a drift this catches."""
-    from sysforge.update_summary import _ACTION_COLORS, _ACTION_FORMATS
+    from sysforge.update.summary import _ACTION_COLORS, _ACTION_FORMATS
 
     assert set(_ACTION_COLORS) == set(_ACTION_FORMATS)
 
@@ -2421,7 +2422,8 @@ def test_print_summary_frozen_always_shown_and_counted(capsys):
     package vanished from both the totals header and the per-package lines
     — even under ``-v`` — leaving a refusal that prints nothing.
     """
-    from sysforge.update import _UpdateResult, _print_summary
+    from sysforge.update.result import _UpdateResult
+    from sysforge.update.summary import _print_summary
     results = _make_summary_results() + [
         _UpdateResult("mesa", ["mesa"], "FROZEN", None, None,
                       Path("/tmp/mesa/PKGBUILD")),
@@ -2650,7 +2652,7 @@ def test_sysupgrade_holds_sudo_through_the_sentinel_prune(update_scenario, monke
     sentinel consume, whose boot-entry prune needs it once the upgrade has
     touched a kernel — a long -Syu used to let it prompt unattended."""
     import contextlib
-    from sysforge import update as up
+    from sysforge.update import command as up
     events = []
 
     @contextlib.contextmanager
@@ -2679,7 +2681,7 @@ def test_sysupgrade_holds_sudo_through_the_sentinel_prune(update_scenario, monke
 
 def test_no_sysupgrade_takes_no_extra_keepalive(update_scenario, monkeypatch):
     """3.4.0-B2: without a -Syu there is nothing to hold sudo for."""
-    from sysforge import update as up
+    from sysforge.update import command as up
     monkeypatch.setattr(up.sudo_session, "keepalive",
                         lambda **k: (_ for _ in ()).throw(AssertionError("keepalive")))
     kw = _up_to_date_scenario(update_scenario)
@@ -2951,7 +2953,7 @@ def test_record_build_failure_without_diagnosis(tmp_path):
 
 
 def test_update_emits_restart_line_when_stale(monkeypatch):
-    from sysforge import update
+    from sysforge.update import command as update
     from sysforge.primitives import restart_probe as rp
 
     rep = rp.StaleReport(
@@ -2971,7 +2973,7 @@ def test_update_restart_notice_names_kernel_not_some_packages(monkeypatch):
     """The kernel entry deliberately carries package=None; the notice must
     name the running kernel explicitly rather than degrading to the
     "some packages" fallback that hides the single highest-value message."""
-    from sysforge import update
+    from sysforge.update import command as update
     from sysforge.primitives import restart_probe as rp
 
     rep = rp.StaleReport(
@@ -2990,7 +2992,7 @@ def test_update_restart_notice_names_kernel_not_some_packages(monkeypatch):
 def test_update_restart_notice_falls_back_when_package_unknown(monkeypatch):
     """A non-kernel entry with no owning package still falls back to "some
     packages" — only the kernel entry gets the special-cased wording."""
-    from sysforge import update
+    from sysforge.update import command as update
     from sysforge.primitives import restart_probe as rp
 
     rep = rp.StaleReport(
@@ -3007,7 +3009,7 @@ def test_update_restart_notice_falls_back_when_package_unknown(monkeypatch):
 
 
 def test_update_silent_when_nothing_stale(monkeypatch):
-    from sysforge import update
+    from sysforge.update import command as update
     from sysforge.primitives import restart_probe as rp
 
     rep = rp.StaleReport(entries=[], highest_tier=None, partial=False)
@@ -3020,7 +3022,7 @@ def test_update_silent_when_nothing_stale(monkeypatch):
 
 def test_update_restart_notice_never_raises(monkeypatch):
     # A probe failure must not fail the update that already succeeded.
-    from sysforge import update
+    from sysforge.update import command as update
 
     def boom(**kw):
         raise OSError("procfs unavailable")
@@ -3080,7 +3082,7 @@ def _snapshot_around_syu(scenario, monkeypatch, before, after):
     """Stub the local-DB read so it flips once the -Syu transaction has run."""
     def _fake():
         return dict(after) if _syu_fired(scenario) else dict(before)
-    monkeypatch.setattr("sysforge.update.get_all_installed_packages", _fake)
+    monkeypatch.setattr("sysforge.update.command.get_all_installed_packages", _fake)
 
 
 def test_sysupgrade_report_itemizes_version_changes(
@@ -3137,7 +3139,7 @@ def test_sysupgrade_report_survives_a_probe_failure(
         if calls["n"] == 1:
             return {"htop": "3.3.0-1"}
         raise RuntimeError("local db unreadable")
-    monkeypatch.setattr("sysforge.update.get_all_installed_packages", _boom)
+    monkeypatch.setattr("sysforge.update.command.get_all_installed_packages", _boom)
     update_scenario.run(_make_args(offline=False, sysupgrade=True), **kw)
     assert _syu_fired(update_scenario)
     assert update_scenario.exit_code == 0
@@ -3148,7 +3150,7 @@ def test_sysupgrade_report_survives_a_probe_failure(
 
 def test_result_summary_carries_via_labels():
     """3.2.0-B31: _build_result_summary threads the split-member label through."""
-    from sysforge.update import _build_result_summary
+    from sysforge.update.command import _build_result_summary
     r = _partial_replacement_result()
     summary = _build_result_summary(
         results=[r],
@@ -3259,7 +3261,7 @@ def test_include_stage_owned_builds_toolchain_first_then_restamps(update_scenari
         patch("sysforge.primitives.stage_ownership.KERNEL_PATH",
               update_scenario.src_root.parent / "nope-kernel.toml"),
         patch("sysforge.primitives.stage_ownership.TOOLCHAIN_PATH", toolchain_path),
-        patch("sysforge.update.get_toolchain_fingerprint",
+        patch("sysforge.update.command.get_toolchain_fingerprint",
               side_effect=["fp-before", "fp-after"]),
     ):
         builds = update_scenario.run(
@@ -3275,7 +3277,7 @@ def test_include_stage_owned_builds_toolchain_first_then_restamps(update_scenari
 def test_without_toolchain_in_batch_single_pass_one_fingerprint_read(update_scenario):
     update_scenario.add_pkg("foo", "pkgname=foo\npkgver=2\npkgrel=1\n")
     update_scenario.record("foo", "1", "1", source="local")
-    with patch("sysforge.update.get_toolchain_fingerprint",
+    with patch("sysforge.update.command.get_toolchain_fingerprint",
                side_effect=["fp-only"]) as fp:
         builds = update_scenario.run(
             _make_args(), installed={"foo": "1-1"}, foreign={"foo": "1-1"})
@@ -3285,7 +3287,7 @@ def test_without_toolchain_in_batch_single_pass_one_fingerprint_read(update_scen
 
 def test_split_toolchain_first_by_owner_stamp_and_config(tmp_path, monkeypatch):
     from types import SimpleNamespace
-    from sysforge.update_assemble import split_toolchain_first
+    from sysforge.update.assemble import split_toolchain_first
     from sysforge.primitives import stage_ownership
     monkeypatch.setattr(stage_ownership, "TOOLCHAIN_PATH", tmp_path / "none.toml")
     monkeypatch.setattr(stage_ownership, "KERNEL_PATH", tmp_path / "none.toml")
@@ -3390,7 +3392,7 @@ def test_update_smoke_unknown_change_set_when_snapshot_fails(update_scenario, mo
         if n["calls"] == 1:
             return {"htop": "3.3.0-1"}
         raise RuntimeError("local db unreadable")
-    monkeypatch.setattr("sysforge.update.get_all_installed_packages", _boom)
+    monkeypatch.setattr("sysforge.update.command.get_all_installed_packages", _boom)
     update_scenario.run(_make_args(offline=False, sysupgrade=True), **kw)
     assert calls == [None]
     assert update_scenario.exit_code == 0
@@ -3435,9 +3437,9 @@ def test_plan_review_mark_reads_accepted_baseline(tmp_path):
               reviewed_commit="legacy")
     run = SimpleNamespace(bs=bs)
     r = SimpleNamespace(pkgbase="foo", pkgnames=["lib32-foo"])
-    assert sysforge.update._reviewed_for(run, r) == "legacy"
+    assert sysforge.update.command._reviewed_for(run, r) == "legacy"
     bs.set_reviewed("foo", "accepted")
-    assert sysforge.update._reviewed_for(run, r) == "accepted"
+    assert sysforge.update.command._reviewed_for(run, r) == "accepted"
 
 
 def test_untrusted_change_refused_without_terminal_exits_1(
@@ -3512,7 +3514,7 @@ def test_aur_disabled_package_reported_not_failed(update_scenario, capsys):
 def test_aur_name_cache_warm_only_when_tracking_aur(update_scenario, monkeypatch):
     """C1: an AUR-free user's update makes no AUR name-list request."""
     calls = []
-    monkeypatch.setattr("sysforge.update.fetch_aur_name_cache",
+    monkeypatch.setattr("sysforge.update.command.fetch_aur_name_cache",
                         lambda *a, **k: calls.append(1))
     update_scenario.fake_sync()
     update_scenario.add_pkg("htop", "pkgname=htop\npkgver=3.4.1\npkgrel=1\n")
@@ -3583,7 +3585,7 @@ def test_sysupgrade_runs_before_the_build(update_scenario):
 def test_sysupgrade_rereads_the_toolchain_identity_after_it_runs(update_scenario, monkeypatch):
     """Builds are stamped with the fingerprint of the compiler they used: the
     one the early -Syu installed, not the one Phase 0 saw."""
-    from sysforge import update
+    from sysforge.update import command as update
     kw = _outdated_scenario(update_scenario)
     update_scenario.fake_sync()
     update_scenario.set_preview(["clang"])
@@ -3666,7 +3668,7 @@ def test_early_sysupgrade_feeds_the_report_and_the_smoke_check(
 
 def test_early_sysupgrade_asks_first_at_a_terminal(update_scenario, monkeypatch, capsys):
     """The plan's confirmation covers it (4.1.0-F9); declining changes nothing."""
-    from sysforge import update
+    from sysforge.update import command as update
     kw = _outdated_scenario(update_scenario)
     update_scenario.fake_sync()
     update_scenario.set_preview(["firefox"])

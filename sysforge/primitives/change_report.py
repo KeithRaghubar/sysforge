@@ -146,7 +146,7 @@ def _fmt_row(row: ChangeRow, *, name_width: int, show_size: bool) -> str:
     old_ver = row.old.version if row.old else None
     new_ver = row.new.version if row.new else None
     # equal_marker=False: a stage reports what it applied, so an unchanged
-    # version still reads as a transition (matching update_summary._fmt_pkg).
+    # version still reads as a transition (matching update.summary._fmt_pkg).
     pair_text = version_pair(old_ver, new_ver, equal_marker=False, classify=True)
     line = f"{row.name:<{name_width}}  {pair_text}"
 
@@ -227,7 +227,7 @@ def render(
     """Render the change summary line-by-line through ``emit``.
 
     ``emit`` defaults to :func:`print` so tests capture stdout, mirroring
-    ``update_summary._print_result_summary``; the runner passes a ``log.ui``
+    ``update.summary._print_result_summary``; the runner passes a ``log.ui``
     binding so the summary lands in the unified log too. Indentation matches
     that renderer's two-space label / four-space body grammar.
     """

@@ -767,7 +767,7 @@ def frozen_policy():
 # Drives a verb through the *real* parser + dispatcher and captures the
 # observable surface — exit code, stdout/stderr, and parsed log lines
 # (level/tag/message) — so behavior tests assert on what a verb DOES rather
-# than patching its internals. Replaces the `patch("sysforge.update.X")` style
+# than patching its internals. Replaces the `patch("sysforge.update.command.X")` style
 # with `run_cli(["update", ...])` + assertions on the captured result.
 #
 #   cli_capture(fn)  — capture core for any callable (e.g. a synthetic verb

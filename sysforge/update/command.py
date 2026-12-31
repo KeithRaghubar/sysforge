@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 
 """
-update.py — check for and rebuild outdated sysforge-managed packages
+update/command.py — check for and rebuild outdated sysforge-managed packages
 
 Iteration scope is the live install set: every installed AUR package
 (`pacman -Qm`) plus repo packages selected by an override in packages.toml.
@@ -55,7 +55,6 @@ _log = log.get_logger("UPDATE")
 import contextlib
 
 from sysforge import build_core
-from sysforge import update_plan
 from sysforge.build_core import _find_existing_artifacts
 from sysforge.verbs.shared import entry_is_inert
 from sysforge.pipeline.state import (
@@ -145,19 +144,10 @@ from sysforge.primitives.toolchain_preflight import (
     run_preflight as run_toolchain_preflight,
 )
 from sysforge.ui import progress as _ui_progress  # noqa: E402
-from sysforge.update_assemble import split_toolchain_first
-from sysforge.update_assemble import _assemble_package_set
-from sysforge.update_result import _UpdateResult
-from sysforge.update_summary import (
-    ResultSummary,
-    _pkgbase_label,
-    _print_result_summary,
-    _print_summary,
-    render_versions_report,
-)
-from sysforge.update_split import annotate_split_members
-from sysforge.update_sync import _sync_sources
-from sysforge.update_version import _check_one_pkgbase
+from sysforge.update import assemble, plan, split, summary, sync, version
+from sysforge.update.plan import Plan
+from sysforge.update.result import _UpdateResult
+from sysforge.update.summary import ResultSummary
 
 # Escape sequences to restore the terminal after an interrupted child that
 # entered alt-screen / hid the cursor / left SGR state set (e.g. a pager
@@ -608,7 +598,7 @@ def _detect_stage_owned_updates(
         owner = entry.get("owner_stage", "")
         if entry.get("source") == "repo":
             # 3.0.0-B1: stage-owned packages are excluded from the walk and so
-            # from _sync_sources, which leaves a `source = "repo"` checkout on
+            # from sync._sync_sources, which leaves a `source = "repo"` checkout on
             # the detached-HEAD pin `_pin_repo_checkout` left behind — it only
             # advances inside the owning stage's own run. _check_one_pkgbase
             # would compare the installed version against that pinned tree's
@@ -627,7 +617,7 @@ def _detect_stage_owned_updates(
                 advisories.append((pkgbase, installed_ver, candidate_ver, owner))
             continue
         try:
-            r = _check_one_pkgbase(
+            r = version._check_one_pkgbase(
                 pkgbase, pkgnames, entry, sync_failures, all_installed,
                 set(), skip_sync_check, rpc_version_by_base, False, None,
                 pacman_updates_map,
@@ -700,13 +690,13 @@ def _build_result_summary(
 ) -> ResultSummary:
     """Assemble a ``ResultSummary`` from ``update``'s per-run state.
 
-    Lives here (not in ``update_summary.py``) because it reads ``results``,
+    Lives here (not in ``update/summary.py``) because it reads ``results``,
     keeping the renderer pure.
     """
     versions = {
         r.pkgbase: (r.installed_ver, r.pkgbuild_ver) for r in results
     }
-    labels = {r.pkgbase: _pkgbase_label(r) for r in results if r.via}
+    labels = {r.pkgbase: summary._pkgbase_label(r) for r in results if r.via}
     return ResultSummary(
         built_pkgs=list(built_pkgs),
         failed_pkgs=list(failed_pkgs),
@@ -896,7 +886,7 @@ class UpdateRun:
     # What the review before the upgrade decided (4.1.0-F9).
     early_review: build_core.BuildOutcome = field(default_factory=build_core.BuildOutcome)
     # What this run is about to change (3.1.0-F4); built by _phase_plan.
-    plan: "update_plan.Plan | None" = None
+    plan: Plan | None = None
     # The pkgbases whose build times the confirmed plan listed (4.2.0-F8).
     timed_bases: frozenset[str] = frozenset()
     # Phase 5: build
@@ -1253,7 +1243,7 @@ def _phase_assemble(run: UpdateRun) -> int | None:
     except OptOutError as e:
         _log.error(str(e))
         return 1
-    packages, run.unrecorded_names, run.stage_owned_packages = _assemble_package_set(
+    packages, run.unrecorded_names, run.stage_owned_packages = assemble._assemble_package_set(
         run.args, run.bs, run.config, run.build_cfg, run.overrides_by_name,
         opted_out=opted_out,
     )
@@ -1310,7 +1300,7 @@ def _cached_rpc_versions() -> dict[str, str]:
 def _phase_source_sync(run: UpdateRun) -> int | None:
     """Phase 2: Source sync."""
     with run.timer.phase("source sync"):
-        run.sync_failures = _sync_sources(run.pkgbase_map, run.pkgbase_entry, run.args)
+        run.sync_failures = sync._sync_sources(run.pkgbase_map, run.pkgbase_entry, run.args)
     # A pkgbase first resolved this run (a split base, 3.5.0-B108) is usable now,
     # not only on the next run.
     run.rpc_version_by_base.update(_cached_rpc_versions())
@@ -1360,7 +1350,7 @@ def _phase_version_check(run: UpdateRun) -> int | None:
     with ThreadPoolExecutor(max_workers=8) as pool:
         futures = {
             pool.submit(
-                _check_one_pkgbase, pkgbase, pkgnames,
+                version._check_one_pkgbase, pkgbase, pkgnames,
                 run.pkgbase_entry[pkgbase], run.sync_failures, run.all_installed,
                 run.unrecorded_names, run.skip_sync_check, run.rpc_version_by_base,
                 force_devel,
@@ -1380,7 +1370,7 @@ def _phase_version_check(run: UpdateRun) -> int | None:
     # 3.2.0-B31: name the members actually driving each split pkgbase and
     # flag any member a stock repo package displaced, so the summary can say
     # why a replaced package's pkgbase is still being rebuilt.
-    annotate_split_members(run.results, run.pkgbase_entry, run.all_installed)
+    split.annotate_split_members(run.results, run.pkgbase_entry, run.all_installed)
     run.timer.stop()
 
 
@@ -1390,7 +1380,7 @@ def _phase_summary(run: UpdateRun) -> int | None:
     # two overlapping reports for one walk (3.1.0-F6).
     # --json (3.4.0-F7) replaces the summary with the dry-run document.
     if not getattr(run.args, "versions", False) and not json_out.requested(run.args):
-        _print_summary(run.results, run.args)
+        summary._print_summary(run.results, run.args)
 
     _ui_progress.phase("checking toolchain and flag drift")
     run.timer.start("drift detection")
@@ -1630,7 +1620,7 @@ def _phase_flag_drift(run: UpdateRun) -> int | None:
             skip_sync_check=run.skip_sync_check,
             offline=run.offline,
         )
-        render_versions_report(
+        summary.render_versions_report(
             run.results,
             versions_stage_owned,
             devel_resolved=bool(getattr(run.args, "devel", False)),
@@ -1695,7 +1685,7 @@ def _dry_run_document(run: UpdateRun) -> dict:
              "estimated_build_seconds": build_seconds.get(r.pkgbase),
              "library_changes": [
                  {"library": c.stem, "from": c.old, "to": c.new}
-                 for c in update_plan.changes_for(r, run.lib_changes)]}
+                 for c in plan.changes_for(r, run.lib_changes)]}
             for r in run.results
         ],
         "drift": {
@@ -1789,7 +1779,7 @@ def _reviewed_for(run: UpdateRun, r) -> str | None:
     return run.bs.reviewed_commit(r.pkgbase, r.pkgnames)
 
 
-def _build_run_plan(run: UpdateRun) -> update_plan.Plan:
+def _build_run_plan(run: UpdateRun) -> Plan:
     pol = run.review_policy
     review_marks: set[str] = set()
     if pol.mode == MODE_PROMPT:
@@ -1801,7 +1791,7 @@ def _build_run_plan(run: UpdateRun) -> update_plan.Plan:
                 review_marks.add(r.pkgbase)
     sandbox = build_sandbox.get_policy()
     sandbox_marks: dict[str, str] = {}
-    if run.to_build and update_plan.profiles_override_sandbox(run.config):
+    if run.to_build and plan.profiles_override_sandbox(run.config):
         cgroups = load_conflict_groups()
         for r in run.to_build:
             entry = _entry_for(run, r)
@@ -1809,7 +1799,7 @@ def _build_run_plan(run: UpdateRun) -> update_plan.Plan:
             if now is not None and now != sandbox.enabled:
                 sandbox_marks[r.pkgbase] = ("sandboxed: profile override" if now
                                             else "host build: profile override")
-    return update_plan.build_plan(
+    return plan.build_plan(
         to_build=run.to_build, pending_pacman_upgrade=run.pending_pacman_upgrade,
         sysupgrade_pending=run.sysupgrade_pending, promoted=run.promoted,
         sysupgrade_deferred=run.sysupgrade_deferred,
@@ -1817,7 +1807,7 @@ def _build_run_plan(run: UpdateRun) -> update_plan.Plan:
         review_marks=review_marks,
         sandbox_marks=sandbox_marks,
         build_seconds=_build_seconds(run),
-        posture=update_plan.posture_line(pol, sandbox, net_policy.get_policy()),
+        posture=plan.posture_line(pol, sandbox, net_policy.get_policy()),
     )
 
 
@@ -1980,7 +1970,7 @@ def _phase_plan(run: UpdateRun) -> int | None:
         if json_out.requested(run.args):
             json_out.emit("update-dry-run", _dry_run_document(run))
         else:
-            for line in update_plan.render_plan(run.plan):
+            for line in plan.render_plan(run.plan):
                 _log.ui(line)
         _emit_timings(run.timer, run.args)
         return 0
@@ -2025,7 +2015,7 @@ def _phase_confirm(run: UpdateRun) -> int | None:
             _log.info(f"plan confirmation skipped: {no_prompt_reason()}")
         return None
     _ui_progress.phase(None)
-    for line in update_plan.render_plan(run.plan):
+    for line in plan.render_plan(run.plan):
         _log.ui(line)
     answer = prompt_choice(":: Proceed? [Y/n] ", ("y", "yes", "n", "no"),
                            default="y", eof_default="n")
@@ -2159,7 +2149,7 @@ def _phase_build(run: UpdateRun) -> int | None:
         # own pass first. Then the fingerprint is re-read from the compiler
         # now on disk, so the rest builds against — and is stamped with — the
         # new toolchain, instead of a mix of old and new under a stale stamp.
-        toolchain_first, to_build_rest = split_toolchain_first(
+        toolchain_first, to_build_rest = assemble.split_toolchain_first(
             run.to_build, BuildState(run.state_dir))
         if toolchain_first and to_build_rest:
             _log.ui(
@@ -2311,7 +2301,7 @@ def _install_and_report(run: UpdateRun, credentials: contextlib.ExitStack) -> in
     pgo_staleness_lines = [package_pgo.staleness_line(r, _threshold)
                      for r in package_pgo.take_skew_reports()
                      if package_pgo.is_stale(r, _threshold)]
-    summary = _build_result_summary(
+    totals = _build_result_summary(
         results=run.results,
         built_pkgs=run.built_pkgs,
         failed_pkgs=run.failed_pkgs,
@@ -2333,7 +2323,7 @@ def _install_and_report(run: UpdateRun, credentials: contextlib.ExitStack) -> in
     )
     # Route through _log.ui (not bare print) so the end-of-run summary is
     # mirrored into the unified log the way the old inline block was.
-    _print_result_summary(summary, emit=_log.ui)
+    summary._print_result_summary(totals, emit=_log.ui)
     _emit_restart_notice(emit=_log.ui)
 
     _emit_timings(run.timer, run.args)

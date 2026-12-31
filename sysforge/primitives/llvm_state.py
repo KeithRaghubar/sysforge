@@ -707,7 +707,7 @@ def render_preflight(report: LlvmPreflightReport, *, verbose: bool = False) -> s
     """Render a human-readable pre-flight table.
 
     Output style matches the action-tag block from
-    :func:`sysforge.update._print_summary` (``  [TAG] ...`` with a 17-col
+    :func:`sysforge.update.summary._print_summary` (``  [TAG] ...`` with a 17-col
     gutter). Returns the rendered text rather than printing it; callers route
     it through ``log.ui`` (never bare ``print``) so the block reaches the
     unified run-log (2.6.1-F10).

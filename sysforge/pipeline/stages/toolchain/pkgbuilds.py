@@ -54,7 +54,7 @@ def sync_pkgbuild_dirs(
     """
     Sync each unique resolved PKGBUILD directory through ``SourceSyncScheduler``.
 
-    Mirrors the pattern in ``sysforge.update._sync_sources``: a single batched
+    Mirrors the pattern in ``sysforge.update.sync._sync_sources``: a single batched
     AUR RPC short-circuit followed by sequential per-pkgbase requests. Each
     pkgbase is classified as ``source="repo"`` (in any pacman sync DB) or
     ``source="aur"`` via a single batched ``pacman -Si`` (``repo_packages``)
@@ -74,7 +74,7 @@ def sync_pkgbuild_dirs(
     their local edits.
     """
     from sysforge.primitives.aur import repo_packages
-    from sysforge.update_sync import _resolve_fetch_timeout
+    from sysforge.update.sync import _resolve_fetch_timeout
 
     git_cfg = (prim_config.load_sysforge_toml().get("git", {}) or {})
     aur_cfg = (prim_config.load_sysforge_toml().get("aur", {}) or {})
@@ -120,7 +120,7 @@ def sync_pkgbuild_dirs(
     ]
 
     # Repo packages have no AUR-RPC entry; priming the RPC with their
-    # names just wastes a request. Mirrors update.py:_sync_sources.
+    # names just wastes a request. Mirrors update/command.py:_sync_sources.
     aur_bases = [r.pkgbase for r in reqs if r.source != "repo"]
     if aur_bases:
         scheduler._ensure_rpc(aur_bases)

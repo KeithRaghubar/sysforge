@@ -89,7 +89,7 @@ def test_no_user_facing_text_names_git_pull():
     """3.5.0-B2: source sync is the scheduler's fetch + fast-forward, so the
     update summary row, `update --offline` help and the makepkg dependency
     hint must not describe or recommend `git pull`."""
-    from sysforge.update_summary import _ACTION_FORMATS
+    from sysforge.update.summary import _ACTION_FORMATS
     tag, label, row = _ACTION_FORMATS["PULL_FAILED"]
     assert (tag, label) == ("SYNC_FAILED", "sync failed")
     assert "git pull" not in row and "source sync failed" in row

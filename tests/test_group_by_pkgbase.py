@@ -6,7 +6,7 @@ from sysforge.primitives.build_state import group_by_pkgbase
 
 RECORD = {"pkgbase": "e2e-hello", "build_mode": "source_built",
           "pkgbuild_dir": "/home/demo/e2e/e2e-hello"}
-# What update_assemble gives a member with no source-built record.
+# What update.assemble gives a member with no source-built record.
 STAND_IN = {"pkgbase": "e2e-hello", "pkgbuild_dir": "/home/demo/src/e2e-hello"}
 
 

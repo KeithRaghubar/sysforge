@@ -23,7 +23,7 @@ Suite at baseline: **8229 tests passing**, total **91.5%**.
 |---|---|
 | **TOTAL** | **91.5%** |
 | `sysforge/cli.py` | 89.8% |
-| `sysforge/update.py` | 88.6% |
+| `sysforge/update/command.py` | 88.6% |
 | `sysforge/build_core.py` | 94.0% |
 | `sysforge/doctor.py` | 90.6% |
 | `sysforge/build/makepkg_wrapper.py` | 87.0% |

@@ -19,7 +19,7 @@ covered (renamed and stock spellings), so a split set opts out together and a
 candidate is matched by name with no ``%BASE%`` lookup.
 
 Written only through ``verbs.shared.forget_packages(opt_out=…)``; subtracted in
-``update_assemble._assemble_package_set``; cleared only by an explicit
+``update.assemble._assemble_package_set``; cleared only by an explicit
 adoption (``build <pkg>``, ``update <pkg>``, ``packages add <pkg>``).
 """
 from __future__ import annotations

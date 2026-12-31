@@ -56,6 +56,12 @@ https://keepachangelog.com/en/1.1.0/
   - **Before:** they said `[MESAPGO]`, whatever package was built.
   - **Now:** `[PKGPGO]`, and the module behind `build --pgo` is `package_pgo.py`. Nothing else changes.
 
+---
+
+- **`4.2.0-F19` — the code behind `sysforge update` is one package, `sysforge/update/`.**
+  - **Before:** `update.py` and eight `update_*.py` files sat among the other commands.
+  - **Now:** they are modules of one package. No behaviour changes.
+
 ## Removed
 
 - **`4.0.1-F8` — the PGO and BOLT toolchain build is gone: `run toolchain` installs the repos' LLVM, or builds

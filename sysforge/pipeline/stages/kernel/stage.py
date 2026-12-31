@@ -246,9 +246,9 @@ class KernelStage(Stage):
                 fdo.run_fdo_capture(pkgname, fdo_propeller, options.dry_run)
                 return
 
-        # A1: per-kernel toolchain drift. update.py's drift sweep skips
+        # A1: per-kernel toolchain drift. update/command.py's drift sweep skips
         # stage-owned packages (the kernel is one), so this stage owns the
-        # drift signal for its own package. Same shape as update.py:1180-1205.
+        # drift signal for its own package. Same shape as update/command.py:1180-1205.
         # Compared with what this run builds with, not the active variant: a
         # kernel kept on the other compiler (kernel.toml / --toolchain) records
         # that compiler, so it would otherwise warn on every run (3.5.0-B126).

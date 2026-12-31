@@ -9,7 +9,7 @@ import pytest
 
 from sysforge.primitives import aur, build_prep, git_ops, source_sync, vcs_pkgver
 from sysforge.primitives.net_policy import NetworkFrozen
-from sysforge.update_common import _SYNC_BLOCKING_STATUSES
+from sysforge.update.common import _SYNC_BLOCKING_STATUSES
 
 
 def test_aur_clone_denied_when_frozen(frozen_policy, tmp_path, monkeypatch):

@@ -14,9 +14,9 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from sysforge import update as up
-from sysforge.update import _consume_pacman_hook_sentinels
-from sysforge.update import _consume_artifact_sentinel
+from sysforge.update import command as up
+from sysforge.update.command import _consume_pacman_hook_sentinels
+from sysforge.update.command import _consume_artifact_sentinel
 
 
 def _stub_logger():
@@ -25,14 +25,14 @@ def _stub_logger():
     The real Logger uses __slots__, so per-attribute patching fails.
     Replace the whole logger instead.
     """
-    return patch("sysforge.update._log", MagicMock())
+    return patch("sysforge.update.command._log", MagicMock())
 
 
 def test_no_sentinel_dir_is_silent(tmp_path):
     """Older installs that predate the libalpm hooks have no sentinels dir;
     the consumer must skip silently rather than fatal."""
     missing = tmp_path / "missing"
-    with patch("sysforge.update._SENTINEL_DIR", missing), _stub_logger() as mock_log:
+    with patch("sysforge.update.command._SENTINEL_DIR", missing), _stub_logger() as mock_log:
         _consume_pacman_hook_sentinels()
     mock_log.warn.assert_not_called()
 
@@ -43,7 +43,7 @@ def test_kernel_sentinel_warns_and_unlinks(tmp_path):
     kernel = sentinels / "kernel"
     kernel.write_text("2026-05-07T18:00:00Z\nlinux\n")
 
-    with patch("sysforge.update._SENTINEL_DIR", sentinels), _stub_logger() as mock_log:
+    with patch("sysforge.update.command._SENTINEL_DIR", sentinels), _stub_logger() as mock_log:
         _consume_pacman_hook_sentinels()
 
     assert not kernel.exists()
@@ -57,7 +57,7 @@ def test_toolchain_sentinel_warns_and_unlinks(tmp_path):
     toolchain = sentinels / "toolchain"
     toolchain.write_text("2026-05-07T18:00:00Z\nllvm\n")
 
-    with patch("sysforge.update._SENTINEL_DIR", sentinels), _stub_logger() as mock_log:
+    with patch("sysforge.update.command._SENTINEL_DIR", sentinels), _stub_logger() as mock_log:
         _consume_pacman_hook_sentinels()
 
     assert not toolchain.exists()
@@ -74,7 +74,7 @@ def test_buildstate_sentinel_unlinked_silently(tmp_path):
     buildstate = sentinels / "buildstate"
     buildstate.write_text("2026-05-07T18:00:00Z\n")
 
-    with patch("sysforge.update._SENTINEL_DIR", sentinels), _stub_logger() as mock_log:
+    with patch("sysforge.update.command._SENTINEL_DIR", sentinels), _stub_logger() as mock_log:
         _consume_pacman_hook_sentinels()
 
     assert not buildstate.exists()
@@ -87,7 +87,7 @@ def test_all_sentinels_consumed_in_one_pass(tmp_path):
     for name in ("kernel", "toolchain", "buildstate"):
         (sentinels / name).write_text("ts\n")
 
-    with patch("sysforge.update._SENTINEL_DIR", sentinels), _stub_logger() as mock_log:
+    with patch("sysforge.update.command._SENTINEL_DIR", sentinels), _stub_logger() as mock_log:
         _consume_pacman_hook_sentinels()
 
     for name in ("kernel", "toolchain", "buildstate"):
@@ -106,7 +106,7 @@ def test_silent_consume_unlinks_without_warning(tmp_path):
     for name in ("kernel", "toolchain", "buildstate"):
         (sentinels / name).write_text("ts\n")
 
-    with patch("sysforge.update._SENTINEL_DIR", sentinels), _stub_logger() as mock_log:
+    with patch("sysforge.update.command._SENTINEL_DIR", sentinels), _stub_logger() as mock_log:
         _consume_pacman_hook_sentinels(silent=True)
 
     for name in ("kernel", "toolchain", "buildstate"):
@@ -121,7 +121,7 @@ def test_silent_default_is_false(tmp_path):
     sentinels.mkdir()
     (sentinels / "toolchain").write_text("ts\n")
 
-    with patch("sysforge.update._SENTINEL_DIR", sentinels), _stub_logger() as mock_log:
+    with patch("sysforge.update.command._SENTINEL_DIR", sentinels), _stub_logger() as mock_log:
         _consume_pacman_hook_sentinels()
 
     assert mock_log.warn.call_count == 1
@@ -149,7 +149,7 @@ def test_reconcile_skips_packages_absent_from_sync_repos(tmp_path):
     def fake_sync_version(name):
         return "24.1-1" if name == "mesa" else None  # -git pkg not in repos
 
-    with patch("sysforge.update._SENTINEL_DIR", sentinels), \
+    with patch("sysforge.update.command._SENTINEL_DIR", sentinels), \
          patch("sysforge.primitives.pacman.get_pacman_sync_version",
                side_effect=fake_sync_version), _stub_logger():
         up._reconcile_external_demotions(bs)
@@ -179,9 +179,9 @@ def test_reminder_sentinels_swallowed_on_body_exception(tmp_path):
         (sentinels / "toolchain").write_text("ts\nllvm\n")
         raise RuntimeError("interrupted after Phase 6.5")
 
-    with patch("sysforge.update._SENTINEL_DIR", sentinels), \
-         patch("sysforge.update._cmd_update_body", side_effect=boom), \
-         patch("sysforge.update._suppress_pagers_in_env"), _stub_logger():
+    with patch("sysforge.update.command._SENTINEL_DIR", sentinels), \
+         patch("sysforge.update.command._cmd_update_body", side_effect=boom), \
+         patch("sysforge.update.command._suppress_pagers_in_env"), _stub_logger():
         with pytest.raises(RuntimeError):
             up.cmd_update(MagicMock(interactive=False))
 
@@ -201,7 +201,7 @@ def _artifacts_sentinel(tmp_path):
 
 
 def test_artifact_sentinel_absent_is_noop(tmp_path):
-    with patch("sysforge.update._SENTINEL_DIR", tmp_path / "none"), \
+    with patch("sysforge.update.command._SENTINEL_DIR", tmp_path / "none"), \
          _stub_logger() as mock_log:
         _consume_artifact_sentinel()
     mock_log.warn.assert_not_called()
@@ -209,7 +209,7 @@ def test_artifact_sentinel_absent_is_noop(tmp_path):
 
 def test_artifact_sentinel_clean_is_silent_and_unlinks(tmp_path):
     sentinels = _artifacts_sentinel(tmp_path)
-    with patch("sysforge.update._SENTINEL_DIR", sentinels), \
+    with patch("sysforge.update.command._SENTINEL_DIR", sentinels), \
          patch("sysforge.primitives.artifacts.iter_drifted", return_value=[]), \
          patch("sysforge.primitives.artifacts.iter_offerable", return_value=[]), \
          patch("sysforge.primitives.artifacts.ArtifactRegistry"), \
@@ -222,7 +222,7 @@ def test_artifact_sentinel_clean_is_silent_and_unlinks(tmp_path):
 
 def test_artifact_sentinel_drift_warns_with_counts(tmp_path):
     sentinels = _artifacts_sentinel(tmp_path)
-    with patch("sysforge.update._SENTINEL_DIR", sentinels), \
+    with patch("sysforge.update.command._SENTINEL_DIR", sentinels), \
          patch("sysforge.primitives.artifacts.iter_drifted",
                return_value=[object(), object()]), \
          patch("sysforge.primitives.artifacts.iter_offerable",
@@ -245,7 +245,7 @@ def test_artifact_sentinel_drift_warns_with_counts(tmp_path):
 
 def test_artifact_sentinel_only_candidates_omits_drift_clause(tmp_path):
     sentinels = _artifacts_sentinel(tmp_path)
-    with patch("sysforge.update._SENTINEL_DIR", sentinels), \
+    with patch("sysforge.update.command._SENTINEL_DIR", sentinels), \
          patch("sysforge.primitives.artifacts.iter_drifted", return_value=[]), \
          patch("sysforge.primitives.artifacts.iter_offerable",
                return_value=[object()]), \
@@ -260,7 +260,7 @@ def test_artifact_sentinel_only_candidates_omits_drift_clause(tmp_path):
 
 def test_artifact_sentinel_silent_flag_unlinks_without_warn(tmp_path):
     sentinels = _artifacts_sentinel(tmp_path)
-    with patch("sysforge.update._SENTINEL_DIR", sentinels), _stub_logger() as mock_log:
+    with patch("sysforge.update.command._SENTINEL_DIR", sentinels), _stub_logger() as mock_log:
         _consume_artifact_sentinel(silent=True)
     mock_log.warn.assert_not_called()
     assert not (sentinels / "artifacts").exists()
@@ -269,7 +269,7 @@ def test_artifact_sentinel_silent_flag_unlinks_without_warn(tmp_path):
 def test_artifact_sentinel_corrupt_registry_swallowed(tmp_path):
     sentinels = _artifacts_sentinel(tmp_path)
     from sysforge.primitives import artifacts as _a
-    with patch("sysforge.update._SENTINEL_DIR", sentinels), \
+    with patch("sysforge.update.command._SENTINEL_DIR", sentinels), \
          patch("sysforge.primitives.artifacts.ArtifactRegistry",
                side_effect=_a.ArtifactError("corrupt")), \
          _stub_logger() as mock_log:
@@ -285,7 +285,7 @@ def test_kernel_sentinel_prunes_managed_boot_entries(tmp_path):
     sentinels.mkdir()
     (sentinels / "kernel").touch()
     calls = []
-    with patch("sysforge.update._SENTINEL_DIR", sentinels), _stub_logger(), \
+    with patch("sysforge.update.command._SENTINEL_DIR", sentinels), _stub_logger(), \
          patch.object(kconfig, "load", lambda: kconfig.KernelConfig.from_toml({"enabled": True})), \
          patch.object(kinstall, "prune_boot_entries", lambda **kw: calls.append(kw)):
         up._consume_pacman_hook_sentinels(reminders_only=True)
@@ -298,7 +298,7 @@ def test_no_kernel_sentinel_no_prune(tmp_path):
     sentinels = tmp_path / "sentinels"
     sentinels.mkdir()
     calls = []
-    with patch("sysforge.update._SENTINEL_DIR", sentinels), _stub_logger(), \
+    with patch("sysforge.update.command._SENTINEL_DIR", sentinels), _stub_logger(), \
          patch.object(kinstall, "prune_boot_entries", lambda **kw: calls.append(kw)):
         up._consume_pacman_hook_sentinels(reminders_only=True)
     assert calls == []
@@ -319,7 +319,7 @@ def test_kernel_sentinel_prune_failure_still_unlinks(tmp_path):
     def boom(**kw):
         raise RuntimeError("[KERNEL] boot entry x: rm failed")
 
-    with patch("sysforge.update._SENTINEL_DIR", sentinels), _stub_logger(), \
+    with patch("sysforge.update.command._SENTINEL_DIR", sentinels), _stub_logger(), \
          patch.object(kconfig, "load", lambda: kconfig.KernelConfig.from_toml({"enabled": True})), \
          patch.object(kinstall, "prune_boot_entries", boom):
         up._consume_pacman_hook_sentinels(reminders_only=True)
@@ -331,7 +331,7 @@ def test_kernel_sentinel_prunes_when_silent(tmp_path):
     from sysforge.pipeline.stages.kernel import install as kinstall
     sentinels = _kernel_sentinel_dir(tmp_path)
     calls = []
-    with patch("sysforge.update._SENTINEL_DIR", sentinels), _stub_logger(), \
+    with patch("sysforge.update.command._SENTINEL_DIR", sentinels), _stub_logger(), \
          patch.object(kconfig, "load", lambda: kconfig.KernelConfig.from_toml({"enabled": True})), \
          patch.object(kinstall, "prune_boot_entries", lambda **kw: calls.append(kw)):
         up._consume_pacman_hook_sentinels(silent=True, reminders_only=True)
@@ -343,7 +343,7 @@ def test_kernel_sentinel_no_prune_when_disabled_but_still_unlinks(tmp_path):
     from sysforge.pipeline.stages.kernel import install as kinstall
     sentinels = _kernel_sentinel_dir(tmp_path)
     calls = []
-    with patch("sysforge.update._SENTINEL_DIR", sentinels), _stub_logger() as mock_log, \
+    with patch("sysforge.update.command._SENTINEL_DIR", sentinels), _stub_logger() as mock_log, \
          patch.object(kconfig, "load", lambda: kconfig.KernelConfig.from_toml({"enabled": True})), \
          patch.object(kinstall, "prune_boot_entries", lambda **kw: calls.append(kw)):
         up._consume_pacman_hook_sentinels(reminders_only=True, prune_boot_entries=False)
@@ -363,8 +363,8 @@ def test_cmd_update_prunes_only_on_mutating_runs(tmp_path, flag, expect_prune):
         setattr(args, flag, True)
     with patch.object(up, "_consume_pacman_hook_sentinels",
                       lambda *a, **k: seen.append(k.get("prune_boot_entries", True))), \
-         patch("sysforge.update._consume_artifact_sentinel"), \
-         patch("sysforge.update._cmd_update_body", return_value=0), \
-         patch("sysforge.update._suppress_pagers_in_env"), _stub_logger():
+         patch("sysforge.update.command._consume_artifact_sentinel"), \
+         patch("sysforge.update.command._cmd_update_body", return_value=0), \
+         patch("sysforge.update.command._suppress_pagers_in_env"), _stub_logger():
         up.cmd_update(args)
     assert seen and all(v is expect_prune for v in seen)

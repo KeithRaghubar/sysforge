@@ -671,7 +671,7 @@ def test_already_built_raises_on_message_match(tmp_path):
 def test_already_built_propagates_through_run_build(tmp_path):
     """Regression: _run_build's catch-all `except Exception` previously
     laundered AlreadyBuilt into RuntimeError("[tempfile_write_failed] ..."),
-    so update.py's `except AlreadyBuilt` branch never fired and packages
+    so update/command.py's `except AlreadyBuilt` branch never fired and packages
     with an existing .pkg.tar were misreported as build failures
     (`sysforge update --all --devel` surfaced the raw makepkg error).
     """

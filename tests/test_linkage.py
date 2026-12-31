@@ -13,13 +13,13 @@ from pathlib import Path
 
 import pytest
 
-from sysforge import update
+from sysforge.update import command as update
 from sysforge.primitives import (
     abi_check, deep_scan, install_reconcile, linkage, pacman, repair_queue,
 )
 from sysforge.primitives.build_state import BuildState
-from sysforge.update import UpdateRun
-from sysforge.update_result import _UpdateResult
+from sysforge.update.command import UpdateRun
+from sysforge.update.result import _UpdateResult
 from tests.elf_fixture import write_elf
 
 REPO = Path(__file__).resolve().parents[1]

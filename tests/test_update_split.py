@@ -12,8 +12,8 @@ rebuilding the pkgbase under the name of the package that was just removed.
 from pathlib import Path
 
 from sysforge.primitives.pkgbuild_meta import member_relations, parse_pkgbuild
-from sysforge.update_result import _UpdateResult
-from sysforge.update_split import annotate_split_members, detect_split_members
+from sysforge.update.result import _UpdateResult
+from sysforge.update.split import annotate_split_members, detect_split_members
 
 # Trimmed from the real AUR adwaita-icon-theme-git PKGBUILD: per-member
 # provides/conflicts override the (absent) globals, and reference a private

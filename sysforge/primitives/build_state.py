@@ -337,7 +337,7 @@ class BuildState:
         parse resolve correctly) plus the renamed installed-name lookup for the
         installed version — ``vercmp`` is name-agnostic, so drift is detected
         regardless of the suffix. ``origin_pkgbase`` is consumed in exactly one
-        place: the AUR RPC version rescue (``update_version._check_one_pkgbase``),
+        place: the AUR RPC version rescue (``update.version._check_one_pkgbase``),
         where a PKGBUILD with unresolvable bash expansion needs the RPC cache
         entry, which is keyed by the stock upstream base (``llvm``) not the
         renamed one. None for un-renamed builds. Sticky like the other

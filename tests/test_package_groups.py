@@ -91,7 +91,7 @@ def test_malformed_group_values_ignored():
 # ---------------------------------------------------------------------------
 
 def test_update_loader_expands_groups(tmp_path, capsys):
-    from sysforge.update import _load_overrides
+    from sysforge.update.command import _load_overrides
     p = tmp_path / "packages.toml"
     p.write_text(
         '[[package]]\nname = "pipewire"\nsource = "repo"\n'   # inert -> warns

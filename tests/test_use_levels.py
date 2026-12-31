@@ -239,5 +239,6 @@ def test_linkage_hook_loads_only_its_own_modules():
 
 def test_the_walk_sees_function_level_imports():
     """The guard is worth nothing if a deferred import hides an edge."""
-    assert "sysforge.primitives.linkage" in _imports("sysforge.update")
-    assert "sysforge.primitives.linkage" not in _imports("sysforge.update", at_load_only=True)
+    module = "sysforge.update.command"
+    assert "sysforge.primitives.linkage" in _imports(module)
+    assert "sysforge.primitives.linkage" not in _imports(module, at_load_only=True)

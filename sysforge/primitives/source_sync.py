@@ -5,7 +5,7 @@
 """
 source_sync.py — RPC-first, cache-backed source sync for AUR packages.
 
-Replaces the old `_sync_sources` in `update.py` with a scheduler that:
+Replaces the old `_sync_sources` in `update/command.py` with a scheduler that:
 
   1. Batches one AUR RPC ``info`` call for every known pkgbase (the entire
      run — `aur_info` already accepts the full list in a single request).
@@ -130,7 +130,7 @@ def is_vcs_pkgbase(pkgbase: str) -> bool:
     A ``-sysforge`` optimization rename is stripped first, so a renamed
     ``foo-git-sysforge`` is still VCS (3.5.0-B78). Public because the VCS
     question is asked outside this module too (``llvm_state``,
-    ``update_common``); ``_VCS_SUFFIXES`` stays the single home for the
+    ``update.common``); ``_VCS_SUFFIXES`` stays the single home for the
     suffix list.
     """
     rename = f"-{RENAME_SUFFIX}"

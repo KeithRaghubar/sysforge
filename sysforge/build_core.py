@@ -94,7 +94,7 @@ _log = log.get_logger("BUILD")
 class BuildTarget:
     """A single package to source-build.
 
-    ``update._UpdateResult`` already exposes all of these attributes, so it can
+    ``update.command._UpdateResult`` already exposes all of these attributes, so it can
     be passed to :func:`build_and_install` directly (duck-typed); ``BuildVerb``
     constructs ``BuildTarget`` from a parsed PKGBUILD.
     """
@@ -200,7 +200,7 @@ def target_from_pkgbuild(pkgbuild_path) -> BuildTarget:
 
 # ---------------------------------------------------------------------------
 # Built-artifact discovery + failure recording
-# (moved from update.py — both modules and the install_only scan use them)
+# (moved from update/command.py — both modules and the install_only scan use them)
 # ---------------------------------------------------------------------------
 
 def _find_existing_artifacts(

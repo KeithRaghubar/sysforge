@@ -29,7 +29,7 @@ from sysforge.primitives.resource_guard import lift_for_child
 _PAGER_KEYS = ("PAGER", "LESS")
 
 # The user's own PAGER/LESS, saved before a batch run overrides them for its
-# subprocesses (``update._suppress_pagers_in_env``). ``None`` = nothing saved;
+# subprocesses (``update.command._suppress_pagers_in_env``). ``None`` = nothing saved;
 # read the live environment.
 _user_env: dict[str, str | None] | None = None
 

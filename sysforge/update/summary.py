@@ -3,13 +3,11 @@
 # SPDX-License-Identifier: MIT
 
 """
-update_summary.py — the ``sysforge update`` Phase 4 summary display.
+update/summary.py — the ``sysforge update`` Phase 4 summary display.
 
 Renders the per-package version-check results (``_UpdateResult``) into the
 totals header and per-package lines. Pure presentation: it only formats and
 prints — no logging, no state, no external dependencies beyond the result type.
-``update.py`` re-imports ``_print_summary`` for the orchestrator and the test
-surface.
 """
 
 from collections.abc import Callable
@@ -17,7 +15,7 @@ from dataclasses import dataclass, field
 
 from sysforge import log
 from sysforge.primitives import render
-from sysforge.update_result import _UpdateResult
+from sysforge.update.result import _UpdateResult
 
 # (tag, count_label, line_template) per action. line_template is formatted
 # with the _UpdateResult fields plus a trailing {star} ("" or " *"). Order
@@ -282,7 +280,7 @@ def _print_result_summary(
     """Render the end-of-run summary line-by-line through ``emit``.
 
     ``emit`` defaults to :func:`print` (stdout only), keeping the renderer pure
-    and its tests stdout-based. ``update.py`` passes ``log.ui`` so the summary
+    and its tests stdout-based. ``update/command.py`` passes ``log.ui`` so the summary
     is mirrored into the unified log the same way the old inline block was.
     """
     built_label = "installed" if summary.install_only else "built"
@@ -419,7 +417,7 @@ def render_versions_report(
 ) -> None:
     """Render the ``--versions`` table line-by-line through ``emit``.
 
-    Pure presentation, mirroring :func:`_print_result_summary`: ``update.py``
+    Pure presentation, mirroring :func:`_print_result_summary`: ``update/command.py``
     passes ``log.ui`` so the block lands in the unified run-log the same way
     every other pre-flight block does.
 

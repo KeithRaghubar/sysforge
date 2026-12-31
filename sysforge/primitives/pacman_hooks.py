@@ -16,8 +16,8 @@ script:
     /usr/lib/sysforge/pacman-hook-helper.sh
 
 They are the *input* side of ``sysforge update``'s reminder + auto-demote
-logic (``update._consume_pacman_hook_sentinels`` /
-``update._reconcile_external_demotions``). The PKGBUILD ``package()`` step is
+logic (``update.command._consume_pacman_hook_sentinels`` /
+``update.command._reconcile_external_demotions``). The PKGBUILD ``package()`` step is
 the only thing that installs them — which leaves the **dev-checkout workflow**
 (running sysforge from a source tree) with stale or entirely-missing hooks, and
 gives no way to refresh an installed system after a hook source changes.
