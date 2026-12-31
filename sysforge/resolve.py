@@ -188,7 +188,9 @@ def _print_deps(pkgbuild_path: Path, pkgmeta: dict, deps: list) -> None:
             log.result(f"       {dep.name}  (required by {req})")
 
     if unknown:
-        log.result(f"\n{log.red('Unresolved')} ({len(unknown)}); not found in repos or AUR:")
+        aur_error = next((d.aur_error for d in unknown if d.aur_error), None)
+        why = f"not in the repos, and {aur_error}" if aur_error else "not found in repos or AUR"
+        log.result(f"\n{log.red('Unresolved')} ({len(unknown)}); {why}:")
         for dep in unknown:
             req = ", ".join(dep.required_by)
             log.result(f"    !  {dep.name}  (required by {req})")
@@ -210,6 +212,8 @@ def cmd_resolve(args) -> None:
 
     try:
         pkgbuild_path = find_pkgbuild(args.pkg, config)
+    except RuntimeError as e:
+        _log.fatal(str(e))
     except FileNotFoundError as e:
         _log.fatal(f"{e}\n  Tip: run `sysforge build {args.pkg}` to download the PKGBUILD first.")
 

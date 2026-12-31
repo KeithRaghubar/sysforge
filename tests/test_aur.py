@@ -12,12 +12,14 @@ Covers:
 import gzip
 import json
 import subprocess
+import urllib.error
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from sysforge.primitives.aur import (
+    AurUnreachable,
     aur_clone,
     aur_info,
     classify_head_vs_upstream,
@@ -2142,3 +2144,57 @@ def test_aur_rpc_429_sets_the_shared_penalty(monkeypatch):
                           _sleep=lambda s: clock.__setitem__(0, clock[0] + s))
     assert aur.aur_info(["foo"], limiter=limiter) == {}
     assert limiter.remaining_penalty_s() >= 119
+
+
+# ---------------------------------------------------------------------------
+# 4.2.0-B27: "not found" is not "could not ask"
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("cause, reason", [
+    (urllib.error.URLError(ConnectionResetError(104, "Connection reset by peer")),
+     "Connection reset by peer"),
+    (urllib.error.HTTPError("u", 429, "Too Many Requests", None, None),
+     "HTTP Error 429: Too Many Requests"),
+    (TimeoutError("timed out"), "timed out"),
+])
+def test_strict_aur_info_names_the_cause(cause, reason):
+    with patch("urllib.request.urlopen", side_effect=cause), \
+         pytest.raises(AurUnreachable) as exc:
+        aur_info(["mesa-git"], strict=True)
+    assert str(exc.value).startswith("the AUR could not be reached: ")
+    assert str(exc.value).endswith(reason)
+
+
+def test_strict_aur_info_still_returns_empty_for_an_unknown_name():
+    with patch("urllib.request.urlopen", return_value=_mock_urlopen({"results": []})):
+        assert aur_info(["totally-fake-pkg"], strict=True) == {}
+
+
+@pytest.fixture
+def aur_down(monkeypatch):
+    monkeypatch.setattr("sysforge.primitives.aur.is_repo_package", lambda n: False)
+    monkeypatch.setattr("sysforge.primitives.pacman.is_installed_repo_pkgbase", lambda n: False)
+    with patch("urllib.request.urlopen", side_effect=urllib.error.URLError("no route")):
+        yield
+
+
+def test_find_pkgbuild_says_the_aur_is_unreachable(aur_down, tmp_path):
+    from sysforge.primitives.config import find_pkgbuild
+    with pytest.raises(RuntimeError, match="'foo' here, and the AUR could not be reached"):
+        find_pkgbuild("foo", {"paths": {"pkgbuild_src_dir": str(tmp_path)}})
+
+
+def test_an_unreachable_aur_marks_the_dependency(aur_down, tmp_path, monkeypatch, capsys):
+    from sysforge import resolve
+    from sysforge.primitives import aur_resolve
+    monkeypatch.setattr(aur_resolve, "_get_missing_deps", lambda specs: ["dep"])
+    monkeypatch.setattr(aur_resolve, "repo_packages", lambda names: set())
+    pkgbuild = tmp_path / "PKGBUILD"
+    pkgbuild.write_text("pkgname=x\npkgver=1\npkgrel=1\narch=(any)\ndepends=(dep)\n")
+    deps = aur_resolve.resolve_all_deps(pkgbuild, None, fetch=False)
+    assert [(d.name, d.source) for d in deps] == [("dep", "unknown")]
+    assert "no route" in deps[0].aur_error
+    resolve._print_deps(pkgbuild, {"globals": {"pkgname": "x"}}, deps)
+    out = capsys.readouterr().out
+    assert "not in the repos, and the AUR could not be reached: no route" in out
+    assert "not found in repos or AUR" not in out

@@ -80,6 +80,7 @@ _log          = log.get_logger("AUR")
 
 __all__ = [
     # AUR RPC / cache / clone / checkout — this module's own surface.
+    "AurUnreachable",
     "aur_info",
     "fetch_aur_name_cache",
     "repo_packages",
@@ -129,13 +130,28 @@ def _aur_lookups_allowed() -> bool:
     return True
 
 
-def aur_info(names: list[str], *, limiter=None) -> dict[str, dict]:
+class AurUnreachable(RuntimeError):
+    """The AUR gave no usable answer, which says nothing about whether it has a
+    package (4.2.0-B27)."""
+
+    def __init__(self, cause: Exception) -> None:
+        # URLError wraps the socket error; its own text is `<urlopen error ...>`.
+        reason = getattr(cause, "reason", None)
+        if isinstance(cause, json.JSONDecodeError):
+            reason = "its answer could not be read"
+        elif isinstance(cause, urllib.error.HTTPError) or not reason:
+            reason = cause
+        super().__init__(f"the AUR could not be reached: {reason}")
+
+
+def aur_info(names: list[str], *, limiter=None, strict: bool = False) -> dict[str, dict]:
     """
     Batch query AUR RPC v5 for the given package names.
 
     Returns a dict mapping found package names to their AUR result dicts.
-    Returns an empty dict on network error, timeout, or if names is empty.
-    Silent on failure — callers treat an empty result as "not found".
+    Returns an empty dict on network error, timeout, or if names is empty: for a
+    caller with a fallback. One that would tell the user "not found" passes
+    ``strict`` and gets :class:`AurUnreachable` instead (4.2.0-B27).
 
     With ``limiter`` (the source-sync scheduler's), the request goes through
     ``rate_limit.http_get_with_rate_limit``: it waits out the shared penalty
@@ -161,9 +177,13 @@ def aur_info(names: list[str], *, limiter=None) -> dict[str, dict]:
                 body = resp.read()
         data = json.loads(body.decode())
     except RateLimited as e:
+        if strict:
+            raise AurUnreachable(e) from e
         _log.warn(f"AUR RPC rate-limited ({e}); later AUR requests wait it out")
         return {}
     except (urllib.error.URLError, OSError, json.JSONDecodeError) as e:
+        if strict:
+            raise AurUnreachable(e) from e
         _log.warn(f"AUR RPC query failed: {e}")
         return {}
 
@@ -178,8 +198,9 @@ def aur_search(term: str) -> list[dict]:
 
     ``by=name-desc`` mirrors pacman ``-Ss`` (matches name and description), so
     the search verb's three sections behave consistently for one term. Returns
-    the list of result dicts, or ``[]`` on empty term, network error, timeout,
-    or malformed JSON -- search never hard-fails on this optional third source.
+    the list of result dicts, or ``[]`` for an empty term. Raises
+    :class:`AurUnreachable` when there is no usable answer, so that the verb can
+    say its results are incomplete (4.2.0-B27).
     """
     if not term:
         return []
@@ -190,8 +211,7 @@ def aur_search(term: str) -> list[dict]:
         with urllib.request.urlopen(url, timeout=_REQUEST_TIMEOUT) as resp:  # noqa: S310 — fixed https AUR search endpoint, scheme not user-controlled
             data = json.loads(resp.read().decode())
     except (urllib.error.URLError, OSError, json.JSONDecodeError) as e:
-        _log.warn(f"AUR search failed: {e}")
-        return []
+        raise AurUnreachable(e) from e
     results = data.get("results", [])
     _log.info(f"AUR search '{term}': {len(results)} result(s)")
     return results

@@ -133,7 +133,7 @@ class TestResolveAurDeps:
         )
         monkeypatch.setattr(
             "sysforge.primitives.aur_resolve.aur_info",
-            lambda names: {n: {"Name": n} for n in names if n == "aurpkg"},
+            lambda names, strict=False: {n: {"Name": n} for n in names if n == "aurpkg"},
         )
         monkeypatch.setattr(
             "sysforge.primitives.aur_resolve.find_pkgbuild",
@@ -165,7 +165,7 @@ class TestResolveAurDeps:
         )
         monkeypatch.setattr(
             "sysforge.primitives.aur_resolve.aur_info",
-            lambda names: {n: {"Name": n} for n in names if n in aur_set},
+            lambda names, strict=False: {n: {"Name": n} for n in names if n in aur_set},
         )
         monkeypatch.setattr(
             "sysforge.primitives.aur_resolve.find_pkgbuild",
@@ -197,7 +197,7 @@ class TestResolveAurDeps:
         )
         monkeypatch.setattr(
             "sysforge.primitives.aur_resolve.aur_info",
-            lambda names: {n: {"Name": n} for n in names if n in aur_set},
+            lambda names, strict=False: {n: {"Name": n} for n in names if n in aur_set},
         )
         monkeypatch.setattr(
             "sysforge.primitives.aur_resolve.find_pkgbuild",
@@ -226,7 +226,7 @@ class TestResolveAurDeps:
         )
         monkeypatch.setattr(
             "sysforge.primitives.aur_resolve.aur_info",
-            lambda names: {n: {"Name": n} for n in names if n in aur_set},
+            lambda names, strict=False: {n: {"Name": n} for n in names if n in aur_set},
         )
         monkeypatch.setattr(
             "sysforge.primitives.aur_resolve.find_pkgbuild",
@@ -258,7 +258,7 @@ class TestResolveAurDeps:
         )
         # Only "realpackage" should reach aur_info
         queried = []
-        def mock_aur_info(names):
+        def mock_aur_info(names, strict=False):
             queried.extend(names)
             return {n: {"Name": n} for n in names}
         monkeypatch.setattr(
@@ -291,7 +291,7 @@ class TestResolveAurDeps:
         )
         monkeypatch.setattr(
             "sysforge.primitives.aur_resolve.aur_info",
-            lambda names: {n: {"Name": n} for n in names},
+            lambda names, strict=False: {n: {"Name": n} for n in names},
         )
         monkeypatch.setattr(
             "sysforge.primitives.aur_resolve.find_pkgbuild",
@@ -316,7 +316,7 @@ class TestResolveAurDeps:
         )
         monkeypatch.setattr(
             "sysforge.primitives.aur_resolve.aur_info",
-            lambda names: {},  # not found
+            lambda names, strict=False: {},  # not found
         )
 
         result = resolve_aur_deps(pkgbuild, None)
@@ -337,7 +337,7 @@ class TestResolveAurDeps:
         )
         monkeypatch.setattr(
             "sysforge.primitives.aur_resolve.aur_info",
-            lambda names: {
+            lambda names, strict=False: {
                 "aurpkg": {
                     "Name": "aurpkg",
                     "Depends": ["repodep"],
@@ -398,7 +398,7 @@ class TestResolveAurDeps:
             lambda names: set(),
         )
 
-        def mock_aur_info(names):
+        def mock_aur_info(names, strict=False):
             out = {}
             for n in names:
                 if n == "B":
@@ -445,7 +445,7 @@ class TestResolveAurDeps:
         )
         monkeypatch.setattr(
             "sysforge.primitives.aur_resolve.aur_info",
-            lambda names: {n: {"Name": n} for n in names},
+            lambda names, strict=False: {n: {"Name": n} for n in names},
         )
         monkeypatch.setattr(
             "sysforge.primitives.aur_resolve.find_pkgbuild",
@@ -480,7 +480,7 @@ class TestResolveAllDeps:
         )
         monkeypatch.setattr(
             "sysforge.primitives.aur_resolve.aur_info",
-            lambda names: {n: {"Name": n} for n in names if n == "aurpkg"},
+            lambda names, strict=False: {n: {"Name": n} for n in names if n == "aurpkg"},
         )
         monkeypatch.setattr(
             "sysforge.primitives.aur_resolve.find_pkgbuild",

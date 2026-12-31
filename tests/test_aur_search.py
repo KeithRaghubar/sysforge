@@ -7,6 +7,8 @@ import io
 import json
 import urllib.error
 
+import pytest
+
 from sysforge.primitives import aur
 
 
@@ -31,8 +33,9 @@ def test_aur_search_empty_term_returns_empty(monkeypatch):
     assert aur.aur_search("") == []
 
 
-def test_aur_search_network_error_is_nonfatal(monkeypatch):
+def test_aur_search_raises_when_the_aur_cannot_be_reached(monkeypatch):
     def _boom(url, timeout=None):
         raise urllib.error.URLError("down")
     monkeypatch.setattr(aur.urllib.request, "urlopen", _boom)
-    assert aur.aur_search("anything") == []
+    with pytest.raises(aur.AurUnreachable, match="could not be reached: down"):
+        aur.aur_search("anything")

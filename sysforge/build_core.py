@@ -447,6 +447,11 @@ def prepare_deps(
                 if d.source == "unknown":
                     _log.warn(f"{d.name} is not in the repos, and AUR lookups are "
                               "off ([aur] enabled = false)")
+        # Not only a warning: makepkg's "missing dependencies" would be all the
+        # user sees of it (4.2.0-B27).
+        for d in aur_deps:
+            if d.aur_error:
+                _log.error(f"dependency {d.name} is not in the repos, and {d.aur_error}")
         kept_deps = _review_aur_deps(
             aur_deps, review=review, review_trusted=review_trusted, state_dir=state_dir,
             refused_out=refused_out, accepted_out=accepted_out)

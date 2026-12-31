@@ -45,6 +45,8 @@ jobs:
   # CI_JOBS; tests/test_ci_tooling.py holds the two to each other.
   e2e:
     runs-on: ubuntu-latest
+    # Without one, a download that hangs holds the job for GitHub's six hours.
+    timeout-minutes: 45
     container: docker.io/library/archlinux:base-devel
     steps:
       - name: Install git and make
