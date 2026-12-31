@@ -84,7 +84,7 @@ def test_error_count_counts_error_and_brick_only():
 # Axis running
 # ---------------------------------------------------------------------------
 
-def test_run_axes_isolates_exceptions():
+def test_run_axis_isolates_exceptions():
     def boom() -> list[diag.Finding]:
         raise RuntimeError("probe blew up")
 
@@ -92,7 +92,7 @@ def test_run_axes_isolates_exceptions():
                         lambda: [diag.Finding("ok", diag.SEV_INFO, "x", "fine")])
     bad_axis = diag.Axis("bad", "bad checks", boom)
 
-    results = diag.run_axes([ok_axis, bad_axis])
+    results = {ax.name: diag.run_axis(ax).findings for ax in (ok_axis, bad_axis)}
     assert [f.check_id for f in results["ok"]] == ["x"]
     # The raising axis degrades to a single WARN, never propagating.
     assert len(results["bad"]) == 1
@@ -250,12 +250,6 @@ def test_run_axis_raising_axis_has_no_roster():
     res = diag.run_axis(diag.Axis("bad", "bad", boom))
     assert [x.check_id for x in res.findings] == ["bad:probe_error"]
     assert res.roster is None
-
-
-def test_run_axes_still_returns_finding_lists():
-    f = diag.Finding("ok", diag.SEV_INFO, "x", "fine")
-    out = diag.run_axes([diag.Axis("a", "a", lambda: diag.AxisResult([f], diag.Roster()))])
-    assert out == {"a": [f]}
 
 
 def test_render_axis_says_skipped_when_no_check_ran(capsys):

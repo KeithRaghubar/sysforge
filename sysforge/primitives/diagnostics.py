@@ -25,7 +25,7 @@ Public API:
     adapt(category, obj) / adapt_many(category, objs)
     error_count(findings)
     Skip, Pass, Roster, AxisResult, record(roster, check_id, result)
-    Axis, run_axis(ax), run_axes(axes)
+    Axis, run_axis(ax)
     render_axis(logger, label, findings, *, clean_msg, quiet, grouped, roster)
 """
 from __future__ import annotations
@@ -300,13 +300,6 @@ def run_axis(ax: Axis) -> AxisResult:
     if isinstance(out, AxisResult):
         return AxisResult(list(out.findings), out.roster)
     return AxisResult(list(out))
-
-
-def run_axes(axes: Iterable[Axis]) -> dict[str, list[Finding]]:
-    """Run each axis via :func:`run_axis`; return ``{axis_name: findings}``
-    preserving iteration order (the roster is dropped — callers that render
-    it use :func:`run_axis`)."""
-    return {ax.name: run_axis(ax).findings for ax in axes}
 
 
 # ---------------------------------------------------------------------------

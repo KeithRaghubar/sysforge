@@ -21,18 +21,14 @@ names here — keep working. New callers import from
 from sysforge.primitives.pipeline_state import (  # noqa: F401
     _DEFAULT_STATE_DIR,
     _FALLBACK_STATE_DIR,
-    PACKAGE_STATUSES,
     PipelineState,
-    STAGE_STATUSES,
     get_toolchain_fingerprint,
     get_toolchain_variant,
     resolve_state_dir,
 )
 
 __all__ = [
-    "PACKAGE_STATUSES",
     "PipelineState",
-    "STAGE_STATUSES",
     "get_toolchain_fingerprint",
     "get_toolchain_variant",
     "resolve_state_dir",

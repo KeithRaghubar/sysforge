@@ -39,9 +39,5 @@ def kernel_recovery():
     return Recovery.mkinitcpio()
 
 
-def kernel_recovery_command():
-    """:func:`kernel_recovery` as a shell line, for messages."""
-    return kernel_recovery().display()
-
 VALID_COMPILERS = ("gcc", "llvm")
 VALID_SOURCES = ("local", "repo", "aur")

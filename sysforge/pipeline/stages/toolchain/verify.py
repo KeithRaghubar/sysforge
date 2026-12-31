@@ -192,8 +192,3 @@ def llvm_recovery(extra: "tuple[str, ...]" = ()) -> "stage_sentinel.Recovery":
     """
     return stage_sentinel.Recovery.pacman_sync(
         dict.fromkeys((*_LLVM_VERSION_MATCH_SET, *extra)))
-
-
-def llvm_recovery_command() -> str:
-    """:func:`llvm_recovery` as a shell line, for messages."""
-    return llvm_recovery().display()

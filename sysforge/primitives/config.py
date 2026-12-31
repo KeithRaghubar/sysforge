@@ -245,9 +245,6 @@ def resolve_tristate_flag(value: bool | None, default) -> bool:
     return bool(default) if value is None else bool(value)
 
 
-BUILD_RUN_FLAGS = ("persist_log", "cache_report", "abi_check")
-
-
 def load_build_defaults(config: dict | None) -> dict:
     """``packages.toml [build]``, the standing defaults for build-run flags.
 

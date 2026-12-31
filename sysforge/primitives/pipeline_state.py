@@ -52,13 +52,6 @@ from sysforge.primitives.paths import (  # noqa: E402,F401
 )
 
 
-# ---------------------------------------------------------------------------
-# Valid values
-# ---------------------------------------------------------------------------
-
-STAGE_STATUSES = {"pending", "running", "done", "failed", "skipped_to"}
-PACKAGE_STATUSES = {"pending", "building", "built", "failed", "skipped"}
-
 
 # ---------------------------------------------------------------------------
 # PipelineState

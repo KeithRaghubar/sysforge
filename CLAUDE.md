@@ -29,6 +29,7 @@ make demo-gif TAPE=docs/assets/X.tape  # re-record (real commands in a container
 make demo-compare    # play re-recorded gifs beside the committed ones
 make surface         # regenerate tests/data/surface.json after any user-facing change
 make check-surface   # guard: snapshot current; surface changes vs main named in release notes
+make check-dead-code # guard: no top-level name in sysforge/ that only tests use
 make sync-config     # adopt new shipped defaults into untracked live config (add-only)
 make container-smoke[-cachyos]  # packaging + portability checks in a container (needs make vm-pkg-stable first)
 make ci-local        # replay the CI job (.github/workflows/ci.yml) in a clean Arch container

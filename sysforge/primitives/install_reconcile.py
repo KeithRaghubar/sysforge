@@ -108,11 +108,6 @@ def _parse_stamped_events(text: str) -> list[tuple[str, set[str]]]:
     return events
 
 
-def _parse_events(text: str) -> list[set[str]]:
-    """Parse appended sentinel blocks into a list of pkgname sets."""
-    return [names for _, names in _parse_stamped_events(text)]
-
-
 def _looks_like_timestamp(line: str) -> bool:
     """True for an ISO-8601 UTC stamp like ``2026-06-21T20:07:00Z``."""
     if not line.endswith("Z") or "T" not in line:

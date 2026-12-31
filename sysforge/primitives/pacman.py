@@ -1456,10 +1456,6 @@ def is_installed_repo_pkgbase(pkgbase: str) -> bool:
                if f["%BASE%"][:1] == [pkgbase]]
     return any(get_sync_pkgbase(m) == pkgbase for m in members)
 
-# Sentinel for checkupdates_map: distinguishes "tool unavailable" (None) from
-# "tool ran, nothing to upgrade" (empty dict).
-CHECKUPDATES_UNAVAILABLE = None
-
 
 def _sysupgrade_preview_db() -> Path:
     """The side copy of the sync DBs the upgrade preview refreshes (never the

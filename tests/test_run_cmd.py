@@ -140,7 +140,6 @@ def test_every_run_stage_flag_reaches_the_stage():
     import re
     from pathlib import Path
 
-    from sysforge.primitives.config import BUILD_RUN_FLAGS
     from sysforge.verbs.registry import build_parser
     src = (Path(__file__).resolve().parent.parent / "sysforge/run_cmd.py").read_text()
     classes = {n.name: ast.get_source_segment(src, n) for n in ast.parse(src).body
@@ -159,7 +158,7 @@ def test_every_run_stage_flag_reaches_the_stage():
         if "load_config_with_overrides(args)" in execute:
             read |= {"packages", "profile_conf"}
         if "resolve_build_run_flags(args" in execute:
-            read |= set(BUILD_RUN_FLAGS)
+            read |= {"persist_log", "cache_report", "abi_check"}
         lost = set(vars(root.parse_args(["run", stage]))) - global_dests - read
         if lost:
             dropped[stage] = sorted(lost)

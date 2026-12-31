@@ -52,6 +52,14 @@ https://keepachangelog.com/en/1.1.0/
 
 ## Changed
 
+- **`4.2.0-DEV10` — `make check-dead-code` fails on code that only tests use.**
+  - **Before:** a helper whose last caller was removed kept its own tests, so it looked used and every gate passed.
+  - **Now:** the gate reports each top-level name in `sysforge/` that nothing in `sysforge/` or `tools/` uses, and runs
+    in `pre-release`, CI and the release preflight. The names it found are removed, or listed with a reason in
+    `tools/dead_code_allow.toml`.
+
+---
+
 - **`4.2.0-F18` — log lines about package PGO carry the tag `[PKGPGO]`.**
   - **Before:** they said `[MESAPGO]`, whatever package was built.
   - **Now:** `[PKGPGO]`, and the module behind `build --pgo` is `package_pgo.py`. Nothing else changes.

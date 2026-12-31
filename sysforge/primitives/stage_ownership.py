@@ -18,8 +18,8 @@ unions this fallback with the recorded ``owner_stage`` markers.
 
 Build a :func:`load_stage_ownership` snapshot once per sweep (it reads each
 stage config exactly once), then call :meth:`StageOwnership.owner_of` per
-candidate package. Module-level :func:`owner_of` / :func:`owned_pkgbases`
-convenience wrappers snapshot-per-call for one-off callers.
+candidate package. Module-level :func:`owner_of` snapshots per call, for one-off
+callers.
 
 Layering: this is a primitive. It reads TOML config and reuses
 ``is_llvm_pkgbase`` (also a primitive). It must never import the pipeline layer.
@@ -128,21 +128,6 @@ class StageOwnership:
             return "toolchain"
         return None
 
-    def owned_pkgbases(self) -> set[str]:
-        """Statically-enumerable owned package names from stage config.
-
-        The kernel pkgbase plus the toolchain's explicitly-configured packages.
-        Does *not* include the dynamic ``is_llvm_pkgbase`` prefix set — that is
-        matched per-candidate in :meth:`owner_of` against the installed list and
-        is not enumerable here.
-        """
-        owned: set[str] = set()
-        if self.kernel_pkgbase:
-            owned.add(self.kernel_pkgbase)
-        if self.toolchain_active:
-            owned |= set(self.toolchain_configured)
-        return owned
-
 
 def load_stage_ownership() -> StageOwnership:
     """Read each stage config once and snapshot its ownership facts."""
@@ -165,8 +150,3 @@ def owner_of(name: str, pkgbase: str | None = None) -> str | None:
     directly when classifying many packages in one pass.
     """
     return load_stage_ownership().owner_of(name, pkgbase)
-
-
-def owned_pkgbases() -> set[str]:
-    """Convenience wrapper: statically-enumerable stage-owned package names."""
-    return load_stage_ownership().owned_pkgbases()

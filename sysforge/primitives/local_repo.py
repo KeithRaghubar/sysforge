@@ -54,7 +54,6 @@ from sysforge.primitives.build_sandbox import SandboxUnavailable
 _log = log.get_logger("REPO")
 
 REPO_NAME = "sysforge-local"
-_PKGFILE_RE = re.compile(r"^(?P<name>.+)-(?P<ver>[^-]+-[^-]+)-[^-]+\.pkg\.tar(?:\.\w+)?$")
 
 
 @dataclass

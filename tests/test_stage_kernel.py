@@ -1951,11 +1951,11 @@ def test_kernel_stage_sync_diverged_interactive_decline_aborts(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_kernel_recovery_command_targets_mkinitcpio():
+def test_kernel_recovery_targets_mkinitcpio():
     """The recovery command must regenerate the initramfs — that's the step
     whose absence makes the system unbootable after an interrupted install."""
-    from sysforge.pipeline.stages.kernel import kernel_recovery_command
-    cmd = kernel_recovery_command()
+    from sysforge.pipeline.stages.kernel import constants
+    cmd = constants.kernel_recovery().display()
     assert "mkinitcpio" in cmd
     assert cmd.startswith("sudo ")
 

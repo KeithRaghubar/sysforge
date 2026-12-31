@@ -113,7 +113,6 @@ canonical ordering.
 | ID | Item | Priority | Effort | Bump |
 |----|------|----------|--------|------|
 | `4.2.0-F9` | doctor system --hardware reports a Bluetooth adapter that has a driver but no controller | med | small | minor |
-| `4.2.0-DEV10` | a gate lists functions that only tests call | low | medium | patch |
 <!-- END roadmap-table -->
 
 ### Features
@@ -135,12 +134,5 @@ canonical ordering.
 ### Documentation
 
 ### Developer tooling
-
-- **`4.2.0-DEV10` — a gate lists functions that only tests call.** A helper whose last caller is removed keeps its own
-  tests, so it looks used and counts as covered: `4.0.1-F8` left five (`4.2.0-B30`) and every gate passed. Add `make
-  check-dead-code`, which reports module-level names in `sysforge/` that nothing in `sysforge/` or `tools/` uses, with an
-  allowlist that gives a reason for each exception. A first scan found about 40 names, so sort those into removals and
-  exceptions before the check joins `GATES`. Names reached through a string or a re-export must not be reported.
-  *Priority: low · Effort: medium · Bump: patch* — large removals are when it pays off.
 
 ### Open questions

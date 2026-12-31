@@ -82,7 +82,7 @@ In more detail:
 | end-to-end tier (`e2e`) | yes | no (its own CI job) | no | no |
 | live-mirror tier (`test-live`) | yes | no (its own CI job) | no | no |
 | `check-shipped` (includes version markers, completions) | yes | yes | subset | yes |
-| `check-personal`, `check-design`, `check-roadmap-table`, `check-standards` | yes | yes | no | yes |
+| `check-personal`, `check-design`, `check-roadmap-table`, `check-standards`, `check-surface`, `check-dead-code` | yes | yes | no | yes |
 | clean environment (not your workstation) | no | yes | no | no |
 | coverage ratchet | no | no | yes (warn) | no |
 | on `main`, clean tree | no | no | yes | yes |

@@ -10,6 +10,7 @@ Covers:
      on a state-dir move, empty fallback db created, refusal on write failure.
   3. the 2026-09-11 regression: identical pkgver resolves from sysforge-local.
 """
+import re
 import os
 import shutil
 import subprocess  # noqa: TID251 — the regression test drives real pacman/makepkg
@@ -38,6 +39,9 @@ def _no_host_foreign():
         yield
 
 
+_PKGFILE_RE = re.compile(r"^(?P<name>.+)-(?P<ver>[^-]+-[^-]+)-[^-]+\.pkg\.tar(?:\.\w+)?$")
+
+
 class FakeRepoTools:
     """Stands in for repo-add/repo-remove: keeps the db as a real tar of
     <name>-<ver>/desc entries, so sync's db reader is exercised for real."""
@@ -51,7 +55,7 @@ class FakeRepoTools:
         entries = lr._read_db(Path(db))
         if tool.endswith("repo-add"):
             for f in rest:
-                m = lr._PKGFILE_RE.match(Path(f).name)
+                m = _PKGFILE_RE.match(Path(f).name)
                 name, ver = m.group("name"), m.group("ver")
                 old = entries.get(name)
                 if old and "-R" in argv:

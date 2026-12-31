@@ -1,0 +1,51 @@
+# SPDX-FileCopyrightText: 2026 Keith Raghubar
+#
+# SPDX-License-Identifier: MIT
+
+# Top-level names in sysforge/ that may have no caller there (4.2.0-DEV10). `make
+# check-dead-code` fails on any other, and on an entry here that is used after
+# all. Prefer removing the name; a reason says why it has to be in the module
+# rather than in the tests.
+
+[[allow]]
+reason = "resets module state between tests, which only the module that owns it can do"
+names = [
+    "sysforge/log.py::_reset_narrated",
+    "sysforge/primitives/build_sandbox.py::reset_policy",
+    "sysforge/primitives/build_throttle.py::reset_process_throttle",
+    "sysforge/primitives/deprecations.py::_reset_warned",
+    "sysforge/primitives/net_policy.py::reset_policy",
+    "sysforge/primitives/pacman.py::reset_repo_candidate_cache",
+    "sysforge/primitives/snapshot.py::reset_guard",
+    "sysforge/primitives/source_sync.py::reset_scheduler",
+]
+
+[[allow]]
+reason = "lets a test see or force module state that no command exposes"
+names = [
+    "sysforge/log.py::set_unicode_mode",
+    "sysforge/primitives/build_throttle.py::process_throttle",
+]
+
+[[allow]]
+reason = "the vocabulary a deprecation record is written in; the registry is empty between deprecations"
+names = [
+    "sysforge/primitives/deprecations.py::CONFIG_KEY",
+    "sysforge/primitives/deprecations.py::STATE_TOKEN",
+    "sysforge/primitives/deprecations.py::CLI_FLAG",
+    "sysforge/primitives/deprecations.py::PATH_DIR",
+    "sysforge/primitives/deprecations.py::COMPAT",
+    "sysforge/primitives/deprecations.py::SHIM",
+]
+
+[[allow]]
+reason = "the axis as a plain list of findings, which its tests read; doctor calls the form that also lists what ran"
+names = [
+    "sysforge/primitives/audio_probe.py::collect_audio_findings",
+    "sysforge/primitives/network_probe.py::collect_network_findings",
+    "sysforge/primitives/runtime_probe.py::collect_runtime_findings",
+    "sysforge/primitives/rust_probe.py::collect_rust_findings",
+    "sysforge/primitives/state_probe.py::collect_state_findings",
+    "sysforge/primitives/storage_probe.py::collect_storage_findings",
+    "sysforge/primitives/system_probe.py::collect_system_findings",
+]

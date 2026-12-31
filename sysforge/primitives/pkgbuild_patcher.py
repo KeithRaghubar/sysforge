@@ -1632,16 +1632,6 @@ def is_llvm_pkgbase(pkgbase: str | None) -> bool:
                for p in _LLVM_PKGBASE_PATTERNS)
 
 
-def _line_is_continued(line: str) -> bool:
-    """True if ``line`` ends in a bash line-continuation (an *odd* run of ``\\``).
-
-    ``foo \\`` continues; ``foo \\\\`` (an escaped backslash) does not. Counting
-    trailing backslashes and testing parity is the correct test.
-    """
-    trailing = len(line) - len(line.rstrip("\\"))
-    return trailing % 2 == 1
-
-
 def _cmake_statement_end(text: str, search_from: int) -> int:
     """Index where the cmake command beginning at ``search_from`` ends: the
     point a new ``\\``-continued arg is inserted.

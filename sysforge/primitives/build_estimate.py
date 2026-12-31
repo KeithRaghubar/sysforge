@@ -12,7 +12,6 @@ the outlier-robust *median* of each ring and sums across distinct pkgbases
 counted as unknown, never guessed — the number never overstates history.
 
 Public API:
-    estimate_seconds(names, build_state) -> (est_seconds, n_known, n_unknown)
     per_target_seconds(targets, build_state) -> list[int | None]
     format_duration(seconds) -> str
     format_total(seconds, *, unknown_mark="") -> str | None
@@ -23,7 +22,7 @@ from __future__ import annotations
 
 from statistics import median
 
-__all__ = ["estimate_seconds", "format_duration", "format_estimate",
+__all__ = ["format_duration", "format_estimate",
            "format_estimate_vs_actual", "format_total", "per_target_seconds"]
 
 
@@ -71,15 +70,9 @@ def per_target_seconds(targets, build_state) -> list[int | None]:
     return out
 
 
-def estimate_seconds(names, build_state) -> tuple[int, int, int]:
-    """Sum per-pkgbase median durations. Returns
-    (estimated_seconds, n_with_history, n_unknown), both counts by distinct
-    pkgbase over the requested names. Any member's history counts for the
-    pkgbase, not only the first one's (4.2.0-B17)."""
-    return _total(_per_base_seconds(names, build_state))
-
-
 def _per_base_seconds(names, build_state) -> list[int | None]:
+    """Each distinct pkgbase's median duration over the requested names. Any
+    member's history counts for the pkgbase, not only the first one's (4.2.0-B17)."""
     members: dict[str, list[str]] = {}
     for name in names:
         base = (build_state.get(name) or {}).get("pkgbase", name)
@@ -88,6 +81,7 @@ def _per_base_seconds(names, build_state) -> list[int | None]:
 
 
 def _total(seconds) -> tuple[int, int, int]:
+    """(estimated seconds, targets with history, targets without)."""
     known = [s for s in seconds if s is not None]
     return sum(known), len(known), len(seconds) - len(known)
 

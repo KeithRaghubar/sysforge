@@ -16,9 +16,10 @@ from pathlib import Path
 
 import pytest
 
-from sysforge.pipeline.stages import STAGE_NAMES
+from sysforge.pipeline.stages import STAGES
 
 REPO = Path(__file__).resolve().parent.parent
+STAGE_NAMES = [s.name for s in STAGES]
 NUMBER = {name: i for i, name in enumerate(STAGE_NAMES, 1)}
 LAST = len(STAGE_NAMES)
 

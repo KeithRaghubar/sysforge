@@ -97,7 +97,6 @@ from sysforge.pipeline.stages.toolchain.install import (  # noqa: F401
 )
 from sysforge.pipeline.stages.toolchain.verify import (  # noqa: F401
     check_llvm_link_resolution,
-    llvm_recovery_command,
     query_pacman_versions,
     verify_llvm_install,
 )
@@ -148,7 +147,6 @@ __all__ = [
     "install_bootstrap_compilers",
     "install_suite",
     "installed_variant",
-    "llvm_recovery_command",
     "load_toolchain_config",
     "log_toolchain_resolution_summary",
     "package_lists",

@@ -172,9 +172,9 @@ def test_verify_llvm_install_skips_targets_when_none_configured():
         verify_llvm_install(expected_targets=None)
     assert "llvm-config" not in calls
 
-def test_llvm_recovery_command_lists_all_components():
-    from sysforge.pipeline.stages.toolchain import llvm_recovery_command
-    cmd = llvm_recovery_command()
+def test_llvm_recovery_lists_all_components():
+    from sysforge.pipeline.stages.toolchain import verify
+    cmd = verify.llvm_recovery().display()
     for pkg in ("llvm", "llvm-libs", "clang", "lld", "compiler-rt"):
         assert pkg in cmd
     assert cmd.startswith("sudo pacman -S ")
