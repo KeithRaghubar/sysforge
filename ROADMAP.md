@@ -115,7 +115,6 @@ canonical ordering.
 | `4.2.0-F9` | doctor system --hardware reports a Bluetooth adapter that has a driver but no controller | med | small | minor |
 | `4.2.0-F13` | adopted artifacts can be restored after a reinstall | med | medium | minor |
 | `4.2.0-F14` | artifact manages systemd drop-ins and files that share a name | med | medium | minor |
-| `4.2.0-B28` | an update leaves git file watchers running when the user's git config turns on core.fsmonitor | low | small | patch |
 | `4.2.0-F18` | mesa_pgo.py is named for what it does: package_pgo.py | low | small | patch |
 | `4.2.0-DEV10` | a gate lists functions that only tests call | low | medium | patch |
 | `4.2.0-F19` | the update modules are one package | low | medium | patch |
@@ -169,15 +168,6 @@ canonical ordering.
 ---
 
 ### Bugs
-
-- **`4.2.0-B28` — an update leaves git file watchers running when the user's git config turns on `core.fsmonitor`.** With
-  that setting, a git command that reads the working tree (`git status` in `git_ops.py` and `llvm_state.py`) starts a
-  `git fsmonitor--daemon` for that source tree, and it stays after the command. It was started inside the run's own
-  scope, so `systemctl --user` goes on listing a finished `sysforge update` as running, and each tree checked can add
-  another daemon with its own file watches. Turn the setting off for the git commands sysforge runs, in one place and
-  without touching the user's config; check whether the git that makepkg runs needs it too. A daemon the user already
-  had must be left alone.
-  *Priority: low · Effort: small · Bump: patch* — nothing breaks, but a finished run looks unfinished.
 
 ### Documentation
 

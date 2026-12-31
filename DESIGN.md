@@ -2601,6 +2601,8 @@ Cross-cutting failure scenario handler. Imported by `makepkg_wrapper` and `dep_a
 
 The external-command seam. Three entry points: `run_or_raise` for a command whose failure is an error, and two probe forms, `capture` and `probe`, for a command whose every answer is an answer.
 
+**Git never starts a file watcher (`4.2.0-B28`).** With `core.fsmonitor` on in the user's config, a git command that reads a working tree starts a `git fsmonitor--daemon` that outlives it. `cli._keep_git_from_starting_file_watchers` turns the setting off for the whole run through git's `GIT_CONFIG_COUNT`/`KEY`/`VALUE` environment pairs, appended to any the user exports, so it covers the git that makepkg runs on the host too. The build container never sees the user's git config.
+
 `run_or_raise(cmd, *, tag, operation=None, hint=None, capture=True, **kwargs)` runs *cmd* and raises `RuntimeError` tagged `[TAG] {operation} failed (exit N): {detail}` on non-zero, where detail is captured stderr, then `hint`, then a generic fallback. `capture=False` lets both streams flow to the terminal for long-running commands whose progress should stream live (pacstrap, makepkg).
 
 `capture(cmd, **kwargs) -> CompletedProcess | None` is the **probe** form (`3.2.0-F5`): ask the system a question and tolerate every answer. argv-list only, text capture, `check` forced off — a caller cannot re-arm the raise by accident — and **a missing binary returns `None`**, distinct from a command that ran and failed, which replaces a hand-written `try/except FileNotFoundError` at every probe site. Probes are logged at debug, so `-vvv` shows them; bare calls appeared nowhere in the run log, which made "why did sysforge decide that?" unanswerable from a log alone.

@@ -71,6 +71,14 @@ https://keepachangelog.com/en/1.1.0/
 
 ## Fixed
 
+- **`4.2.0-B28` — sysforge's git commands no longer start file watchers.**
+  - **Before:** with `core.fsmonitor` on in your git config, each source tree an update looked at could start a `git
+    fsmonitor--daemon` that kept running, so `systemctl --user` listed a finished `sysforge update` as still running.
+  - **Now:** the setting is off for every git command of a run, makepkg's included. Your git config is unchanged, and a
+    watcher you already run is left alone.
+
+---
+
 - **`4.2.0-B29` — the pipeline preview names the toolchain compiler only.**
   - **Before:** with an old `pgo = true` still in `toolchain.toml`, `sysforge run`'s preview said `llvm + PGO (deprecated)`,
     though the stage then installs the repos' LLVM.

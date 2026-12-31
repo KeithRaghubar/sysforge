@@ -320,8 +320,8 @@ def _strip_venv_from_path() -> None:
 
     Sysforge is typically launched from `~/src/sysforge/.venv/bin/sysforge`
     after the user's shell has activated the venv. Without this strip, any
-    code that captures `os.environ["PATH"]` (e.g. `_stage_env` in the PGO
-    toolchain stage) carries `.venv/bin` into the makepkg subprocess, where
+    code that captures `os.environ["PATH"]` (e.g. a stage building an
+    environment for makepkg) carries `.venv/bin` into the makepkg subprocess, where
     `python -m build`-style PKGBUILD steps resolve `python` to the venv
     interpreter — which lacks PEP-517 deps and dies with `No module named
     build`. Gated on a real venv (`sys.prefix != sys.base_prefix`) so a
@@ -338,6 +338,26 @@ def _strip_venv_from_path() -> None:
     os.environ.pop("VIRTUAL_ENV", None)
     os.environ.pop("PYTHONPATH", None)
     _log.info(f"Stripped venv bin from PATH: {venv_bin}")
+
+
+def _keep_git_from_starting_file_watchers() -> None:
+    """Turn ``core.fsmonitor`` off for every git this run starts.
+
+    With it on in the user's config, any git command that reads a working tree
+    starts a ``git fsmonitor--daemon`` that outlives it, so each checkout an
+    update looks at left one behind, inside the run's own systemd scope
+    (4.2.0-B28). Set through the environment, once, so makepkg's own git is
+    covered as well and no config file changes. A daemon the user already runs
+    is not used and not stopped. Any ``GIT_CONFIG_*`` pairs the user exports
+    are kept.
+    """
+    try:
+        n = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
+    except ValueError:
+        return   # git itself rejects the user's value and says so
+    os.environ[f"GIT_CONFIG_KEY_{n}"] = "core.fsmonitor"
+    os.environ[f"GIT_CONFIG_VALUE_{n}"] = "false"
+    os.environ["GIT_CONFIG_COUNT"] = str(n + 1)
 
 
 def _reopen_closed_stdin() -> None:
@@ -395,6 +415,7 @@ def main():
 
 def _main():
     _strip_venv_from_path()
+    _keep_git_from_starting_file_watchers()
     from sysforge.primitives.resource_guard import install as _install_resource_guard
     _install_resource_guard()
     sys.argv[1:] = _patch_makepkg_argv(
