@@ -85,7 +85,7 @@ def settle_after_build(state_dir, pkgnames: Iterable[str]) -> None:
         return
     recheck(state_dir, set(pkgnames) & queued.keys())
     if waiting := sorted(repair_queue.pending(state_dir)):
-        _log.ui(f"Still broken: {', '.join(waiting)}. Repair: "
+        _log.ui(f"{log.red('Still broken:')} {', '.join(waiting)}. Repair: "
                 f"`{linkage.repair_command()}`")
 
 
@@ -307,7 +307,7 @@ def report(repair_plan: RepairPlan, result: RepairResult) -> int:
     """Print how the repair went; return the exit code: 0 only when every
     package it was asked to repair works."""
     for name, why in repair_plan.impossible.items():
-        _log.ui(f"  not repaired: {name}: {why}")
+        _log.ui(f"  {log.red('not repaired:')} {name}: {why}")
     if result.outcome.aborted:
         return 2
     fixed = sorted({n for t in repair_plan.targets for n in t.pkgnames}
@@ -315,9 +315,9 @@ def report(repair_plan: RepairPlan, result: RepairResult) -> int:
     failed = [*result.outcome.failed_pkgs, *result.outcome.not_installed,
               *result.outcome.review_refused, *result.outcome.review_skipped]
     for base, why in result.outcome.review_refused.items():
-        _log.ui(f"  not repaired: {base}: refused at review: {why}")
+        _log.ui(f"  {log.red('not repaired:')} {base}: refused at review: {why}")
     if fixed and not failed:
-        _log.ui(f"Repaired: {', '.join(fixed)}")
+        _log.ui(f"{log.green('Repaired:')} {', '.join(fixed)}")
     for name, why in sorted(result.still_broken.items()):
-        _log.ui(f"  still broken: {name}: {why}")
+        _log.ui(f"  {log.red('still broken:')} {name}: {why}")
     return 1 if result.still_broken or repair_plan.impossible or failed else 0

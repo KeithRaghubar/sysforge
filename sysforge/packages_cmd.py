@@ -66,7 +66,7 @@ def cmd_packages_list(args):
     entries = data.get("package", [])
     groups = data.get("group", {}) or {}
     if not entries and not groups:
-        print(f"No packages defined in {path}")
+        log.result(f"No packages defined in {path}")
         return
 
     if getattr(args, "orphans", False):
@@ -74,7 +74,7 @@ def cmd_packages_list(args):
         installed = set(get_all_installed_packages().keys())
         entries = [e for e in entries if e.get("name") not in installed]
         if not entries:
-            print(f"No orphan entries in {path}: all override targets are installed.")
+            log.result(f"No orphan entries in {path}: all override targets are installed.")
             return
 
     if entries:
@@ -82,8 +82,8 @@ def cmd_packages_list(args):
         max_src = max(len(e.get("source", "")) for e in entries)
 
         header = f"  {'NAME':<{max_name}}  {'SOURCE':<{max_src}}  OVERRIDES"
-        print(header)
-        print("  " + "-" * (len(header) - 2))
+        log.result(log.bold(header))
+        log.result("  " + log.dim("-" * (len(header) - 2)))
         for e in entries:
             name = e.get("name", "")
             source = e.get("source", "")
@@ -95,7 +95,7 @@ def cmd_packages_list(args):
             if e.get("reason"):
                 flags.append(f"reason={e['reason']!r}")
             flag_str = ", ".join(flags)
-            print(f"  {name:<{max_name}}  {source:<{max_src}}  {flag_str}")
+            log.result(f"  {name:<{max_name}}  {source:<{max_src}}  {flag_str}")
 
     # [group.*] tables expand at load time (config.expand_package_groups);
     # list them as written so the file view stays faithful. Skipped under
@@ -108,10 +108,10 @@ def cmd_packages_list(args):
             defaults = ", ".join(
                 f"{k}={v!r}" for k, v in sorted(g.items()) if k != "packages"
             )
-            print(f"\n  [group.{gname}]  {len(members)} package(s)"
-                  + (f"  defaults: {defaults}" if defaults else ""))
+            log.result(f"\n  [group.{gname}]  {len(members)} package(s)"
+                       + (f"  defaults: {defaults}" if defaults else ""))
             for m in members:
-                print(f"    {m}")
+                log.result(f"    {m}")
 
 
 # ---------------------------------------------------------------------------
@@ -168,7 +168,7 @@ def cmd_packages_add(args):
     overrides_str = ", ".join(
         f"{k}={v!r}" for k, v in new_entry.items() if k != "name"
     )
-    print(f"{'Updated' if drop_name else 'Added'} {pkg}: {overrides_str}")
+    log.result(f"{'Updated' if drop_name else 'Added'} {pkg}: {overrides_str}")
 
     # 3.4.0-F4: an override written by name is an explicit adoption, so it
     # lifts a revert/forget opt-out (a passive override never does).
@@ -181,7 +181,7 @@ def cmd_packages_add(args):
         print(f"[SYSFORGE] {e}", file=sys.stderr)
         sys.exit(1)
     for base in cleared:
-        print(f"{base}: maintained again (opt-out lifted by `packages add`)")
+        log.result(f"{base}: maintained again (opt-out lifted by `packages add`)")
 
 
 # ---------------------------------------------------------------------------
@@ -200,7 +200,7 @@ def cmd_packages_add_group(args):
     de = args.desktop
     path = _resolve_packages_file(getattr(args, "packages", None))
     write_desktop_group(path, de)
-    print(f"Wrote [group.{de}] to {path}. Install with: sysforge run packages")
+    log.result(f"Wrote [group.{de}] to {path}. Install with: sysforge run packages")
 
 
 # ---------------------------------------------------------------------------
@@ -219,7 +219,7 @@ def cmd_packages_remove(args):
         _log.fatal(f"{pkg} not found in {path}")
 
     rewrite_packages_toml(path, drop_name=pkg)
-    print(f"Removed {pkg} from {path}")
+    log.result(f"Removed {pkg} from {path}")
 
 
 # ---------------------------------------------------------------------------

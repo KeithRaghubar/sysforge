@@ -25,7 +25,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from sysforge import log
-from sysforge.primitives import install_reconcile, journal
+from sysforge.primitives import install_reconcile, journal, render
 from sysforge.primitives.build_state import LEGACY_BUILD_MODE_TOKENS
 from sysforge.primitives.pager import maybe_pager as _maybe_pager
 from sysforge.primitives.prompt import prompt_choice
@@ -71,7 +71,7 @@ def cmd_state_list(args):
 
     with _maybe_pager(use_pager):
         if not entries:
-            print(f"No build state recorded in {state_dir / 'build_state.toml'}")
+            log.result(f"No build state recorded in {state_dir / 'build_state.toml'}")
             _print_opted_out(opted_out)
             _print_untracked_foreign(opted_names)
             return
@@ -95,14 +95,14 @@ def cmd_state_list(args):
             f"  {'NAME':<{max_name}}  {'PKGBASE':<{max_base}}  "
             f"{'VERSION':<{max_ver}}  {'MODE':<{max_mode}}  PKGBUILD_DIR"
         )
-        print(log.bold(header))
-        print("  " + log.dim("-" * (len(header) - 2)))
+        log.result(log.bold(header))
+        log.result("  " + log.dim("-" * (len(header) - 2)))
         for name, base, ver, mode, pdir in rows:
-            print(
+            log.result(
                 f"  {name:<{max_name}}  {base:<{max_base}}  "
-                f"{ver:<{max_ver}}  {mode:<{max_mode}}  {pdir}"
+                f"{ver:<{max_ver}}  {render.status(mode, max_mode)}  {log.dim(pdir)}"
             )
-        print(f"\n  {len(rows)} recorded package(s)")
+        log.result(f"\n  {len(rows)} recorded package(s)")
         _print_opted_out(opted_out)
         _print_untracked_foreign(set(entries.keys()) | opted_names)
 
@@ -155,12 +155,12 @@ def _print_opted_out(opted_out: dict[str, dict]) -> None:
     """Print the revert/forget opt-out records (3.4.0-F4), when non-empty."""
     if not opted_out:
         return
-    print(f"\n  Opted out ({len(opted_out)}):")
+    log.result(f"\n  Opted out ({len(opted_out)}):")
     for base, e in sorted(opted_out.items()):
         members = [n for n in e["pkgnames"] if n != base]
         extra = f"  [{', '.join(members)}]" if members else ""
-        print(f"    {base}  by `{e['via']}` at {e['at']}{extra}")
-    print(
+        log.result(f"    {base}  by `{e['via']}` at {e['at']}{extra}")
+    log.result(
         "    (`sysforge update` will not re-adopt these; `sysforge build <pkg>` "
         "or `sysforge packages add <pkg>` takes one back)"
     )
@@ -171,10 +171,10 @@ def _print_untracked_foreign(tracked: set[str]) -> None:
     untracked = _untracked_foreign(tracked)
     if not untracked:
         return
-    print(f"\n  Untracked foreign packages ({len(untracked)}):")
+    log.result(f"\n  Untracked foreign packages ({len(untracked)}):")
     for name, version in untracked.items():
-        print(f"    {name} {version}")
-    print(
+        log.result(f"    {name} {version}")
+    log.result(
         "    (installed via `pacman -Qm` but with no build_state.toml entry: "
         "`sysforge update` will pick these up the next time their pkgbase "
         "PKGBUILD is fetched)"
@@ -189,10 +189,10 @@ def _repair_legacy_pgo_store(dry_run: bool) -> None:
     if not moves:
         return
     label = "Would move" if dry_run else "Moving"
-    print(f"{label} {len(moves)} file(s) out of the old mesa profile store:")
+    log.result(f"{label} {len(moves)} file(s) out of the old mesa profile store:")
     for src, dest in moves:
-        print(f"  {src} -> {dest}")
-    print()
+        log.result(f"  {src} -> {dest}")
+    log.result()
     if dry_run:
         return
     for src, dest in moves:
@@ -251,7 +251,7 @@ def cmd_state_repair(args):
     bs = BuildState(state_dir)
     entries = bs.all_packages()
     if not entries:
-        print(f"No build state at {state_dir / 'build_state.toml'}")
+        log.result(f"No build state at {state_dir / 'build_state.toml'}")
         return
 
     dry_run = getattr(args, "dry_run", False)
@@ -377,49 +377,49 @@ def cmd_state_repair(args):
             stale_mode_fixes.append((name, old_mode, new_mode))
 
     if not plans and not stale_mode_fixes and not skipped_missing and not skipped_unresolvable:
-        print("No broken entries found in build_state.toml.")
+        log.result("No broken entries found in build_state.toml.")
         return
 
     if plans:
         label = "Would apply" if dry_run else "Applying"
-        print(f"{label} repairs for {len(plans)} PKGBUILD dir(s):\n")
+        log.result(f"{label} repairs for {len(plans)} PKGBUILD dir(s):\n")
         for pdir, dels, creates in plans:
-            print(f"  {pdir}")
+            log.result(f"  {pdir}")
             for k in dels:
-                print(f"    - delete  {k!r}")
+                log.result(f"    - delete  {k!r}")
             for name, rec in creates:
                 ver = rec["pkgver"]
                 if rec.get("pkgrel"):
                     ver = f"{ver}-{rec['pkgrel']}"
                 if rec.get("epoch", "0") != "0":
                     ver = f"{rec['epoch']}:{ver}"
-                print(f"    + create  {name!r:<40}  pkgbase={rec['pkgbase']!r}  version={ver}")
-            print()
+                log.result(f"    + create  {name!r:<40}  pkgbase={rec['pkgbase']!r}  version={ver}")
+            log.result()
 
     if stale_mode_fixes:
         label = "Would rewrite" if dry_run else "Rewriting"
-        print(f"{label} {len(stale_mode_fixes)} legacy build_mode value(s):")
+        log.result(f"{label} {len(stale_mode_fixes)} legacy build_mode value(s):")
         for name, old_mode, new_mode in stale_mode_fixes:
-            print(f"  {name!r}: build_mode {old_mode!r} -> {new_mode!r}")
-        print()
+            log.result(f"  {name!r}: build_mode {old_mode!r} -> {new_mode!r}")
+        log.result()
 
     if skipped_missing:
-        print(f"Skipped {len(skipped_missing)} group(s); PKGBUILD not found:")
+        log.result(f"Skipped {len(skipped_missing)} group(s); PKGBUILD not found:")
         for pdir, names in skipped_missing:
-            print(f"  {pdir}  ({', '.join(repr(n) for n in names)})")
-        print()
+            log.result(f"  {pdir}  ({', '.join(repr(n) for n in names)})")
+        log.result()
 
     if skipped_unresolvable:
-        print(f"Skipped {len(skipped_unresolvable)} group(s); cannot resolve statically:")
+        log.result(f"Skipped {len(skipped_unresolvable)} group(s); cannot resolve statically:")
         for pdir, names, reason in skipped_unresolvable:
-            print(f"  {pdir}  ({', '.join(repr(n) for n in names)})")
-            print(f"    reason: {reason}")
-        print()
+            log.result(f"  {pdir}  ({', '.join(repr(n) for n in names)})")
+            log.result(f"    reason: {reason}")
+        log.result()
 
     if not plans and not stale_mode_fixes:
         return
     if dry_run:
-        print("Dry run: no changes written.  Re-run without --dry-run to apply.")
+        log.result("Dry run: no changes written.  Re-run without --dry-run to apply.")
         return
 
     total_created = 0
@@ -444,7 +444,7 @@ def cmd_state_repair(args):
         summary.append(f"{total_created} entry(ies) rebuilt from PKGBUILD")
     if total_fixed:
         summary.append(f"{total_fixed} legacy build_mode value(s) normalized")
-    print(f"Repaired {' and '.join(summary)} in {bs.path}")
+    log.result(f"Repaired {' and '.join(summary)} in {bs.path}")
 
 
 def cmd_state_orphans(args):
@@ -470,10 +470,10 @@ def cmd_state_orphans(args):
 
     pkgdest = get_pkgdest()
     if pkgdest is None:
-        print("PKGDEST not set in /etc/makepkg.conf: nothing to scan.")
+        log.result("PKGDEST not set in /etc/makepkg.conf: nothing to scan.")
         return
     if not pkgdest.is_dir():
-        print(f"PKGDEST {pkgdest} does not exist: nothing to scan.")
+        log.result(f"PKGDEST {pkgdest} does not exist: nothing to scan.")
         return
 
     installed = get_all_installed_packages()
@@ -482,21 +482,21 @@ def cmd_state_orphans(args):
     use_pager = not getattr(args, "no_pager", False)
 
     if not superseded:
-        print(f"No superseded build artifacts in {pkgdest}.")
+        log.result(f"No superseded build artifacts in {pkgdest}.")
         return
 
     total = sum(p.stat().st_size for p in superseded if p.exists())
     with _maybe_pager(use_pager and not getattr(args, "delete", False)):
-        print(f"PKGDEST: {pkgdest}\n")
-        print(
+        log.result(f"PKGDEST: {pkgdest}\n")
+        log.result(
             f"  Superseded: older than installed ({len(superseded)} file(s), "
             f"{total / 1024 / 1024:.1f} MiB):"
         )
         for p in superseded:
-            print(f"    {p.name}")
+            log.result(f"    {p.name}")
 
     if not getattr(args, "delete", False):
-        print("\nRun `sysforge state orphans --delete` to delete.")
+        log.result("\nRun `sysforge state orphans --delete` to delete.")
         return
 
     if not getattr(args, "yes", False):
@@ -505,7 +505,7 @@ def cmd_state_orphans(args):
             default="", retry_on_invalid=False,
         )
         if answer not in {"y", "yes"}:
-            print("Aborted.")
+            log.result("Aborted.")
             return
 
     removed = 0
@@ -514,8 +514,8 @@ def cmd_state_orphans(args):
             path.unlink()
             removed += 1
         except OSError as e:
-            print(f"  could not remove {path.name}: {e}")
-    print(f"Removed {removed} file(s) from {pkgdest}.")
+            log.result(f"  could not remove {path.name}: {e}")
+    log.result(f"Removed {removed} file(s) from {pkgdest}.")
 
 
 def cmd_state_failed(args):
@@ -538,16 +538,16 @@ def cmd_state_failed(args):
         for pkgbase in names:
             bs.clear_failure(pkgbase)
         bs.save()
-        print(f"Cleared {len(names)} recorded failure(s).")
+        log.result(f"Cleared {len(names)} recorded failure(s).")
         return
 
     clear_one = getattr(args, "clear", None)
     if clear_one:
         if bs.clear_failure(clear_one):
             bs.save()
-            print(f"Cleared recorded failure for {clear_one!r}.")
+            log.result(f"Cleared recorded failure for {clear_one!r}.")
         else:
-            print(f"No recorded failure for {clear_one!r}.")
+            log.result(f"No recorded failure for {clear_one!r}.")
         return
 
     install_reconcile.clear_stale_failures(bs)
@@ -558,13 +558,13 @@ def cmd_state_failed(args):
         # the output is substituted into argv by
         # `sysforge build $(sysforge state failed --names)`.
         for pkgbase in sorted(failures):
-            print(pkgbase)
+            log.result(pkgbase)
         return
     use_pager = not getattr(args, "no_pager", False)
 
     with _maybe_pager(use_pager):
         if not failures:
-            print(f"No build failures recorded in {state_dir / 'build_state.toml'}")
+            log.result(f"No build failures recorded in {state_dir / 'build_state.toml'}")
             return
 
         rows = []
@@ -588,25 +588,25 @@ def cmd_state_failed(args):
             f"  {'PKGBASE':<{max_base}}  {'FAILED_AT':<{max_when}}  "
             f"{'SIGNATURE':<{max_sig}}  ERROR"
         )
-        print(log.bold(header))
-        print("  " + log.dim("-" * (len(header) - 2)))
+        log.result(log.bold(header))
+        log.result("  " + log.dim("-" * (len(header) - 2)))
         for base, when, sig, err, fix in rows:
             err_short = err if len(err) <= 80 else err[:77] + "..."
             # Colour after padding so the escape codes don't skew column widths.
-            print(
+            log.result(
                 f"  {log.red(f'{base:<{max_base}}')}  {when:<{max_when}}  "
                 f"{sig:<{max_sig}}  {err_short}"
             )
             if fix:
-                print(
+                log.result(
                     f"  {'':<{max_base}}  {'':<{max_when}}  "
                     f"{'':<{max_sig}}  {log.green(f'fix: {fix}')}"
                 )
         n_review = sum(1 for rec in failures.values() if rec.get("kind") == "review")
-        print(f"\n  {len(rows)} failed package(s)"
-              + (f", {n_review} of them refused at review" if n_review else ""))
-        print("  retry them with `sysforge build --failed`")
-        print(
+        log.result(f"\n  {len(rows)} failed package(s)"
+                   + (f", {n_review} of them refused at review" if n_review else ""))
+        log.result("  retry them with `sysforge build --failed`")
+        log.result(
             "  (entries clear on the next successful build or on removal; "
             "or use --clear PKGBASE / --clear-all)"
         )
@@ -629,14 +629,14 @@ def cmd_state_forget(args):
         state_dir, getattr(args, "pkgnames", None) or [], opt_out=VIA_FORGET)
 
     if forgotten:
-        print(f"Stopped tracking {len(forgotten)} package(s): {', '.join(forgotten)}")
-        print("  (`update` will not re-adopt it; `sysforge build <pkg>` or "
-              "`sysforge packages add <pkg>` takes it back.)")
-        print("  (installed package left in place; it keeps the sf-build group, so "
-              "`pacman -Syu` won't touch it.")
-        print("   Reinstall the repo binary with `pacman -S <pkg>` to fully revert.)")
+        log.result(f"Stopped tracking {len(forgotten)} package(s): {', '.join(forgotten)}")
+        log.result("  (`update` will not re-adopt it; `sysforge build <pkg>` or "
+                   "`sysforge packages add <pkg>` takes it back.)")
+        log.result("  (installed package left in place; it keeps the sf-build group, so "
+                   "`pacman -Syu` won't touch it.")
+        log.result("   Reinstall the repo binary with `pacman -S <pkg>` to fully revert.)")
     for name in missing:
-        print(f"No build_state record for {name!r}: nothing to forget.")
+        log.result(f"No build_state record for {name!r}: nothing to forget.")
 
 
 # ---------------------------------------------------------------------------
@@ -766,7 +766,7 @@ def cmd_state_profiles(args) -> int:
             _log.error(f"state profiles --delete: {exc}")
             return 2
         if not target.exists():
-            print(f"No profile store at {target}: nothing to delete.")
+            log.result(f"No profile store at {target}: nothing to delete.")
             return 0
         if not getattr(args, "yes", False):
             if not prompt.is_interactive():
@@ -782,20 +782,20 @@ def cmd_state_profiles(args) -> int:
                 ["y", "n"], default="n", retry_on_invalid=False,
             )
             if answer != "y":
-                print("Aborted: nothing deleted.")
+                log.result("Aborted: nothing deleted.")
                 return 2
         try:
             fs_provision.remove_tree(target)
         except (OSError, fs_provision.FsProvisionError) as exc:
             _log.error(f"could not delete all of {target}: {exc}")
             return 1
-        print(f"Deleted {target}.")
+        log.result(f"Deleted {target}.")
         return 0
 
     rows = makepkg_pgo.list_profile_stores(tcfg)
     with _maybe_pager(not getattr(args, "no_pager", False)):
         if not rows:
-            print("No collected profiles in the profile store.")
+            log.result("No collected profiles in the profile store.")
             return 0
         now = time.time()
 
@@ -818,13 +818,13 @@ def cmd_state_profiles(args) -> int:
         header = ("STORE", "SIZE", "AGE", "COLLECTED", "GAIN", "PATH")
         widths = [max(len(header[i]), *(len(t[i]) for t in table)) for i in range(5)]
         fmt = "  ".join(f"{{:<{w}}}" for w in widths) + "  {}"
-        print(fmt.format(*header))
+        log.result(log.bold(fmt.format(*header)))
         for t in table:
-            print(fmt.format(*t))
+            log.result(fmt.format(*t))
         if gain != "-":
-            print("\nGAIN: stock/sysforge compile-time ratio from "
-                  "`sysforge bench toolchain`.")
-        print("\nReclaim one with: sysforge state profiles --delete <STORE>")
+            log.result("\nGAIN: stock/sysforge compile-time ratio from "
+                       "`sysforge bench toolchain`.")
+        log.result("\nReclaim one with: " + log.cyan("sysforge state profiles --delete <STORE>"))
     return 0
 
 
@@ -881,22 +881,23 @@ def cmd_state_boot_entries(args) -> int:
     bootloader, managed = _boot_entries_mode()
     with _maybe_pager(not getattr(args, "no_pager", False)):
         if bootloader != "systemd-boot":
-            print(f"bootloader = {bootloader!r}: sysforge does not manage loader entries "
-                  "(grub discovers kernels itself; 'none' is hands-off).")
+            log.result(f"bootloader = {bootloader!r}: sysforge does not manage loader entries "
+                       "(grub discovers kernels itself; 'none' is hands-off).")
             return 0
         try:
             entries = be.load_entries(be.entries_dir())
         except OSError as e:
-            print(f"cannot read {be.entries_dir()}: {e}")
+            log.result(f"cannot read {be.entries_dir()}: {e}")
             return 1
         if not managed:
-            print('boot_entries = "off": sysforge writes no entries; listing only.')
+            log.result('boot_entries = "off": sysforge writes no entries; listing only.')
         rows = [("KERNEL", "ENTRY", "OWNER", "TEMPLATE"),
                 *be.rows_for(entries, be.existing_images())]
         widths = [max(len(r[i]) for r in rows) for i in range(3)]
-        for r in rows:
-            print("  ".join(c.ljust(widths[i]) if i < 3 else c
-                            for i, c in enumerate(r)).rstrip())
+        for n, r in enumerate(rows):
+            line = "  ".join(c.ljust(widths[i]) if i < 3 else c
+                             for i, c in enumerate(r)).rstrip()
+            log.result(line if n else log.bold(line))
     return 0
 
 

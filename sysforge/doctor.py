@@ -43,6 +43,7 @@ from sysforge.primitives import linkage
 from sysforge.primitives import optional_libs
 from sysforge.primitives import pacman
 from sysforge.primitives import pkgfiles_probe
+from sysforge.primitives import render
 from sysforge.primitives import restart_probe
 from sysforge.primitives.abi_check import (
     AbiCache,
@@ -1509,7 +1510,7 @@ def _render_walk_summary(walk: AbiWalk, suggest: bool) -> None:
         _log.newline()
         _log.ui(
             f"Scanned {walk.scanned} package(s); "
-            f"{len(walk.affected)} with issues, "
+            f"{render.count(len(walk.affected), 'with issues', 'yellow')}, "
             f"{walk.total_issues} total finding(s)."
         )
         if walk.benign:
@@ -1528,7 +1529,7 @@ def _render_walk_summary(walk: AbiWalk, suggest: bool) -> None:
     if not (walk.install_candidates or walk.rebuild_candidates
             or walk.repo_rebuild_candidates or walk.drift_candidates):
         return
-    _log.ui("Suggestions:")
+    _log.ui(log.bold("Suggestions:"))
     for name, inst, rebuild, repo_rebuild, drift in walk.per_pkg_suggestions:
         parts: list[str] = []
         if inst:
@@ -1708,7 +1709,7 @@ def _apply_rebuilds(
             "[build] repo_mode = \"build_from_source\" in packages.toml):"
         )
         for name in pacman_only:
-            _log.ui(f"  → run: sudo pacman -S {name}")
+            _log.ui(f"  → run: {log.cyan(f'sudo pacman -S {name}')}")
     if install_candidates:
         _log.ui(
             "Install candidates skipped; `sysforge doctor pkg --apply` only "
@@ -1716,7 +1717,7 @@ def _apply_rebuilds(
         )
         for cand in install_candidates:
             bare = cand.split("/", 1)[1] if "/" in cand else cand
-            _log.ui(f"  → run: sysforge build {bare}")
+            _log.ui(f"  → run: {log.cyan(f'sysforge build {bare}')}")
 
     if not eligible:
         _log.ui("No eligible rebuild candidates: nothing to apply.")

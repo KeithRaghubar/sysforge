@@ -987,3 +987,106 @@ def test_concurrent_writes_during_close_leave_a_clean_cleared_file(tmp_path):
         stop.set()
         t.join()
     assert path.read_text() == log._CLEARED_MARKER
+
+
+# ---------------------------------------------------------------------------
+# 4.2.0-F15 / 4.2.0-B26: shared colours, and stdout answers
+# ---------------------------------------------------------------------------
+
+D, B, C, X = log._ANSI_DIM, log._ANSI_BLUE, log._ANSI_CYAN, log._ANSI_RESET
+
+
+def test_the_whole_prefix_is_styled(monkeypatch):
+    """Only the tag was coloured on an INFO line, which looked like a mistake."""
+    monkeypatch.setattr(log, "_COLOR_MODE", "always")
+    want = f"{D}[SYSFORGE][{X}{B}INFO{X}{D}]{X}{C}[TAG]{X} "
+    assert log.prompt_prefix("INFO", "[TAG]") == want
+    assert log._format_line("INFO", "[TAG]", "hi") == want + "hi\n"
+
+
+@pytest.mark.parametrize("text, want", [
+    ("run `sysforge setup` now", f"run {C}`sysforge setup`{X} now"),
+    ("[SYSFORGE] Nothing changed.", f"{D}[SYSFORGE]{X} Nothing changed."),
+    ("  ✓ a\n  ✗ b", f"  {log._ANSI_GREEN}✓{X} a\n  {log._ANSI_RED}✗{X} b"),
+    ("== graphics ==", f"{log._ANSI_BOLD}== graphics =={X}"),
+    # Not shapes: a lone backtick, compiler quotes, ordinary words, a mid-line tag.
+    ("a ` b", "a ` b"), ("`foo' failed", "`foo' failed"),
+    ("error: x failed", "error: x failed"), ("see [SYSFORGE]", "see [SYSFORGE]"),
+    # A caller's own colour is left whole.
+    (f"{log._ANSI_RED}use `x` ✓{X} and `y`", f"{log._ANSI_RED}use `x` ✓{X} and {C}`y`{X}"),
+])
+def test_decorate(text, want):
+    assert log.decorate(text) == want
+    assert log._SGR_RE.sub("", log.decorate(text)) == log._SGR_RE.sub("", text)
+
+
+def test_messages_are_plain_when_colour_is_off_and_in_the_file_log(tmp_path, monkeypatch, capsys):
+    msg = "✓ done: run `sysforge update`"
+    monkeypatch.setattr(log, "_COLOR_MODE", "never")
+    log.ui("[T]", msg)
+    log.result(msg)
+    cap = capsys.readouterr()
+    assert cap.out == cap.err == msg + "\n"
+
+    monkeypatch.setattr(log, "_COLOR_MODE", "always")
+    path = tmp_path / "run.log"
+    log.open_unified_log(path)
+    try:
+        log.ui("[T]", msg)
+        log.info("[T]", msg)
+    finally:
+        log.close_unified_log(success=False, persist=True)
+    assert "\x1b" in capsys.readouterr().err
+    assert path.read_text().count(msg) == 2 and "\x1b" not in path.read_text()
+
+
+def test_a_debug_body_is_not_decorated(monkeypatch):
+    monkeypatch.setattr(log, "_COLOR_MODE", "always")
+    assert log._format_line("DEBUG", "[T]", "# uses `x`").endswith(" # uses `x`\n")
+
+
+def test_result_drops_colour_when_only_stderr_is_a_terminal(monkeypatch, capsys):
+    """`state list | grep`: the helpers colour for stderr, the pipe gets none."""
+    monkeypatch.setattr(log, "_COLOR_MODE", "auto")
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setattr(log, "_out", lambda: _FakeTTY())
+    log.result(log.bold("NAME") + " `x`")
+    assert capsys.readouterr().out == "NAME `x`\n"
+
+
+def test_result_keeps_colour_for_a_pager(monkeypatch, capsys):
+    monkeypatch.setattr(log, "use_color", lambda stream=None: True)
+    with log.paged_stdout():
+        monkeypatch.setattr(log, "use_color", lambda stream=None: False)
+        log.result("`x`")
+    log.result("`x`")
+    assert capsys.readouterr().out == f"{C}`x`{X}\n`x`\n"
+
+
+def test_result_verbatim_leaves_a_patch_alone(monkeypatch, capsys):
+    monkeypatch.setattr(log, "_COLOR_MODE", "always")
+    log.result("+use `x`", verbatim=True)
+    assert capsys.readouterr().out == "+use `x`\n"
+
+
+# Modules whose bare print() is deliberate: the output functions themselves,
+# and data written for another program or copied from a file.
+_PRINTS = {"log.py", "log_cmd.py", "fetch.py", "self_uninstall_cmd.py",
+           "primitives/json_out.py", "primitives/archinstall_invoke.py"}
+
+
+def test_answers_go_through_log_result():
+    """A bare print() to stdout skips the colour gate and the glyph fallback."""
+    import ast
+    from pathlib import Path
+
+    root = Path(log.__file__).parent
+    found = []
+    for path in root.rglob("*.py"):
+        rel = str(path.relative_to(root))
+        if rel in _PRINTS:
+            continue
+        found += [f"{rel}:{n.lineno}" for n in ast.walk(ast.parse(path.read_text()))
+                  if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+                  and n.func.id == "print" and "file" not in {k.arg for k in n.keywords}]
+    assert found == [], "use log.result()"

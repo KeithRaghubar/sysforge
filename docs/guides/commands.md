@@ -142,6 +142,18 @@ For scripts, status bars and timers, `state list`, `graphics list`, `graphics ch
 stdout then carries one JSON document with a top-level `"schema"` version and nothing else.
 Fields may be added in a minor release; a renamed or removed field bumps `"schema"`.
 
+## Colour
+
+Output is coloured at a terminal, and plain in a pipe, a file and the logs. To turn it off, set it in
+`sysforge.toml`:
+
+```toml
+[ui]
+color = "never"
+```
+
+`--color=never` does it for one run, and the `NO_COLOR` environment variable works too.
+
 ## Config and your own artifacts
 
 ```bash

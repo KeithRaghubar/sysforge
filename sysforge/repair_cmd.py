@@ -119,7 +119,7 @@ class RepairVerb(Verb):
             return PreCheckResult(skip_reason="nothing to repair")
         _log.ui(f"{len(broken)} broken package(s):")
         for name, why in sorted(broken.items()):
-            _log.ui(f"  {name}: {why}")
+            _log.ui(f"  {log.red(name)}: {why}")
         if not (dry_run or args.prepare or args.yes) and not prompt.is_interactive():
             return PreCheckResult(
                 blocker=f"not repairing ({prompt.no_prompt_reason()}); pass --yes",

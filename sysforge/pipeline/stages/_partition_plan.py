@@ -166,27 +166,27 @@ def _plan_table(cfg: BootstrapConfig) -> list[str]:
 
 def _confirm(cfg: BootstrapConfig) -> None:
     """Print the partition plan and require explicit confirmation."""
-    # The plan table is built with box-drawing glyphs; route every emitted line
-    # through the same downgrade chokepoint log.ui() uses so a Linux VT console
+    # The plan table is built with box-drawing glyphs; log.result() downgrades
+    # them as log.ui() does, so a Linux VT console
     # (which can't render ─│┼…) gets ASCII fallbacks instead of missing-glyph
     # boxes. _plan_table stays pure (glyph-rich) for testing.
-    print()
+    log.result()
     for line in _plan_table(cfg):
-        print(log.downgrade_glyphs(line))
-    print()
-    print(log.downgrade_glyphs(f"  WARNING: All data on {cfg.device} will be destroyed."))
-    print()
+        log.result(line)
+    log.result()
+    log.result("  " + log.red(f"WARNING: All data on {cfg.device} will be destroyed."))
+    log.result()
 
     # When the device already carries a partition table, make the overwrite
     # explicit and default to *no*: the prompt defaults to "n", and any input
     # but an explicit yes (including empty input / EOF in a non-interactive run)
     # aborts. This stops a stray run from silently wiping a populated disk.
     if _has_existing_partitions(cfg.device):
-        print(log.downgrade_glyphs(
+        log.result(
             f"  {cfg.device} already has an existing partition table: its "
             f"partitions will be erased."
-        ))
-        print()
+        )
+        log.result()
         answer = prompt_choice(
             f"  Overwrite all partitions on {cfg.device}? [y/N]: ",
             choices=("y", "yes"),

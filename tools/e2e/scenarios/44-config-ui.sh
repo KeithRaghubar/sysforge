@@ -27,11 +27,14 @@ before = int(re.search(rb"rows before: (\d+)", raw).group(1))
 after = int(re.search(rb"rows after: (\d+)", raw).group(1))
 assert after == before - 1, f"rows went {before} -> {after}"
 
-bar = b"\x1b[%d;1H\x1b[2K[SYSFORGE][PROGRESS]" % before
-assert bar not in raw[opened:closed], "the bar was drawn over the UI"
+# The prefix may be coloured, so allow colour codes around its two parts.
+sgr = rb"(?:\x1b\[[0-9;]*m)*"
+bar = re.compile(rb"\x1b\[%d;1H\x1b\[2K" % before
+                 + sgr + rb"\[SYSFORGE\]" + sgr + rb"\[PROGRESS\]")
+assert not bar.search(raw[opened:closed]), "the bar was drawn over the UI"
 rest = raw[closed:raw.index(b"compile step 3")]
 assert b"\x1b[1;%dr" % after in rest, "the bottom row was not reserved"
-assert bar in rest, "the bar was not drawn on the bottom row"
+assert bar.search(rest), "the bar was not drawn on the bottom row"
 PY
 
 step "leave nothing for the scenarios sharing this system"

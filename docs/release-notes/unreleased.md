@@ -146,6 +146,20 @@ https://keepachangelog.com/en/1.1.0/
   - **Now:** it has a `PATH` column, a line on what to do for each status that needs something, and the
     directories it scans for new files.
 
+---
+
+- **`4.2.0-F15` — output is coloured the same way everywhere.**
+  - **Before:** on a log line only the tag and some levels had colour, and most reports had none.
+  - **Now:** the log prefix is styled as a whole, commands you can run are cyan, and a status such as `ok`,
+    `drifted` or `failed` has the same colour in every report. Table headers and diffs are coloured too.
+    `color = "never"` under `[ui]` in `sysforge.toml`, `--color=never` or `NO_COLOR` turns it all off, as before.
+
+---
+
+- **`4.2.0-F16` — `sysforge` on its own points to `sysforge help`.**
+  - **Before:** running it without a command, or with a mistyped one, printed every global flag and an error.
+  - **Now:** it prints a one-line usage, what was wrong, and how to list the commands.
+
 ## Changed
 
 - **`3.5.0-DEV32` — an end-to-end scenario covers package PGO (`build --pgo`).**
@@ -303,6 +317,12 @@ https://keepachangelog.com/en/1.1.0/
   - **Before:** the docs listed some of the `artifact` commands without saying what they are for.
   - **Now:** `docs/guides/own-files.md` explains why you would use them, what each status means, and how to
     change, remove or stop managing a file.
+
+---
+
+- **`4.2.0-DOC6` — the README says where the guides are.**
+  - **Before:** it linked single guides within the text, and never the folder that holds them all.
+  - **Now:** a short Documentation section near the end links it, and names the two guides to start with.
 
 ## Fixed
 
@@ -526,3 +546,10 @@ https://keepachangelog.com/en/1.1.0/
   - **Before:** `deploy --force` said `Deployed` for a file that already matched, and `review --all` exited 0
     when some files could not be adopted.
   - **Now:** the first says `unchanged`, and the second exits 1.
+
+---
+
+- **`4.2.0-B26` — output sent to a pipe has no colour codes in it.**
+  - **Before:** `sysforge state list | grep …` run from a terminal passed the codes along, because only
+    stderr was checked for being a terminal.
+  - **Now:** stdout is checked for what is printed there. `--color=always` still keeps them.

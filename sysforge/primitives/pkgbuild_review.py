@@ -241,9 +241,9 @@ def review_target(
         return DECISION_REFUSED
 
     stat = _git(pkgbuild_dir, "diff", _color_flag(), "--stat", base, head) or ""
-    print(f"\n{_tag()} {pkgbase}: {what}")
+    log.result(f"\n{_tag()} {pkgbase}: {what}")
     if stat:
-        print(stat.rstrip())
+        log.result(stat.rstrip(), verbatim=True)
 
     while True:
         try:
@@ -253,7 +253,7 @@ def review_target(
             )
         except (EOFError, KeyboardInterrupt):
             # No answer is not consent — fail to the safe side.
-            print()
+            log.result()
             return DECISION_ABORT
         if answer == "v":
             patch = _git(pkgbuild_dir, "diff", _color_flag(), base, head)
@@ -261,7 +261,7 @@ def review_target(
                 _log.warn(f"{pkgbase}: git diff failed; cannot display patch")
                 continue
             with maybe_pager(True):
-                print(f"{_tag()} {pkgbase}: {what}\n{patch}")
+                log.result(f"{_tag()} {pkgbase}: {what}\n{patch}", verbatim=True)
         elif answer == "a":
             return DECISION_ACCEPT
         elif answer == "s":
@@ -350,15 +350,15 @@ def review_deps(
                   f"({no_prompt_reason()}): {names}")
         return DECISION_REFUSED
 
-    print(f"\n{_tag()} {len(changed)} dependency source change(s):")
+    log.result(f"\n{_tag()} {len(changed)} dependency source change(s):")
     for name, pkgbuild_dir, base, head in changed:
-        print(f"  {name}: {_what(base, head)}")
+        log.result(f"  {name}: {_what(base, head)}")
         # The per-file --stat (as review_target prints), so a reviewer sees
         # which files moved (an install script appearing, or only .SRCINFO)
         # without paging every patch.
         stat = _git(pkgbuild_dir, "diff", _color_flag(), "--stat", base, head) or ""
         for line in stat.rstrip().splitlines():
-            print(f"    {line.strip()}")
+            log.result(f"    {line.strip()}")
 
     while True:
         try:
@@ -367,7 +367,7 @@ def review_deps(
             )
         except (EOFError, KeyboardInterrupt):
             # No answer is not consent — fail to the safe side.
-            print()
+            log.result()
             return DECISION_ABORT
         if answer == "v":
             # One pager per dep, each opening on a header naming the dep and
@@ -378,8 +378,8 @@ def review_deps(
                     _log.warn(f"{name}: git diff failed; cannot display patch")
                     continue
                 with maybe_pager(True):
-                    print(f"{_tag()} {name} ({i}/{len(changed)}): "
-                          f"{_what(base, head)}\n{patch}")
+                    log.result(f"{_tag()} {name} ({i}/{len(changed)}): "
+                               f"{_what(base, head)}\n{patch}", verbatim=True)
         elif answer == "a":
             return DECISION_ACCEPT
         elif answer == "b":
