@@ -513,11 +513,73 @@ def _rejoin(lines: list[str], original: str) -> str:
     return "\n".join(lines) + ("\n" if original.endswith("\n") else "")
 
 
+_RULE_RE = re.compile(r"^# ?[-=]{10,}\s*$")
+
+
+def _doc_start(lines: list[str], at: int, key: str) -> int:
+    """First line of the shipped description right above line ``at`` (a comment
+    block opening ``# key — ``), or ``at``: any other comment is the user's."""
+    i = at
+    while i > 0 and lines[i - 1].lstrip().startswith("#"):
+        i -= 1
+        if re.match(rf"\s*#\s*{re.escape(key)} — ", lines[i]):
+            return i
+        if _RULE_RE.match(lines[i]) or _KEY_RE.match(re.sub(r"^\s*#\s?", "", lines[i])):
+            break
+    return at
+
+
+def _ruled_block(lines: list[str], first: int, last: int, stop: int) -> tuple[int, int]:
+    """``first``..``last`` (a table) widened to the shipped ``# ----`` rules
+    around it, when both are there and only comments lie between."""
+    i = first
+    while i > 0 and lines[i - 1].startswith("#"):
+        i -= 1
+        if _RULE_RE.match(lines[i]):
+            for j in range(last + 1, stop):
+                if _RULE_RE.match(lines[j]):
+                    return i, j
+            break
+    return first, last
+
+
+def _retired_examples(name: str, lines: list[str], headers: list[_Header],
+                      entries: list[_Entry]) -> list[tuple[int, int]]:
+    """Line ranges of the commented-out ``#key = value`` examples, each with its
+    description, of settings that are gone rather than renamed."""
+    inside = {n for e in entries for n in range(e.start, e.end + 1)}
+    tables = {h.line: h.table for h in headers}
+    merged = {(m.file, m.section, key) for m in MERGED_KEYS for key, _ in m.old}
+    table, out = "", []
+    for i, line in enumerate(lines):
+        table = tables.get(i, table)
+        body = re.sub(r"^#\s?", "", line)
+        k = _KEY_RE.match(body)
+        if i in inside or body == line or not k or _value(body[k.end():]) is None:
+            continue
+        key = _unquote_parts(k.group(1))[0]
+        rk = _retired_key(name, table, key)
+        if rk and (rk.replacement is None or (name, table, key) in merged):
+            out.append((_doc_start(lines, i, key), i))
+    return out
+
+
+def _without(lines: list[str], start: int, end: int) -> tuple[int, int, list[str]]:
+    """The edit that drops ``start``..``end``, and the blank line after it when
+    one is above too."""
+    if (start == 0 or not lines[start - 1].strip()) and (
+            end + 1 < len(lines) and not lines[end + 1].strip()):
+        end += 1
+    return start, end, []
+
+
 def clean_text(name: str, text: str, *, unknown: bool) -> tuple[str, list[tuple[Issue, str]]]:
     """``text`` with retired keys renamed (or dropped when the replacement is
     already set or there is none), retired tables dropped and retired values
     rewritten; with ``unknown``, unknown keys
-    and sections removed too. Returns (new text, [(issue, what was done)])."""
+    and sections removed too. What is dropped takes its shipped description
+    along, and a file that is changed also loses the commented-out examples of
+    settings that are gone. Returns (new text, [(issue, what was done)])."""
     issues = inspect_text(name, text)
     if any(i.kind == "parse_error" for i in issues):
         raise ConfigEditError(f"{name} does not parse; fix it by hand first")
@@ -547,16 +609,17 @@ def clean_text(name: str, text: str, *, unknown: bool) -> tuple[str, list[tuple[
                 edits.append((e.start, e.start, [first]))
                 fixed.append((issue, f"renamed to {rk.replacement}"))
             else:
-                edits.append((e.start, e.end, []))
+                edits.append(_without(lines, _doc_start(lines, e.start, e.key), e.end))
                 fixed.append((issue, f"removed; {rk.replacement} is already set in this "
                                      "table and keeps its value" if rk.replacement
                               else "removed"))
         elif issue.kind == "retired_section":
-            # Up to its last key only: the comments after that introduce the
-            # next table.
+            # Up to its last key, or the rule that closes it: other comments
+            # after that introduce the next table.
             h = next(h for h in headers if h.line + 1 == issue.line)
             last = max((x.end for x in entries if x.table_id == h.table_id), default=h.line)
-            edits.append((h.line, last, []))
+            stop = next((x.line for x in headers if x.line > h.line), len(lines))
+            edits.append(_without(lines, *_ruled_block(lines, h.line, last, stop)))
             fixed.append((issue, "removed with everything in it"))
         elif issue.kind == "retired_value" and e:
             rv = _retired_value(name, e.table, e.key, _value(e.raw_value))
@@ -575,6 +638,10 @@ def clean_text(name: str, text: str, *, unknown: bool) -> tuple[str, list[tuple[
             fixed.append((issue, "removed with everything in it"))
     if not edits:
         return text, []
+    gone = {n for start, end, _ in edits for n in range(start, end + 1)}
+    edits += [_without(lines, start, end)
+              for start, end in _retired_examples(name, lines, headers, entries)
+              if not gone & set(range(start, end + 1))]
     return _checked(_rejoin(_apply(lines, edits), text)), fixed
 
 

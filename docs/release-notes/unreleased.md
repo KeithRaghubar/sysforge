@@ -85,6 +85,13 @@ https://keepachangelog.com/en/1.1.0/
   - **Now:** each has a diagram (PGO has one for packages and one for the kernel), and the guide for your own files also
     has a recording of a change being found and undone.
 
+---
+
+- **`4.3.0-F2` — `sysforge config clean` removes a setting's description along with the setting.**
+  - **Before:** the comment that explained a removed setting stayed, so the file went on describing something that is gone.
+  - **Now:** the description that came with the file goes too, and so do the commented-out examples of settings that are
+    gone. Comments you wrote stay. The changes are shown first, as before.
+
 ## Removed
 
 - **`4.0.1-F8` — the PGO and BOLT toolchain build is gone: `run toolchain` installs the repos' LLVM, or builds
@@ -95,7 +102,7 @@ https://keepachangelog.com/en/1.1.0/
     ThinLTO, or builds it once with `repo_mode = "build_from_source"` in `packages.toml`. To move an existing
     setup over:
 
-    1. `sysforge state profiles --delete instr-pgo` deletes the old training profile, and `--delete bolt/<name>` a BOLT one. Do this
+    1. `sysforge state profiles --delete instr-pgo` deletes the old training profile, and `--delete bolt` a BOLT one. Do this
        first: a custom `pgo_store` path is one of the settings the next step drops.
     2. `sysforge config clean` drops the settings that do nothing now. In `toolchain.toml` these are `toolchain.pgo`,
        `toolchain.pgo_store`, `toolchain.pgo_staging` (`pgo_staging1` and `pgo_staging3`), `toolchain.reuse_unchanged`,

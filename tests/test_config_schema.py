@@ -299,6 +299,70 @@ def test_clean_refuses_an_old_package_list_that_is_no_list():
         cs.clean_text("toolchain.toml", '[packages]\npgo = "llvm"\n', unknown=False)
 
 
+_RULE = "# " + "-" * 75
+
+
+def test_clean_takes_the_shipped_descriptions_along():
+    """4.3.0-F2: a file must not go on explaining settings that are gone."""
+    text = f"""\
+# compiler — which one
+compiler = "llvm"
+
+# pgo — LLVM only: enable the bootstrap
+#   (more about it)
+pgo = true
+
+# pgo_staging1 — pass-1 staging
+#pgo_staging1 = "/x"
+
+# my own note about reuse
+reuse_unchanged = true
+
+{_RULE}
+# BOLT optimization
+#
+[bolt]
+# enabled — opt-in
+enabled = false
+
+# libllvm — also libLLVM.so
+#libllvm = false
+{_RULE}
+
+{_RULE}
+# Package lists
+#
+[packages]
+#pgo     = ["llvm"]
+#lib32   = []
+"""
+    new, _ = cs.clean_text("toolchain.toml", text, unknown=False)
+    assert new == f"""\
+# compiler — which one
+compiler = "llvm"
+
+# my own note about reuse
+
+{_RULE}
+# Package lists
+#
+[packages]
+#lib32   = []
+"""
+
+
+def test_clean_leaves_a_file_with_only_old_comments_alone():
+    text = '# pgo — LLVM only\n#pgo = false\n'
+    assert cs.clean_text("toolchain.toml", text, unknown=False) == (text, [])
+
+
+def test_clean_keeps_the_next_tables_comments():
+    """No closing rule: what follows the table's last key is not its own."""
+    text = "[bolt]\nenabled = true\n\n# about packages\n[packages]\nlib32 = []\n"
+    new, _ = cs.clean_text("toolchain.toml", text, unknown=False)
+    assert new.lstrip() == "# about packages\n[packages]\nlib32 = []\n"
+
+
 def test_clean_turns_the_removed_build_mode_into_source_built():
     new, _ = cs.clean_text("profiles.toml",
                            '[profiles.llvm]\nbuild_mode = "pgo_llvm_toolchain"\n', unknown=False)
