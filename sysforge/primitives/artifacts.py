@@ -736,7 +736,8 @@ def status_of(registry, art) -> str:
         return STATUS_LOST
     live = hash_file(art.dest)
     if live is None and art.saved:
-        return STATUS_SAVED
+        # One this user can't read is there all the same, and may differ.
+        return STATUS_CONFLICT if os.path.lexists(art.dest) else STATUS_SAVED
     if live is None:
         # Only `remove` clears deployed_hash, so this one was taken away on
         # purpose rather than deleted behind sysforge's back.

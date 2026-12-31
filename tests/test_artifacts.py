@@ -1340,6 +1340,21 @@ def test_a_reinstall_that_keeps_home_can_put_a_file_back(tmp_path):
     assert artifacts.status_of(new, art) == artifacts.STATUS_OK and not art.saved
 
 
+def test_a_saved_copys_unreadable_live_file_is_not_called_absent(tmp_path, monkeypatch):
+    """A deployed root-owned script need not be readable by the user. Purging
+    then dropped the copy and left the live file."""
+    _, src = _adopted(tmp_path)
+    new = _reinstalled(tmp_path)
+    real = artifacts.hash_file
+    monkeypatch.setattr(artifacts, "hash_file",
+                        lambda p: None if Path(p) == src else real(p))
+    assert artifacts.status_of(new, new.load()["s.sh"]) == artifacts.STATUS_CONFLICT
+    with pytest.raises(artifacts.ArtifactError, match="--force"):
+        artifacts.remove(new, "s.sh", purge=True)
+    artifacts.remove(new, "s.sh", purge=True, force=True)
+    assert not src.exists() and new.load() == {}
+
+
 def test_a_change_to_one_artifact_does_not_register_the_saved_ones(tmp_path):
     _, src = _adopted(tmp_path)
     src.unlink()

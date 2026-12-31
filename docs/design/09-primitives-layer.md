@@ -709,7 +709,7 @@ rather than an explicit export, because the day it is needed is the day after no
 stay out of it: they say what *this* system deployed. `load()` returns the registry's rows plus the record's rows
 the registry lacks and whose copy exists, marked `saved`; `save()` writes a `saved` one back to the record only,
 so changing one artifact does not claim the others for this system. A `saved` artifact with no live file has
-status `saved`, which is not drift; a live file that differs is a `conflict`; an identical one reads `ok`, and
+status `saved`, which is not drift; a live file that differs, or that this user cannot read, is a `conflict`; an identical one reads `ok`, and
 `deploy` or `adopt` then registers it. `deploy --all` lists the `saved` ones with their paths and asks before writing any
 (off a terminal it skips them), since units and hooks are written as root. `ensure_record()`, called by `artifact
 list` and `update`'s reminder, writes the record for a registry that predates it. A record that does not parse raises, like the
