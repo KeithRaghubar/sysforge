@@ -114,17 +114,26 @@ _DOC_GLOBS = ("docs/guides/*.md", "docs/concepts/*.md", "etc/sysforge/*.toml",
               "docs/design/*.md", "docs/design/verbs/*.md")
 
 
+def _source_texts(src):
+    """(line, text) for each string literal, f-string and comment in *src*."""
+    import io
+    import tokenize
+    # An f-string is one STRING up to Python 3.11; from 3.12 its text comes as
+    # FSTRING_MIDDLE pieces between the `{...}` parts, where _CMD stops anyway.
+    kinds = {tokenize.STRING, tokenize.COMMENT,
+             getattr(tokenize, "FSTRING_MIDDLE", tokenize.STRING)}
+    for tok in tokenize.generate_tokens(io.StringIO(src).readline):
+        if tok.type in kinds:
+            yield tok.start[0], tok.string
+
+
 def _texts():
     """(where, text) for every place a command can be written down: string
     literals, docstrings and comments under sysforge/, and the user docs."""
-    import io
-    import tokenize
     for py in sorted((REPO_ROOT / "sysforge").rglob("*.py")):
         rel = py.relative_to(REPO_ROOT)
-        src = py.read_text(encoding="utf-8")
-        for tok in tokenize.generate_tokens(io.StringIO(src).readline):
-            if tok.type in (tokenize.STRING, tokenize.COMMENT):
-                yield f"{rel}:{tok.start[0]}", tok.string
+        for line, text in _source_texts(py.read_text(encoding="utf-8")):
+            yield f"{rel}:{line}", text
     docs = [REPO_ROOT / f for f in _DOC_FILES]
     for pattern in _DOC_GLOBS:
         docs += sorted(REPO_ROOT.glob(pattern))
@@ -140,9 +149,11 @@ def _subparsers(parser):
     return None
 
 
-def _check_command(root, tokens):
+def _check_command(root, tokens, *, after_of=False):
     """Problems with one written-down command, or [] when it is fine. Long
-    flags only: build and update pass makepkg's short flags through."""
+    flags only: build and update pass makepkg's short flags through.
+    *after_of*: the text reads "… of sysforge WORD", so a lone WORD is prose
+    ("the build of sysforge failed"), not a subcommand missing its namespace."""
     if not tokens:
         return []
     import difflib
@@ -159,7 +170,7 @@ def _check_command(root, tokens):
         # for `run pipeline`, 4.0.0-DEV8): only when it stands alone or is
         # followed by a flag or placeholder; "the sysforge kernel stage" is prose.
         rest = tokens[1:]
-        if not rest or rest[0].startswith(("-", "<")):
+        if (not rest and not after_of) or (rest and rest[0].startswith(("-", "<"))):
             owners = [name for name, sub in top.choices.items()
                       if (inner := _subparsers(sub)) is not None and first in inner.choices]
             if owners:
@@ -198,6 +209,19 @@ def _check_command(root, tokens):
     return problems
 
 
+def test_commands_inside_f_strings_are_read():
+    """4.2.0-DEV8: from Python 3.12 an f-string is no longer a STRING token, so
+    the scan below skipped every command printed from one."""
+    root = build_parser()
+    src = 'x = f"{name}: run `sysforge doctor --no-such-flag` ({code})"\n'
+    found = [m.group(1).split() for _, text in _source_texts(src) for m in _CMD.finditer(text)]
+    assert found == [["doctor", "--no-such-flag"]]
+    assert _check_command(root, found[0])
+    # A lone subcommand of a namespace is a mistake, except in "of sysforge failed".
+    assert _check_command(root, ["failed"])
+    assert not _check_command(root, ["failed"], after_of=True)
+
+
 def test_every_written_command_names_real_flags_and_subcommands():
     """3.5.0-DEV11 (generalising 3.5.0-B3's doctor-only check): every
     `sysforge ...` the code or the user docs tell someone to run names
@@ -209,7 +233,8 @@ def test_every_written_command_names_real_flags_and_subcommands():
     for where, text in _texts():
         for m in _CMD.finditer(text):
             seen += 1
-            for problem in _check_command(root, m.group(1).split()):
+            for problem in _check_command(root, m.group(1).split(),
+                                          after_of=text[:m.start()].endswith("of ")):
                 bad.append(f"{where}: sysforge{m.group(1)}  ({problem})")
     assert seen > 100, f"the scan found only {seen} commands"
     assert not bad, "written-down commands that do not exist:\n  " + "\n  ".join(bad)

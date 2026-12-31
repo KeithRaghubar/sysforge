@@ -279,6 +279,13 @@ https://keepachangelog.com/en/1.1.0/
 
 ---
 
+- **`4.2.0-DEV8` — the test for written-down commands reads f-strings on every Python version.**
+  - **Before:** on Python 3.12 and later it skipped every f-string in `sysforge/`, so a wrong command printed from
+    one went unnoticed. On 3.11 it read them, and failed on the words "build of sysforge failed".
+  - **Now:** it reads them on 3.11 and later alike, and passes on each.
+
+---
+
 - **`4.2.0-DOC1` — the README and drift guide show `doctor` finding a dropped symbol.**
   - **Before:** no recording or diagram covered a library that loses a symbol while its version and soname stay
     the same, and the drift guide said the symbol check covers programs.
